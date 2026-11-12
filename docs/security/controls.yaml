@@ -75,7 +75,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-06
-    status: planned
+    status: implemented
+    test: crates/cerag-git/tests/hostile.rs::hostile_repository_is_ingested_safely
     abuse_cases: [AC-11]
 
   - id: C-08

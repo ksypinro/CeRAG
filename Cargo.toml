@@ -16,8 +16,16 @@ repository = "https://github.com/ksypinro/CeRAG"
 cerag-core = { path = "crates/cerag-core" }
 cerag-testkit = { path = "crates/cerag-testkit" }
 cerag-telemetry = { path = "crates/cerag-telemetry" }
+cerag-git = { path = "crates/cerag-git" }
+cerag-cas = { path = "crates/cerag-cas" }
+cerag-catalog = { path = "crates/cerag-catalog" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+blake3 = "1"
 globset = "0.4"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+rusqlite = { version = "0.42", features = ["bundled"] }
+tempfile = "3"
+zstd = "0.14"
 ignore = "0.4"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

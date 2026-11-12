@@ -1,0 +1,525 @@
+//! The catalogue: generations, ref pointers and their history in SQLite (INC-060, INC-061).
+//!
+//! Generations are immutable rows. A ref is a pointer to one generation with a version number; moving it
+//! is a compare-and-swap on that version, so two writers cannot both win. Every move is appended to the
+//! ref's history, which is what rollback and garbage collection read. Publishing a generation and moving
+//! its ref happen in one transaction: a crash leaves either the old state or the new one.
+
+use crate::generation::GenerationRecord;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS generation (
+    id          TEXT PRIMARY KEY,
+    repo        TEXT NOT NULL,
+    commit_id   TEXT NOT NULL,
+    record      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS generation_repo_commit ON generation(repo, commit_id);
+CREATE TABLE IF NOT EXISTS ref_pointer (
+    repo        TEXT NOT NULL,
+    ref_name    TEXT NOT NULL,
+    generation  TEXT NOT NULL REFERENCES generation(id),
+    version     INTEGER NOT NULL,
+    PRIMARY KEY (repo, ref_name)
+);
+CREATE TABLE IF NOT EXISTS ref_history (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo        TEXT NOT NULL,
+    ref_name    TEXT NOT NULL,
+    from_gen    TEXT,
+    to_gen      TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ref_history_ref ON ref_history(repo, ref_name, seq);
+CREATE TABLE IF NOT EXISTS ref_observation (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo        TEXT NOT NULL,
+    ref_name    TEXT NOT NULL,
+    commit_id   TEXT NOT NULL,
+    at          INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gc_root (
+    generation  TEXT PRIMARY KEY,
+    reason      TEXT NOT NULL
+);
+";
+
+/// Catalogue errors.
+#[derive(Debug)]
+pub enum CatalogError {
+    /// SQLite failed.
+    Sql(rusqlite::Error),
+    /// A compare-and-swap lost: the ref was at `actual`, not `expected`.
+    Conflict {
+        /// The ref.
+        ref_name: String,
+        /// The version the caller expected (`None`: the ref should not exist).
+        expected: Option<i64>,
+        /// The version found.
+        actual: Option<i64>,
+    },
+    /// No such generation or ref.
+    NotFound(String),
+    /// A stored record failed its checksum, or the database is from a newer CERAG.
+    Corrupt(String),
+    /// An injected failure (tests).
+    Injected(String),
+}
+
+impl std::fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CatalogError::Sql(e) => write!(f, "catalogue: {e}"),
+            CatalogError::Conflict {
+                ref_name,
+                expected,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "ref `{ref_name}` moved concurrently (expected version {expected:?}, found {actual:?})"
+                )
+            }
+            CatalogError::NotFound(w) => write!(f, "not found: {w}"),
+            CatalogError::Corrupt(w) => write!(f, "catalogue corrupt: {w}"),
+            CatalogError::Injected(w) => write!(f, "injected failure: {w}"),
+        }
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+impl From<rusqlite::Error> for CatalogError {
+    fn from(e: rusqlite::Error) -> Self {
+        CatalogError::Sql(e)
+    }
+}
+
+type Result<T> = std::result::Result<T, CatalogError>;
+
+/// Where a ref points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefState {
+    /// The generation.
+    pub generation: String,
+    /// Incremented on every move; the compare-and-swap token.
+    pub version: i64,
+}
+
+/// One entry of a ref's history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefMove {
+    /// Order of the move.
+    pub seq: i64,
+    /// Previous generation.
+    pub from: Option<String>,
+    /// New generation.
+    pub to: String,
+    /// `publish`, `rollback` or `move`.
+    pub reason: String,
+    /// Seconds since the epoch.
+    pub at: u64,
+}
+
+/// The catalogue.
+pub struct Catalog {
+    conn: Mutex<Connection>,
+}
+
+impl std::fmt::Debug for Catalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Catalog")
+    }
+}
+
+pub(crate) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Catalog {
+    /// Opens or creates a catalogue file.
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::init(Connection::open(path)?)
+    }
+
+    /// An in-memory catalogue (tests).
+    pub fn in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(CatalogError::Corrupt(format!(
+                "schema version {version} is newer than this CERAG ({SCHEMA_VERSION})"
+            )));
+        }
+        conn.execute_batch(SCHEMA)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut conn)
+    }
+
+    /// Where a ref points, if anywhere.
+    pub fn resolve(&self, repo: &str, ref_name: &str) -> Result<Option<RefState>> {
+        self.with(|c| ref_state(c, repo, ref_name))
+    }
+
+    /// A generation by ID, checksum verified.
+    pub fn generation(&self, id: &str) -> Result<Option<GenerationRecord>> {
+        self.with(|c| load_generation(c, id))
+    }
+
+    /// Generations of a repository, newest first.
+    pub fn generations(&self, repo: &str) -> Result<Vec<GenerationRecord>> {
+        self.with(|c| {
+            let mut stmt =
+                c.prepare("SELECT id FROM generation WHERE repo = ?1 ORDER BY created_at DESC, id")?;
+            let ids: Vec<String> = stmt
+                .query_map([repo], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            ids.iter()
+                .filter_map(|id| load_generation(c, id).transpose())
+                .collect()
+        })
+    }
+
+    /// Every generation ID in the catalogue.
+    pub fn all_generation_ids(&self) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut stmt = c.prepare("SELECT id FROM generation ORDER BY id")?;
+            let ids = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(ids)
+        })
+    }
+
+    /// Refs of a repository with their states.
+    pub fn refs(&self, repo: &str) -> Result<Vec<(String, RefState)>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT ref_name, generation, version FROM ref_pointer WHERE repo = ?1 ORDER BY ref_name",
+            )?;
+            let rows = stmt
+                .query_map([repo], |r| {
+                    Ok((
+                        r.get(0)?,
+                        RefState {
+                            generation: r.get(1)?,
+                            version: r.get(2)?,
+                        },
+                    ))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// A ref's moves, oldest first.
+    pub fn history(&self, repo: &str, ref_name: &str) -> Result<Vec<RefMove>> {
+        self.with(|c| {
+            let mut stmt =
+                c.prepare("SELECT seq, from_gen, to_gen, reason, at FROM ref_history WHERE repo = ?1 AND ref_name = ?2 ORDER BY seq")?;
+            let rows = stmt
+                .query_map([repo, ref_name], |r| {
+                    Ok(RefMove { seq: r.get(0)?, from: r.get(1)?, to: r.get(2)?, reason: r.get(3)?, at: r.get::<_, i64>(4)? as u64 })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Publishes a generation and points `ref_name` at it, atomically (ING-005, INC-060).
+    ///
+    /// Idempotent: an identical generation is not inserted twice, and a ref already at it is not moved.
+    /// `expect` is the ref version the caller read (`None`: the ref must not exist yet). Returns the new
+    /// ref state.
+    pub fn publish(&self, rec: &GenerationRecord, ref_name: &str, expect: Option<i64>) -> Result<RefState> {
+        self.publish_with(rec, ref_name, expect, |_| Ok(()))
+    }
+
+    /// [`Catalog::publish`] with a hook run inside the transaction just before commit. A failing hook
+    /// aborts the transaction; tests use it to inject crashes.
+    pub fn publish_with(
+        &self,
+        rec: &GenerationRecord,
+        ref_name: &str,
+        expect: Option<i64>,
+        before_commit: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<RefState> {
+        if !rec.verify() {
+            return Err(CatalogError::Corrupt(format!(
+                "generation {} fails its checksum",
+                rec.id
+            )));
+        }
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            insert_generation(&tx, rec)?;
+            let state = move_ref_in(&tx, &rec.repo, ref_name, &rec.id, expect, "publish")?;
+            before_commit(&rec.id)?;
+            tx.commit()?;
+            Ok(state)
+        })
+    }
+
+    /// Points a ref at an existing generation of the same repository (compare-and-swap).
+    pub fn move_ref(
+        &self,
+        repo: &str,
+        ref_name: &str,
+        to: &str,
+        expect: Option<i64>,
+        reason: &str,
+    ) -> Result<RefState> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let state = move_ref_in(&tx, repo, ref_name, to, expect, reason)?;
+            tx.commit()?;
+            Ok(state)
+        })
+    }
+
+    /// Moves a ref back to the generation it pointed at before its last move, or to `to` if given. A
+    /// pointer move: no data is rebuilt (INC-061).
+    pub fn rollback(&self, repo: &str, ref_name: &str, to: Option<&str>) -> Result<RefState> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let cur = ref_state(&tx, repo, ref_name)?.ok_or_else(|| CatalogError::NotFound(format!("ref `{ref_name}`")))?;
+            let target = match to {
+                Some(t) => t.to_string(),
+                None => tx
+                    .query_row(
+                        "SELECT from_gen FROM ref_history WHERE repo = ?1 AND ref_name = ?2 AND to_gen = ?3 AND from_gen IS NOT NULL
+                         ORDER BY seq DESC LIMIT 1",
+                        params![repo, ref_name, cur.generation],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| CatalogError::NotFound(format!("an earlier generation of `{ref_name}`")))?,
+            };
+            let state = move_ref_in(&tx, repo, ref_name, &target, Some(cur.version), "rollback")?;
+            tx.commit()?;
+            Ok(state)
+        })
+    }
+
+    /// Records that a ref was seen at a commit (for force-push detection and freshness).
+    pub fn observe(&self, repo: &str, ref_name: &str, commit: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO ref_observation (repo, ref_name, commit_id, at) VALUES (?1, ?2, ?3, ?4)",
+                params![repo, ref_name, commit, now() as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The commits a ref was observed at, oldest first.
+    pub fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT commit_id FROM ref_observation WHERE repo = ?1 AND ref_name = ?2 ORDER BY seq",
+            )?;
+            let rows = stmt
+                .query_map([repo, ref_name], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Pins a generation so garbage collection keeps it.
+    pub fn pin(&self, generation: &str, reason: &str) -> Result<()> {
+        self.with(|c| {
+            if load_generation(c, generation)?.is_none() {
+                return Err(CatalogError::NotFound(format!("generation `{generation}`")));
+            }
+            c.execute(
+                "INSERT OR REPLACE INTO gc_root (generation, reason) VALUES (?1, ?2)",
+                params![generation, reason],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Removes a pin.
+    pub fn unpin(&self, generation: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute("DELETE FROM gc_root WHERE generation = ?1", [generation])?;
+            Ok(())
+        })
+    }
+
+    /// Generations garbage collection must keep: every ref's current generation, the last `keep`
+    /// distinct generations in each ref's history, and every pin.
+    pub fn retained(&self, keep: usize) -> Result<std::collections::BTreeSet<String>> {
+        self.with(|c| {
+            let mut out = std::collections::BTreeSet::new();
+            let mut stmt =
+                c.prepare("SELECT generation FROM ref_pointer UNION SELECT generation FROM gc_root")?;
+            for g in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                out.insert(g?);
+            }
+            let mut refs = c.prepare("SELECT DISTINCT repo, ref_name FROM ref_history")?;
+            let pairs: Vec<(String, String)> = refs
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut hist = c.prepare(
+                "SELECT to_gen FROM ref_history WHERE repo = ?1 AND ref_name = ?2 ORDER BY seq DESC",
+            )?;
+            for (repo, name) in pairs {
+                let mut seen = std::collections::BTreeSet::new();
+                for g in hist.query_map([&repo, &name], |r| r.get::<_, String>(0))? {
+                    let g = g?;
+                    if seen.len() >= keep {
+                        break;
+                    }
+                    seen.insert(g);
+                }
+                out.extend(seen);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Deletes generation rows not in `keep`, with their history entries. Returns the deleted IDs.
+    pub fn forget_except(&self, keep: &std::collections::BTreeSet<String>) -> Result<Vec<String>> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let ids: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT id FROM generation")?;
+                stmt.query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            let mut gone = Vec::new();
+            for id in ids.into_iter().filter(|i| !keep.contains(i)) {
+                tx.execute("DELETE FROM ref_history WHERE to_gen = ?1", [&id])?;
+                tx.execute(
+                    "UPDATE ref_history SET from_gen = NULL WHERE from_gen = ?1",
+                    [&id],
+                )?;
+                tx.execute("DELETE FROM generation WHERE id = ?1", [&id])?;
+                gone.push(id);
+            }
+            tx.commit()?;
+            Ok(gone)
+        })
+    }
+}
+
+fn ref_state(c: &Connection, repo: &str, ref_name: &str) -> Result<Option<RefState>> {
+    Ok(c.query_row(
+        "SELECT generation, version FROM ref_pointer WHERE repo = ?1 AND ref_name = ?2",
+        [repo, ref_name],
+        |r| {
+            Ok(RefState {
+                generation: r.get(0)?,
+                version: r.get(1)?,
+            })
+        },
+    )
+    .optional()?)
+}
+
+fn load_generation(c: &Connection, id: &str) -> Result<Option<GenerationRecord>> {
+    let Some(json) = c
+        .query_row("SELECT record FROM generation WHERE id = ?1", [id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let rec: GenerationRecord =
+        serde_json::from_str(&json).map_err(|e| CatalogError::Corrupt(format!("generation {id}: {e}")))?;
+    if rec.id != id || !rec.verify() {
+        return Err(CatalogError::Corrupt(format!(
+            "generation {id} fails its checksum"
+        )));
+    }
+    Ok(Some(rec))
+}
+
+fn insert_generation(c: &Connection, rec: &GenerationRecord) -> Result<()> {
+    if load_generation(c, &rec.id)?.is_some() {
+        return Ok(()); // same identity; the first record (with its creation time) stands
+    }
+    let json = serde_json::to_string(rec).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+    c.execute(
+        "INSERT INTO generation (id, repo, commit_id, record, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![rec.id, rec.repo, rec.commit, json, rec.created_at_unix as i64],
+    )?;
+    Ok(())
+}
+
+fn move_ref_in(
+    c: &Connection,
+    repo: &str,
+    ref_name: &str,
+    to: &str,
+    expect: Option<i64>,
+    reason: &str,
+) -> Result<RefState> {
+    let target_repo: Option<String> = c
+        .query_row("SELECT repo FROM generation WHERE id = ?1", [to], |r| r.get(0))
+        .optional()?;
+    match target_repo {
+        None => return Err(CatalogError::NotFound(format!("generation `{to}`"))),
+        Some(r) if r != repo => {
+            return Err(CatalogError::NotFound(format!(
+                "generation `{to}` in repository `{repo}`"
+            )));
+        }
+        Some(_) => {}
+    }
+    let cur = ref_state(c, repo, ref_name)?;
+    let actual = cur.as_ref().map(|s| s.version);
+    if actual != expect {
+        return Err(CatalogError::Conflict {
+            ref_name: ref_name.to_string(),
+            expected: expect,
+            actual,
+        });
+    }
+    if let Some(s) = &cur
+        && s.generation == to
+    {
+        return Ok(s.clone()); // already there; not a move
+    }
+    let version = actual.unwrap_or(0) + 1;
+    c.execute(
+        "INSERT INTO ref_pointer (repo, ref_name, generation, version) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(repo, ref_name) DO UPDATE SET generation = excluded.generation, version = excluded.version",
+        params![repo, ref_name, to, version],
+    )?;
+    c.execute(
+        "INSERT INTO ref_history (repo, ref_name, from_gen, to_gen, reason, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![repo, ref_name, cur.map(|s| s.generation), to, reason, now() as i64],
+    )?;
+    Ok(RefState {
+        generation: to.to_string(),
+        version,
+    })
+}
