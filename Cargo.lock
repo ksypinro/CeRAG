@@ -156,6 +156,8 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-cas",
+ "cerag-classify",
+ "cerag-core",
  "cerag-git",
  "cerag-telemetry",
  "cerag-testkit",
@@ -164,6 +166,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -173,6 +176,17 @@ version = "0.1.0"
 [[package]]
 name = "cerag-classify"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-core",
+ "cerag-testkit",
+ "globset",
+ "ignore",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+]
 
 [[package]]
 name = "cerag-cli"
@@ -180,10 +194,13 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-catalog",
+ "cerag-classify",
  "cerag-core",
  "cerag-git",
  "cerag-telemetry",
+ "cerag-testkit",
  "ignore",
+ "serde",
  "serde_json",
  "tempfile",
 ]

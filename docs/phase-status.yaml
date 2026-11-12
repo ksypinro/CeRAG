@@ -32,6 +32,14 @@ exited:
     merged: 2026-11-12
     open_items: []
   - phase: BP-06
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - Postgres catalogue backend for servers (planned in BP-22)
+  - phase: BP-07
+    merged: pending
+    open_items:
+      - "Exit criterion not met on held-out round 3: generated recall 0.938, vendored recall 0.778 (precision 1.000 for both, on 16 and 9 positives). The 2,000-file sample from pilot repositories, labelled by someone other than the rule author, is the gate (needs D12)"
+      - Per-repository secret suppressions reviewed by owners (the plan's false-positive fallback)
+      - GENERATED_FROM edges (ING-013) once the symbol graph exists
+      - Manifest-declared vendoring (ING-010)
+      - Per-parser time and memory limits arrive with the parsers (BP-08); BP-07 limits the scanner

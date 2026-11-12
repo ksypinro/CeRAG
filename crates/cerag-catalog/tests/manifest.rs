@@ -10,6 +10,7 @@ fn rec(oid: &str) -> FileRecord {
         size: oid.len() as u64,
         mode: FileMode::Regular,
         class_flags: 0,
+        reasons: vec![],
         language: None,
         segments: vec![],
     }

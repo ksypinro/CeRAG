@@ -47,21 +47,41 @@ fn valid_config_with_explain() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(": valid"), "{out}");
     assert!(
-        out.contains("6 scanned: 2 source, 1 generated, 1 vendored, 1 sensitive, 1 ignored"),
+        out.contains(
+            "6 scanned: 1 source, 1 generated, 1 vendored, 0 test, 1 sensitive, 1 ignored, 0 binary"
+        ),
         "{out}"
     );
     assert!(
         out.contains("api/gen/client.ts  <- classification.generated[0] `api/gen/**`"),
         "{out}"
     );
-    assert!(
-        out.contains("vendor/lib/a.go  <- built-in vendored rule `vendor/**`"),
-        "{out}"
+    assert!(out.contains("vendor/lib/a.go  <- vendored.directory"), "{out}");
+    assert!(out.contains("config/.env  <- sensitive.env"), "{out}");
+    assert!(out.contains("secrets  0 findings in 0 files"), "{out}");
+}
+
+#[test]
+fn secrets_are_reported_by_position_never_by_value() {
+    let token = format!(
+        "ghp_{}",
+        "Zq8Rk2Lm5Np7Tv3Xw9Yb4Cd6Fh1Gj0Hs2KaP"
+            .chars()
+            .rev()
+            .collect::<String>()
     );
-    assert!(
-        out.contains("config/.env  <- built-in sensitive rule `**/.env`"),
-        "{out}"
+    let dir = fixture(
+        "secrets",
+        &[
+            ("deploy.sh", &format!("#!/bin/sh\nTOKEN={token}\n")),
+            ("a.js", "let x\u{202E} = 1;\n"),
+        ],
     );
+    let (code, out) = run(&dir, &["--explain"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("secrets  1 findings in 1 files"), "{out}");
+    assert!(out.contains("deploy.sh:2:7  github-token"), "{out}");
+    assert!(!out.contains(&token), "secret printed: {out}");
 }
 
 #[test]

@@ -72,21 +72,13 @@ pub fn index_dir() -> PathBuf {
     home.join("index")
 }
 
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
+pub(crate) fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("cerag: {msg}");
     ExitCode::FAILURE
 }
 
-fn open() -> Result<Index, String> {
+pub(crate) fn open() -> Result<Index, String> {
     Index::open(index_dir()).map_err(|e| e.to_string())
-}
-
-/// Hash of the repository's `.cerag.yaml` at the indexed revision's working copy, or of nothing.
-fn config_hash(path: &Path) -> String {
-    let bytes = std::fs::read(path.join(".cerag.yaml")).unwrap_or_default();
-    let mut h = blake3::Hasher::new_derive_key("cerag config hash v1");
-    h.update(&bytes);
-    h.finalize().to_hex()[..16].to_string()
 }
 
 /// `cerag index [PATH] [--rev REV] [--ref NAME] [--name REPO]`
@@ -109,8 +101,8 @@ pub fn index(args: &[&str]) -> ExitCode {
         repo_name,
         rev,
         ref_name,
-        config_hash: config_hash(&c.path),
-        extractor_set: "none".into(),
+        // `.cerag.yaml` is read from the commit itself; this covers settings outside the repository.
+        config_hash: "cli-defaults".into(),
     };
     let result = cerag_catalog::ingest::ingest_with(&repo, &idx.store, &idx.catalog, &opts, |_| {
         // Crash-safety tests kill the process here, inside the publish transaction. Debug builds only.
@@ -123,6 +115,9 @@ pub fn index(args: &[&str]) -> ExitCode {
         Ok(r) => {
             for (p, why) in &r.skipped {
                 eprintln!("cerag: skipped unsafe path {p:?}: {why:?}");
+            }
+            for w in &r.warnings {
+                eprintln!("cerag: warning: {w}");
             }
             let g = &r.generation;
             println!(
@@ -142,6 +137,15 @@ pub fn index(args: &[&str]) -> ExitCode {
                 } else {
                     String::new()
                 },
+            );
+            let s = &g.stats;
+            let classes: Vec<String> = s.classes.iter().map(|(k, v)| format!("{v} {k}")).collect();
+            if !classes.is_empty() {
+                println!("  classes: {}", classes.join(", "));
+            }
+            println!(
+                "  {} new blobs scanned; {} secret findings (redacted in every output); {} Unicode flags",
+                r.scanned, s.secret_findings, s.unicode_flags
             );
             ExitCode::SUCCESS
         }

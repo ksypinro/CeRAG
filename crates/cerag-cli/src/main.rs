@@ -1,9 +1,11 @@
 //! The `cerag` command-line binary.
 //!
 //! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
-//! BP-06 adds `index`, `generations`, `rollback` and `gc`. Search arrives with BP-11 and BP-12.
+//! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`. Search
+//! arrives with BP-11 and BP-12.
 
 mod config_cmd;
+mod explain_cmd;
 mod index_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
@@ -25,6 +27,10 @@ Commands:
                  Point a ref back at its previous (or the given) generation
   gc [--keep N] [--grace-secs S]
                  Delete generations and objects no ref still needs
+  explain file FILE [--repo DIR] [--ref NAME] [--name REPO]
+                 Say what an indexed file is and why: classes, rules, policy, findings
+  show FILE [--repo DIR] [--ref NAME] [--name REPO] [--lines A:B]
+                 Print an indexed file with secrets redacted and hidden characters shown
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -73,6 +79,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["generations", rest @ ..] => index_cmd::generations(rest),
         ["rollback", rest @ ..] => index_cmd::rollback(rest),
         ["gc", rest @ ..] => index_cmd::gc(rest),
+        ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
+        ["show", rest @ ..] => explain_cmd::show(rest),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",

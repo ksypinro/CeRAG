@@ -4,13 +4,12 @@
 //! `docs/schema/cerag-config.schema.json` is generated from them ([`schema_json`]) and a test keeps the
 //! two in step. Every key has a default and a description, and unknown keys are errors.
 //!
-//! [`parse_yaml`] reads and validates a file. [`PathClassifier`] answers "would this path be indexed,
-//! and why not" from the configured globs; it is the configuration-level part of classification.
-//! Content-based detection (generated-file headers, minified code, secrets) arrives with BP-07.
+//! [`parse_yaml`] reads and validates a file. Classification itself, configured globs included, lives in
+//! `cerag-classify` (BP-07). Classification globs use Git semantics: `*` does not cross `/`.
 
 use crate::budget::{Autonomy, BudgetOverride, TaskClass, effective_budget};
 use crate::flags::{self, FlagScope};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::Glob;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -656,141 +655,6 @@ pub fn schema_json() -> String {
     serde_json::to_string_pretty(&schema).expect("schema serialises") + "\n"
 }
 
-/// How a path is treated, decided from configuration and built-in path rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum PathClass {
-    /// Indexed normally.
-    Source,
-    /// Not indexed.
-    Ignored,
-    /// Indexed by path only.
-    Sensitive,
-    /// Generated code.
-    Generated,
-    /// Vendored third-party code.
-    Vendored,
-}
-
-impl PathClass {
-    /// Lowercase name.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Source => "source",
-            Self::Ignored => "ignored",
-            Self::Sensitive => "sensitive",
-            Self::Generated => "generated",
-            Self::Vendored => "vendored",
-        }
-    }
-}
-
-const BUILTIN_SENSITIVE: &[&str] = &[
-    "**/.env",
-    "**/.env.*",
-    "**/*.pem",
-    "**/*.key",
-    "**/id_rsa",
-    "**/id_ed25519",
-    "**/.npmrc",
-    "**/.pypirc",
-];
-const BUILTIN_GENERATED: &[&str] = &[
-    "**/*.min.js",
-    "**/*.min.css",
-    "**/*.pb.go",
-    "**/*_pb2.py",
-    "**/*.g.dart",
-];
-const BUILTIN_VENDORED: &[&str] = &[
-    "vendor/**",
-    "**/vendor/**",
-    "third_party/**",
-    "**/third_party/**",
-    "**/node_modules/**",
-];
-
-struct RuleSet {
-    class: PathClass,
-    set: GlobSet,
-    labels: Vec<String>,
-}
-
-/// Classifies paths using the configured globs plus a small set of built-in path rules.
-///
-/// Order: configured ignore, sensitive, generated, vendored; then built-in sensitive, generated,
-/// vendored. The first match wins and is reported as the reason.
-pub struct PathClassifier {
-    rules: Vec<RuleSet>,
-}
-
-impl PathClassifier {
-    /// Builds a classifier. The configuration must already be valid.
-    pub fn new(cfg: &RepoConfig) -> Result<Self, ConfigError> {
-        let cl = &cfg.classification;
-        let configured = [
-            (PathClass::Ignored, "classification.ignore", &cl.ignore),
-            (PathClass::Sensitive, "classification.sensitive", &cl.sensitive),
-            (PathClass::Generated, "classification.generated", &cl.generated),
-            (PathClass::Vendored, "classification.vendored", &cl.vendored),
-        ];
-        let mut rules = Vec::new();
-        for (class, key, globs) in configured {
-            let labelled: Vec<(String, &str)> = globs
-                .iter()
-                .enumerate()
-                .map(|(i, g)| (format!("{key}[{i}] `{g}`"), g.as_str()))
-                .collect();
-            rules.push(Self::build(class, labelled)?);
-        }
-        let builtin = [
-            (PathClass::Sensitive, "sensitive", BUILTIN_SENSITIVE),
-            (PathClass::Generated, "generated", BUILTIN_GENERATED),
-            (PathClass::Vendored, "vendored", BUILTIN_VENDORED),
-        ];
-        for (class, name, globs) in builtin {
-            let labelled = globs
-                .iter()
-                .map(|g| (format!("built-in {name} rule `{g}`"), *g))
-                .collect();
-            rules.push(Self::build(class, labelled)?);
-        }
-        Ok(Self { rules })
-    }
-
-    fn build(class: PathClass, globs: Vec<(String, &str)>) -> Result<RuleSet, ConfigError> {
-        let mut b = GlobSetBuilder::new();
-        let mut labels = Vec::new();
-        for (label, g) in globs {
-            let glob = Glob::new(g).map_err(|e| ConfigError {
-                issues: vec![ConfigIssue {
-                    path: label.clone(),
-                    message: e.to_string(),
-                }],
-            })?;
-            b.add(glob);
-            labels.push(label);
-        }
-        let set = b.build().map_err(|e| ConfigError {
-            issues: vec![ConfigIssue {
-                path: String::new(),
-                message: e.to_string(),
-            }],
-        })?;
-        Ok(RuleSet { class, set, labels })
-    }
-
-    /// Classifies a repository-relative path with `/` separators. Returns the class and, unless the
-    /// class is [`PathClass::Source`], the rule that matched.
-    pub fn classify(&self, path: &str) -> (PathClass, Option<&str>) {
-        for r in &self.rules {
-            if let Some(&i) = r.set.matches(path).first() {
-                return (r.class, Some(r.labels[i].as_str()));
-            }
-        }
-        (PathClass::Source, None)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,20 +771,5 @@ flags:
         ] {
             assert!(joined.contains(needle), "missing `{needle}` in:\n{joined}");
         }
-    }
-
-    #[test]
-    fn classifier_applies_configured_then_builtin_rules() {
-        let cfg = parse_yaml(APPENDIX_B).unwrap();
-        let c = PathClassifier::new(&cfg).unwrap();
-        assert_eq!(c.classify("src/main.rs"), (PathClass::Source, None));
-        assert_eq!(c.classify("api/gen/client.ts").0, PathClass::Generated);
-        assert_eq!(c.classify("tests/fixtures/large/blob.bin").0, PathClass::Ignored);
-        let (class, why) = c.classify("services/a/.env.local");
-        assert_eq!(class, PathClass::Sensitive);
-        assert_eq!(why, Some("classification.sensitive[0] `**/.env*`"));
-        let (class, why) = c.classify("web/node_modules/x/index.js");
-        assert_eq!(class, PathClass::Vendored);
-        assert_eq!(why, Some("built-in vendored rule `**/node_modules/**`"));
     }
 }
