@@ -1,0 +1,22 @@
+[package]
+name = "cerag-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cerag-core = { path = "../crates/cerag-core" }
+
+[[bin]]
+name = "flag_name"
+path = "fuzz_targets/flag_name.rs"
+test = false
+doc = false
+bench = false
+
+# Kept out of the main workspace: fuzzing needs a nightly toolchain.
+[workspace]

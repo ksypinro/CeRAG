@@ -1,0 +1,24 @@
+# Code owners. Each path lists the role that owns it in implementation-plan.md Section 4.1.
+# While the team is being hired, every path is owned by the project owner.
+
+*                               @ksypinro
+
+# Foundation and contract (TL)
+/Cargo.toml                     @ksypinro
+/rust-toolchain.toml            @ksypinro
+/deny.toml                      @ksypinro
+/docs/                          @ksypinro
+/crates/cerag-core/             @ksypinro
+/crates/cerag-testkit/          @ksypinro
+
+# Golden expectations need an owner's review whenever they change
+**/golden/**                    @ksypinro
+
+# Security-sensitive crates (SEC)
+/crates/cerag-sandbox/          @ksypinro
+/crates/cerag-policy/           @ksypinro
+/crates/cerag-authz/            @ksypinro
+/.github/workflows/             @ksypinro
+
+# Evaluation (EVL)
+/eval/                          @ksypinro

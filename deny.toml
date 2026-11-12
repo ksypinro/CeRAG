@@ -1,0 +1,46 @@
+# cargo-deny policy for CERAG's own dependencies (SEC-040, CON-043).
+# Run locally with `cargo deny check`. CI runs it on every change.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Permissive licences only. MPL-2.0 is allowed but each new MPL dependency needs a reviewer note in
+# the pull request. Copyleft licences (GPL, AGPL, LGPL) are not allowed.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+
+[licenses.private]
+# Workspace crates are unpublished; their licence is decided in D14.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Prefer rustls; OpenSSL bindings complicate static, reproducible builds.
+    { name = "openssl-sys" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
