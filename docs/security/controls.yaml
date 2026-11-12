@@ -1,0 +1,387 @@
+# CERAG control registry (BP-03, SEC-016, SEC-081).
+#
+# Every security control, the requirements it implements, whether it prevents or only detects,
+# the phase that builds it, and the test that proves it.
+#
+# kind:      preventive | detective
+# mechanism: deterministic | isolation | process | model | heuristic
+#            Preventive controls must be deterministic, isolation or process. Model-based and
+#            heuristic controls are detective only (SEC-081).
+# status:    planned | implemented
+# test:      required once the owning phase has exited (docs/phase-status.yaml).
+#            Form: <repository path>::<identifier that must appear in that file>.
+#
+# crates/cerag-core/tests/control_registry.rs checks this file in CI.
+
+controls:
+  - id: C-01
+    title: Trust class and provenance label on every piece of content
+    requirements: [SEC-001, TOOL-008]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-03
+    status: implemented
+    test: crates/cerag-core/src/trust.rs::combining_takes_the_least_trusted_class
+    abuse_cases: [AC-01, AC-19]
+
+  - id: C-02
+    title: Repository text returned only inside labelled data blocks; CERAG remarks only in notes
+    requirements: [TOOL-008, SEC-014]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-11
+    status: planned
+    abuse_cases: [AC-01]
+
+  - id: C-03
+    title: Agent instruction files load only from protected branches on allow-listed paths
+    requirements: [SEC-012]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-34
+    status: planned
+    abuse_cases: [AC-04]
+
+  - id: C-04
+    title: Instruction files cannot expand capabilities and are presented as convention data
+    requirements: [SEC-012, CHG-022]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-04]
+
+  - id: C-05
+    title: Secret ranges redacted on every content path; no content in logs
+    requirements: [ING-080, SEC-034, NFR-042]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-07
+    status: planned
+    abuse_cases: [AC-09]
+
+  - id: C-06
+    title: Invisible and bidirectional Unicode detected and rendered visibly
+    requirements: [ING-081, SEC-013]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-07
+    status: planned
+    abuse_cases: [AC-09, AC-15]
+
+  - id: C-07
+    title: Hardened Git clone and fetch; repository hooks, filters and drivers never run
+    requirements: [ING-083]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-06
+    status: planned
+    abuse_cases: [AC-11]
+
+  - id: C-08
+    title: Size, time and memory limits on parsing and indexing
+    requirements: [ING-082, SEC-051]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-08
+    status: planned
+    abuse_cases: [AC-11, AC-20]
+
+  - id: C-09
+    title: Parsers run in isolated worker processes with a restricted system-call set
+    requirements: [SEC-002]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-08
+    status: planned
+    abuse_cases: [AC-11]
+
+  - id: C-10
+    title: Repository-controlled code runs only in a sandbox (OS-level locally)
+    requirements: [CHG-030, CHG-031, CON-031]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-36
+    status: planned
+    abuse_cases: [AC-01, AC-02, AC-08]
+
+  - id: C-11
+    title: Per-run microVM on servers, destroyed after the run
+    requirements: [CHG-032, CHG-038]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-37
+    status: planned
+    abuse_cases: [AC-01, AC-02, AC-08]
+
+  - id: C-12
+    title: Default-deny egress through a proxy with a domain allowlist; DNS only through the proxy
+    requirements: [CHG-033]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-36
+    status: planned
+    abuse_cases: [AC-01, AC-02]
+
+  - id: C-13
+    title: Empty sandbox environment; no credentials, agents or helpers inside
+    requirements: [CHG-034, SEC-030]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-36
+    status: planned
+    abuse_cases: [AC-01, AC-02]
+
+  - id: C-14
+    title: Registries reached only through a pull-through mirror holding the credentials; minimum release age; install scripts off
+    requirements: [CHG-037, SEC-032, SEC-085, VER-105]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-37
+    status: planned
+    abuse_cases: [AC-05]
+
+  - id: C-15
+    title: Canary credentials and honey paths alert when read
+    requirements: [SEC-036]
+    kind: detective
+    mechanism: deterministic
+    phase: BP-36
+    status: planned
+    abuse_cases: [AC-08]
+
+  - id: C-20
+    title: Agents have no tool with external effects except propose, executed by the control plane
+    requirements: [CHG-071, CHG-072, SEC-005]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-01, AC-17]
+
+  - id: C-21
+    title: Deterministic policy engine and schema validation on every tool call
+    requirements: [SEC-003, SEC-004]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-07]
+
+  - id: C-22
+    title: Information-flow labels keep untrusted values out of privileged fields; generated text sanitised
+    requirements: [SEC-080, CHG-099, SEC-007]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-07]
+
+  - id: C-23
+    title: Tool definitions pinned by hash, ours and third-party
+    requirements: [TOOL-066, SEC-082, SEC-043]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-24
+    status: planned
+    abuse_cases: [AC-13]
+
+  - id: C-24
+    title: Memory notes and summaries written only by the control plane or authorised people, with citations
+    requirements: [SEC-088, CTX-073]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-34
+    status: planned
+    abuse_cases: [AC-16]
+
+  - id: C-25
+    title: No retrieval tool fetches arbitrary URLs
+    requirements: [SEC-006]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-11
+    status: planned
+    abuse_cases: [AC-17]
+
+  - id: C-26
+    title: Sub-agents inherit the most restrictive capabilities of their parent
+    requirements: [SEC-015]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-43
+    status: planned
+    abuse_cases: [AC-17]
+
+  - id: C-27
+    title: Injection detection at ingestion and in tool results, logged and labelled
+    requirements: [SEC-009, CHG-073]
+    kind: detective
+    mechanism: heuristic
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-01, AC-04]
+
+  - id: C-30
+    title: Permissions enforced inside every retriever before top-k selection
+    requirements: [SEC-022, SEC-026, RET-044]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-24
+    status: planned
+    abuse_cases: [AC-03]
+
+  - id: C-31
+    title: Permission mirroring with bounded revocation time; sensitive repositories fail closed
+    requirements: [SEC-021, SEC-024]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-24
+    status: planned
+    abuse_cases: [AC-03, AC-12]
+
+  - id: C-32
+    title: Physical tenant separation by namespace and key
+    requirements: [SEC-023, SEC-061]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-24
+    status: planned
+    abuse_cases: [AC-03]
+
+  - id: C-33
+    title: Raw embedding vectors never returned by any interface
+    requirements: [SEC-083, SEC-068]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-30
+    status: planned
+    abuse_cases: [AC-14]
+
+  - id: C-34
+    title: Class penalties and trust labels in ranking limit index poisoning
+    requirements: [RET-013, EVAL-053]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-09
+    status: planned
+    abuse_cases: [AC-19]
+
+  - id: C-35
+    title: Linear-time regular expressions, query limits, quotas and rate limits
+    requirements: [SEC-050, SEC-052, SEC-054]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-09
+    status: planned
+    abuse_cases: [AC-20]
+
+  - id: C-40
+    title: Independent verification from a fresh checkout with base-branch configuration; secret gate on diff and messages
+    requirements: [VER-001, VER-002, VER-041]
+    kind: preventive
+    mechanism: isolation
+    phase: BP-38
+    status: planned
+    abuse_cases: [AC-06]
+
+  - id: C-41
+    title: Dependency gate for existence, identity, typosquatting, age, provenance and licence
+    requirements: [VER-050, VER-051, VER-052, VER-054]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-39
+    status: planned
+    abuse_cases: [AC-05]
+
+  - id: C-42
+    title: Test-tamper detection and base-test replay
+    requirements: [VER-030, VER-031, VER-033]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-38
+    status: planned
+    abuse_cases: [AC-06]
+
+  - id: C-43
+    title: Unicode checks on diffs; uncertainty statement in every report
+    requirements: [VER-044, VER-080]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-40
+    status: planned
+    abuse_cases: [AC-15]
+
+  - id: C-44
+    title: Signed attestation binding the verdict to the exact patch; authorship records
+    requirements: [VER-090, VER-106]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-40
+    status: planned
+    abuse_cases: [AC-18]
+
+  - id: C-45
+    title: Human review by a code owner before any merge; kill switch for write actions
+    requirements: [VER-075, CHG-085, CON-050]
+    kind: preventive
+    mechanism: process
+    phase: BP-45
+    status: planned
+    abuse_cases: [AC-18]
+
+  - id: C-46
+    title: Least-privilege tokens minted per operation by the credential broker
+    requirements: [SEC-011, SEC-031]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-37
+    status: planned
+    abuse_cases: [AC-01]
+
+  - id: C-47
+    title: Dependency policy for CERAG itself (licences, advisories, sources, bans) in CI
+    requirements: [SEC-040, CON-043]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-01
+    status: implemented
+    test: .github/workflows/ci.yml::cargo-deny-action
+    abuse_cases: []
+
+  - id: C-48
+    title: Run budgets, loop detection and stop conditions enforced outside the model
+    requirements: [CON-020, CON-021, CHG-062, CHG-063]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-43
+    status: planned
+    abuse_cases: [AC-17]
+
+  - id: C-49
+    title: Repository budget overrides cannot exceed contract maximums
+    requirements: [CON-022]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-02
+    status: implemented
+    test: crates/cerag-core/src/budget.rs::overrides_within_and_beyond_the_contract
+    abuse_cases: []
+
+  - id: C-50
+    title: Model gateway enforces each repository's external-processing policy and redacts before sending
+    requirements: [SEC-065, SEC-066, CHG-075]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-29
+    status: planned
+    abuse_cases: [AC-09, AC-10]
+
+  - id: C-51
+    title: Providers used only after approval in the data-handling register
+    requirements: [CON-042, REL-051]
+    kind: preventive
+    mechanism: process
+    phase: BP-29
+    status: planned
+    abuse_cases: [AC-10]

@@ -63,6 +63,12 @@ Remove a flag only after its feature has passed its gate and run for one release
 `deny.toml` sets the dependency policy: permissive licences only, no unknown registries or Git
 sources, and an explicit ban list. Python dependencies, once added, are locked with hashes.
 
+## Security
+
+The threat model is `docs/security/threat-model.md`; every control is registered in `docs/security/controls.yaml` and checked by `crates/cerag-core/tests/control_registry.rs`. When a phase exits, run `docs/security/phase-exit-checklist.md` and add the phase to `docs/phase-status.yaml`: from then on, every control that phase owns must be implemented and name a test.
+
+All repository and artefact content is untrusted data. Carry it as `cerag_core::trust::Labeled` values so its trust class and provenance are never lost.
+
 ## Decisions
 
 Record technology choices and open decisions as architecture decision records in `docs/adr/`.
