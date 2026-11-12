@@ -22,9 +22,12 @@ exited:
     open_items:
       - Security review of docs/security/threat-model.md
   - phase: BP-04
-    merged: pending
+    merged: 2026-11-12
     open_items:
       - Baseline report for B0 and B0-LC on 100 private tasks with two harnesses (needs D12 pilot repositories, a model API key, and approval of the model spend)
       - Validity review of the gating set (docs/eval/validity-review-template.md)
       - Fast subset in CI (needs a model API key as a repository secret)
       - Model training-cutoff dates for the time split
+  - phase: BP-05
+    merged: pending
+    open_items: []

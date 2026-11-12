@@ -24,7 +24,30 @@ Commands:
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match args.as_slice() {
+    let _telemetry = start_telemetry();
+    let command = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
+    let span = cerag_telemetry::spans::request(&format!("cli {command}"), None, None);
+    let _entered = span.enter();
+    run(&args)
+}
+
+/// Telemetry from the environment (`CERAG_LOG`, `CERAG_LOG_FILTER`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
+/// A misconfiguration never stops the command: it falls back to no export and says why.
+fn start_telemetry() -> Option<cerag_telemetry::TelemetryGuard> {
+    let mut cfg = cerag_telemetry::TelemetryConfig::from_env("cerag-cli");
+    match cerag_telemetry::init(&cfg) {
+        Ok(g) => Some(g),
+        Err(e) if cfg.otlp_endpoint.is_some() => {
+            eprintln!("cerag: {e}; continuing without trace export");
+            cfg.otlp_endpoint = None;
+            cerag_telemetry::init(&cfg).ok()
+        }
+        Err(_) => None,
+    }
+}
+
+fn run(args: &[&str]) -> ExitCode {
+    match args {
         ["--version"] | ["-V"] => {
             println!("cerag {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
