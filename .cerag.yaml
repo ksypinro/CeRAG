@@ -1,0 +1,7 @@
+# CERAG's own repository configuration. Schema: docs/schema/cerag-config.schema.json
+# Check with: cerag config check . --explain
+version: 1
+languages:
+  tier1: [rust, python]
+classification:
+  generated: ["docs/schema/**"]

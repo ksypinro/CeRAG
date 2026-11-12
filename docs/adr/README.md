@@ -17,3 +17,12 @@ Every technology choice in `implementation-plan.md` Section 5.3 and every open d
 | Number | Title | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-deployment-target.md) | Deployment target: local first, server second | Accepted |
+| [0003](0003-implementation-language.md) | Implementation language: Rust for services, Python for evaluation | Accepted |
+| [0004](0004-lexical-engine.md) | Lexical engine: in-process index, Zoekt evaluated for server mode | Accepted |
+| [0005](0005-code-hosts.md) | Code hosts at first release: GitHub and GitLab | Accepted |
+| [0006](0006-tenancy.md) | Tenancy: single organisation first, multi-tenant isolation designed in | Accepted |
+| [0007](0007-pilot-repositories.md) | Pilot repositories | Proposed |
+| [0008](0008-trace-logging.md) | Trace logging and retention policy | Accepted |
+| [0009](0009-licence.md) | Licence of CERAG | Proposed |
+| [0010](0010-mcp-revision.md) | MCP revisions: 2026-07-28 target, 2025-11-25 minimum | Accepted |

@@ -1,0 +1,955 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CERAG repository configuration",
+  "description": "Per-repository configuration (`.cerag.yaml`).",
+  "type": "object",
+  "properties": {
+    "budgets": {
+      "description": "Budget overrides per task class, within the contract maximums.",
+      "$ref": "#/$defs/BudgetOverrides",
+      "default": {
+        "T1": null,
+        "T2": null,
+        "T3": null,
+        "T4": null,
+        "T5": null,
+        "T6": null
+      }
+    },
+    "build": {
+      "description": "How to build and test the repository. Used by the sandbox and verification (BP-35).",
+      "$ref": "#/$defs/BuildConfig",
+      "default": {
+        "build": null,
+        "environment": null,
+        "format_check": null,
+        "install": null,
+        "lint": null,
+        "network": {
+          "registries": []
+        },
+        "test": null,
+        "test_targeted": null,
+        "typecheck": null
+      }
+    },
+    "change": {
+      "description": "Whether and how agents may change code in this repository.",
+      "$ref": "#/$defs/ChangeConfig",
+      "default": {
+        "allowed_task_categories": [],
+        "autonomy": "A0",
+        "enabled": false,
+        "instruction_files": {
+          "from": "protected-branch-only",
+          "load": []
+        },
+        "max_changed_files": 20,
+        "max_changed_lines": 400,
+        "protected_paths": [
+          ".github/**",
+          ".gitlab-ci.yml",
+          "**/CODEOWNERS",
+          "**/AGENTS.md",
+          "**/CLAUDE.md",
+          "**/.cursorrules",
+          "SECURITY.md"
+        ]
+      }
+    },
+    "classification": {
+      "description": "Path rules that decide how files are treated before any other processing.",
+      "$ref": "#/$defs/ClassificationConfig",
+      "default": {
+        "generated": [],
+        "ignore": [],
+        "sensitive": [],
+        "vendored": []
+      }
+    },
+    "flags": {
+      "description": "Feature-flag overrides for this repository. Only repository-scoped flags may be set here.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "default": {}
+    },
+    "languages": {
+      "description": "Language support settings.",
+      "$ref": "#/$defs/LanguagesConfig",
+      "default": {
+        "tier1": []
+      }
+    },
+    "owners": {
+      "description": "Where code ownership comes from.",
+      "$ref": "#/$defs/OwnersConfig",
+      "default": {
+        "source": "CODEOWNERS"
+      }
+    },
+    "retrieval": {
+      "description": "Retrieval profile and semantic-search settings.",
+      "$ref": "#/$defs/RetrievalConfig",
+      "default": {
+        "profile": "B1",
+        "semantic": {
+          "enabled": false,
+          "external_processing": "none"
+        }
+      }
+    },
+    "scope": {
+      "description": "Which branches and how much history to index.",
+      "$ref": "#/$defs/ScopeConfig",
+      "default": {
+        "branches": {
+          "always": [],
+          "protected": true,
+          "pull_requests": "overlay"
+        },
+        "history": {
+          "default_branch_depth": "full",
+          "max_age_days": 1825
+        }
+      }
+    },
+    "verification": {
+      "description": "Verification gate settings.",
+      "$ref": "#/$defs/VerificationConfig",
+      "default": {
+        "gates": {
+          "changed_line_coverage": {
+            "mode": "warning",
+            "threshold": 0.8
+          },
+          "dependencies": {
+            "license_allow": [
+              "Apache-2.0",
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "ISC",
+              "MIT"
+            ],
+            "license_deny": [
+              "AGPL-3.0-only",
+              "AGPL-3.0-or-later",
+              "GPL-3.0-only",
+              "GPL-3.0-or-later"
+            ],
+            "license_review": [
+              "MPL-2.0"
+            ],
+            "min_package_age_days": 30
+          }
+        }
+      }
+    },
+    "version": {
+      "description": "Schema version of this file. Must be 1.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Autonomy": {
+      "description": "Autonomy levels (CON-072). No level merges without human review.",
+      "oneOf": [
+        {
+          "description": "Answers only (T1 to T5).",
+          "type": "string",
+          "const": "A0"
+        },
+        {
+          "description": "Proposes a plan and a diff in the developer's session; the developer applies changes.",
+          "type": "string",
+          "const": "A1"
+        },
+        {
+          "description": "Edits in a sandboxed workspace and opens a draft pull request on request.",
+          "type": "string",
+          "const": "A2"
+        },
+        {
+          "description": "Runs unattended from a ticket or chat message for allow-listed task types.",
+          "type": "string",
+          "const": "A3"
+        },
+        {
+          "description": "Runs campaigns across many repositories.",
+          "type": "string",
+          "const": "A4"
+        }
+      ]
+    },
+    "BranchesConfig": {
+      "description": "Branch selection.",
+      "type": "object",
+      "properties": {
+        "always": {
+          "description": "Extra branches to index at all times, in addition to the default branch.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "protected": {
+          "description": "Index every protected branch.",
+          "type": "boolean",
+          "default": true
+        },
+        "pull_requests": {
+          "description": "How open pull requests are indexed.",
+          "$ref": "#/$defs/PullRequestMode",
+          "default": "overlay"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BudgetOverride": {
+      "description": "A repository's budget override for one class. Unset fields keep the contract default.",
+      "type": "object",
+      "properties": {
+        "cost_usd": {
+          "description": "Maximum cost in US dollars. No contract maximum yet.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "model_tokens": {
+          "description": "Maximum model tokens. No contract maximum yet.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "retrieved_tokens": {
+          "description": "Maximum retrieved tokens; at most the contract maximum.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "tool_calls": {
+          "description": "Maximum tool calls; at most the contract maximum.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "wall_clock_s": {
+          "description": "Maximum wall-clock time in seconds; at most the contract maximum.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "BudgetOverrides": {
+      "description": "Budget overrides per task class. Unset classes keep the contract defaults.",
+      "type": "object",
+      "properties": {
+        "T1": {
+          "description": "Search and navigation.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "T2": {
+          "description": "Explanation.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "T3": {
+          "description": "Impact analysis.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "T4": {
+          "description": "Review.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "T5": {
+          "description": "Debugging.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "T6": {
+          "description": "Code change.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "BuildConfig": {
+      "description": "How to build and test the repository. Commands run only inside the sandbox.",
+      "type": "object",
+      "properties": {
+        "build": {
+          "description": "Command that builds the repository.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "environment": {
+          "description": "Path to an environment definition, for example `.devcontainer/devcontainer.json`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "format_check": {
+          "description": "Command that checks formatting; `{files}` is replaced by the changed files.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "install": {
+          "description": "Command that installs dependencies.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "lint": {
+          "description": "Command that runs linters.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "network": {
+          "description": "Network access during dependency installation.",
+          "$ref": "#/$defs/BuildNetwork",
+          "default": {
+            "registries": []
+          }
+        },
+        "test": {
+          "description": "Command that runs the whole test suite.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "test_targeted": {
+          "description": "Command that runs selected tests; `{files}` is replaced by the test files.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "typecheck": {
+          "description": "Command that runs the type checker.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "BuildNetwork": {
+      "description": "Network access during dependency installation.",
+      "type": "object",
+      "properties": {
+        "registries": {
+          "description": "Package registry hostnames the install step may reach. Tests always run with the network closed.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChangeConfig": {
+      "description": "Whether and how agents may change code.",
+      "type": "object",
+      "properties": {
+        "allowed_task_categories": {
+          "description": "Task categories agents may take on, for example `tests`, `docs`, `small-fix`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "autonomy": {
+          "description": "Highest autonomy level allowed. Levels above A0 require `enabled: true`.",
+          "$ref": "#/$defs/Autonomy",
+          "default": "A0"
+        },
+        "enabled": {
+          "description": "Allow write actions in this repository. Requires the owners' opt-in (REL-052).",
+          "type": "boolean",
+          "default": false
+        },
+        "instruction_files": {
+          "description": "Agent instruction files (SEC-012).",
+          "$ref": "#/$defs/InstructionFiles",
+          "default": {
+            "from": "protected-branch-only",
+            "load": []
+          }
+        },
+        "max_changed_files": {
+          "description": "Largest pull request an agent may open, in changed files.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 20,
+          "minimum": 0
+        },
+        "max_changed_lines": {
+          "description": "Largest pull request an agent may open, in changed lines.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 400,
+          "minimum": 0
+        },
+        "protected_paths": {
+          "description": "Paths whose changes need elevated human review (VER-073).",
+          "type": "array",
+          "default": [
+            ".github/**",
+            ".gitlab-ci.yml",
+            "**/CODEOWNERS",
+            "**/AGENTS.md",
+            "**/CLAUDE.md",
+            "**/.cursorrules",
+            "SECURITY.md"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClassificationConfig": {
+      "description": "Path rules (globs, relative to the repository root). The first matching rule wins, checked in the\norder ignore, sensitive, generated, vendored.",
+      "type": "object",
+      "properties": {
+        "generated": {
+          "description": "Generated code: searchable, definitions only in the graph, never embedded.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignore": {
+          "description": "Paths that are not indexed at all.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sensitive": {
+          "description": "Paths holding secrets or credentials: indexed by path only, content never leaves the index plane.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "vendored": {
+          "description": "Vendored third-party code: hidden from results unless requested, never embedded.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CoverageGate": {
+      "description": "Changed-line coverage gate.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "How the result is used.",
+          "$ref": "#/$defs/GateMode",
+          "default": "warning"
+        },
+        "threshold": {
+          "description": "Required share of changed executable lines covered by tests, from 0 to 1.",
+          "type": "number",
+          "format": "double",
+          "default": 0.8
+        }
+      },
+      "additionalProperties": false
+    },
+    "DependencyGate": {
+      "description": "Dependency and licence gate.",
+      "type": "object",
+      "properties": {
+        "license_allow": {
+          "description": "SPDX licence identifiers that are allowed.",
+          "type": "array",
+          "default": [
+            "Apache-2.0",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "MIT"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "license_deny": {
+          "description": "SPDX licence identifiers that are blocked.",
+          "type": "array",
+          "default": [
+            "AGPL-3.0-only",
+            "AGPL-3.0-or-later",
+            "GPL-3.0-only",
+            "GPL-3.0-or-later"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "license_review": {
+          "description": "SPDX licence identifiers that need human review.",
+          "type": "array",
+          "default": [
+            "MPL-2.0"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "min_package_age_days": {
+          "description": "Minimum age of a newly added package version, in days.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExternalProcessing": {
+      "description": "Which external providers may receive repository content.",
+      "oneOf": [
+        {
+          "description": "No external provider; self-hosted models only.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "External providers for embeddings and reranking only.",
+          "type": "string",
+          "const": "embeddings-only"
+        },
+        {
+          "description": "External providers for embeddings, reranking and generation.",
+          "type": "string",
+          "const": "inference-allowed"
+        }
+      ]
+    },
+    "FullHistory": {
+      "description": "The literal `full`.",
+      "oneOf": [
+        {
+          "description": "The whole history.",
+          "type": "string",
+          "const": "full"
+        }
+      ]
+    },
+    "GateMode": {
+      "description": "How a gate's result is used.",
+      "oneOf": [
+        {
+          "description": "Failing blocks the change.",
+          "type": "string",
+          "const": "blocking"
+        },
+        {
+          "description": "Failing is reported as a warning.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Reported for information only.",
+          "type": "string",
+          "const": "informational"
+        }
+      ]
+    },
+    "GatesConfig": {
+      "description": "Gate settings.",
+      "type": "object",
+      "properties": {
+        "changed_line_coverage": {
+          "description": "Changed-line coverage gate (VER-060).",
+          "$ref": "#/$defs/CoverageGate",
+          "default": {
+            "mode": "warning",
+            "threshold": 0.8
+          }
+        },
+        "dependencies": {
+          "description": "Dependency and licence gate (VER-050 to VER-057).",
+          "$ref": "#/$defs/DependencyGate",
+          "default": {
+            "license_allow": [
+              "Apache-2.0",
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "ISC",
+              "MIT"
+            ],
+            "license_deny": [
+              "AGPL-3.0-only",
+              "AGPL-3.0-or-later",
+              "GPL-3.0-only",
+              "GPL-3.0-or-later"
+            ],
+            "license_review": [
+              "MPL-2.0"
+            ],
+            "min_package_age_days": 30
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "HistoryConfig": {
+      "description": "History depth and age limits.",
+      "type": "object",
+      "properties": {
+        "default_branch_depth": {
+          "description": "`full`, or the number of most recent commits to index on the default branch.",
+          "$ref": "#/$defs/HistoryDepth",
+          "default": "full"
+        },
+        "max_age_days": {
+          "description": "Ignore commits older than this many days.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1825,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "HistoryDepth": {
+      "description": "History depth: the whole history or a number of commits.",
+      "anyOf": [
+        {
+          "description": "`full`: the whole history.",
+          "$ref": "#/$defs/FullHistory"
+        },
+        {
+          "description": "The number of most recent commits.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      ]
+    },
+    "InstructionFiles": {
+      "description": "Agent instruction files. Untrusted by default (SEC-012).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Where loaded files may come from.",
+          "$ref": "#/$defs/InstructionSource",
+          "default": "protected-branch-only"
+        },
+        "load": {
+          "description": "Paths of instruction files that may be loaded as convention data. Empty loads none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InstructionSource": {
+      "description": "Where instruction files may come from.",
+      "oneOf": [
+        {
+          "description": "Only from a protected branch of this repository.",
+          "type": "string",
+          "const": "protected-branch-only"
+        }
+      ]
+    },
+    "LanguagesConfig": {
+      "description": "Language support settings.",
+      "type": "object",
+      "properties": {
+        "tier1": {
+          "description": "Tier 1 languages to support fully in this repository. Empty means every supported Tier 1\nlanguage. Allowed values: c, cpp, csharp, go, java, javascript, kotlin, python, rust,\ntypescript.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "OwnersConfig": {
+      "description": "Where code ownership comes from.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Code-owners file name, looked up in the root, `.github/` and `docs/`.",
+          "type": "string",
+          "default": "CODEOWNERS"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Profile": {
+      "description": "Retrieval profiles (`requirement.md` RET-001, RET-061).",
+      "oneOf": [
+        {
+          "description": "Shell tools only.",
+          "type": "string",
+          "const": "B0"
+        },
+        {
+          "description": "Trigram index, BM25F and symbol search.",
+          "type": "string",
+          "const": "B1"
+        },
+        {
+          "description": "B1 plus syntactic graph tools.",
+          "type": "string",
+          "const": "B2"
+        },
+        {
+          "description": "B2 plus dense retrieval.",
+          "type": "string",
+          "const": "B3"
+        },
+        {
+          "description": "B3 plus reranking.",
+          "type": "string",
+          "const": "B4"
+        },
+        {
+          "description": "B4 plus graph-expanded context packs.",
+          "type": "string",
+          "const": "B5"
+        },
+        {
+          "description": "B5 plus the precise graph.",
+          "type": "string",
+          "const": "B6"
+        },
+        {
+          "description": "B6 plus learned routing and ranking.",
+          "type": "string",
+          "const": "B7"
+        },
+        {
+          "description": "B7 plus the retrieval subagent.",
+          "type": "string",
+          "const": "B8"
+        }
+      ]
+    },
+    "PullRequestMode": {
+      "description": "How open pull requests are indexed.",
+      "oneOf": [
+        {
+          "description": "As overlays on the merge-base generation.",
+          "type": "string",
+          "const": "overlay"
+        },
+        {
+          "description": "Not indexed.",
+          "type": "string",
+          "const": "none"
+        }
+      ]
+    },
+    "RetrievalConfig": {
+      "description": "Retrieval settings.",
+      "type": "object",
+      "properties": {
+        "profile": {
+          "description": "Retrieval profile (B0 to B8). Layers above the ones that have passed their gates fall back.",
+          "$ref": "#/$defs/Profile",
+          "default": "B1"
+        },
+        "semantic": {
+          "description": "Semantic retrieval and external model processing.",
+          "$ref": "#/$defs/SemanticConfig",
+          "default": {
+            "enabled": false,
+            "external_processing": "none"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScopeConfig": {
+      "description": "Which branches and how much history to index (CON-014).",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "Branch selection. The default branch is always indexed.",
+          "$ref": "#/$defs/BranchesConfig",
+          "default": {
+            "always": [],
+            "protected": true,
+            "pull_requests": "overlay"
+          }
+        },
+        "history": {
+          "description": "History depth and age limits.",
+          "$ref": "#/$defs/HistoryConfig",
+          "default": {
+            "default_branch_depth": "full",
+            "max_age_days": 1825
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SemanticConfig": {
+      "description": "Semantic retrieval and external model processing (SEC-065).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Enable dense retrieval for this repository.",
+          "type": "boolean",
+          "default": false
+        },
+        "external_processing": {
+          "description": "Which external model providers may receive this repository's content.",
+          "$ref": "#/$defs/ExternalProcessing",
+          "default": "none"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VerificationConfig": {
+      "description": "Verification settings.",
+      "type": "object",
+      "properties": {
+        "gates": {
+          "description": "Gate settings.",
+          "$ref": "#/$defs/GatesConfig",
+          "default": {
+            "changed_line_coverage": {
+              "mode": "warning",
+              "threshold": 0.8
+            },
+            "dependencies": {
+              "license_allow": [
+                "Apache-2.0",
+                "BSD-2-Clause",
+                "BSD-3-Clause",
+                "ISC",
+                "MIT"
+              ],
+              "license_deny": [
+                "AGPL-3.0-only",
+                "AGPL-3.0-or-later",
+                "GPL-3.0-only",
+                "GPL-3.0-or-later"
+              ],
+              "license_review": [
+                "MPL-2.0"
+              ],
+              "min_package_age_days": 30
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
