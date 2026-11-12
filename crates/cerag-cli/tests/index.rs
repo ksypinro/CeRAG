@@ -122,3 +122,75 @@ fn bad_arguments_are_rejected() {
     let (ok, _) = cerag(tmp.path(), &["index", tmp.path().to_str().unwrap()], false);
     assert!(!ok, "a directory that is not a repository is refused");
 }
+
+#[test]
+fn explain_and_show_never_print_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home) = (tmp.path().join("src"), tmp.path().join("home"));
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    let seeded = cerag_testkit::secrets::corpus(11);
+    let s = &seeded[2]; // a GitHub token in ci/push.sh
+    std::fs::create_dir_all(src.join("ci")).unwrap();
+    std::fs::write(src.join(s.file), &s.body).unwrap();
+    std::fs::create_dir_all(src.join("vendor/x")).unwrap();
+    std::fs::write(src.join("vendor/x/a.go"), "package x\n").unwrap();
+    std::fs::write(src.join("t.js"), "ok\u{202E}\n").unwrap();
+    std::fs::write(src.join(".env"), "A=1\n").unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = src.to_str().unwrap();
+    let (ok, out) = cerag(&home, &["index", repo, "--name", "t"], false);
+    assert!(ok, "{out}");
+    assert!(out.contains("secret findings"), "{out}");
+
+    let (ok, out) = cerag(
+        &home,
+        &["explain", "file", s.file, "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(&format!(
+            "2:{}  {}",
+            s.body.lines().nth(1).unwrap().find("gh").unwrap() + 1,
+            s.rule
+        )),
+        "{out}"
+    );
+    assert!(out.contains("has-secrets"), "{out}");
+    assert!(!out.contains(&s.value), "explain printed the secret: {out}");
+
+    let (ok, out) = cerag(&home, &["show", s.file, "--repo", repo, "--name", "t"], false);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("redacted:github-token") && !out.contains(&s.value),
+        "{out}"
+    );
+    let (ok, out) = cerag(
+        &home,
+        &["show", s.file, "--repo", repo, "--name", "t", "--lines", "1:1"],
+        false,
+    );
+    assert!(ok && out.trim() == "#!/bin/sh", "{out}");
+
+    let (_, out) = cerag(
+        &home,
+        &["explain", "file", "vendor/x/a.go", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(
+        out.contains("vendored        <- vendored.directory") && out.contains("results hidden"),
+        "{out}"
+    );
+    let (_, out) = cerag(&home, &["show", "t.js", "--repo", repo, "--name", "t"], false);
+    assert!(out.contains("\u{27E6}U+202E\u{27E7}"), "{out}");
+    let (ok, out) = cerag(&home, &["show", ".env", "--repo", repo, "--name", "t"], false);
+    assert!(!ok && out.contains("sensitive"), "{out}");
+    let (ok, out) = cerag(
+        &home,
+        &["explain", "file", "nope.rs", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(!ok && out.contains("not in this generation"), "{out}");
+}

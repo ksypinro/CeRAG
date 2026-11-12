@@ -16,10 +16,10 @@ pub mod manifest;
 pub use catalog::{Catalog, CatalogError, RefMove, RefState};
 pub use gc::{GcPolicy, GcReport, collect};
 pub use generation::{GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats};
-pub use ingest::{IngestOptions, IngestReport, ingest};
+pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest};
 pub use manifest::{Change, FileMode, FileRecord, ManifestError};
 
-use cerag_cas::LocalStore;
+use cerag_cas::{LocalStore, SegmentStore};
 use std::path::{Path, PathBuf};
 
 /// Errors from indexing.
@@ -75,6 +75,30 @@ impl From<CatalogError> for IndexError {
 /// Result type for indexing.
 pub type Result<T> = std::result::Result<T, IndexError>;
 
+/// The result of [`Index::render`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rendered {
+    /// Redacted, display-safe text.
+    Text(String),
+    /// Content is not returned, and why.
+    Withheld(cerag_classify::Withheld),
+    /// No such path in the generation.
+    Missing,
+}
+
+fn withheld_without_scan(c: cerag_classify::ClassSet) -> cerag_classify::Withheld {
+    use cerag_classify::{Withheld, class};
+    if c.has(class::IGNORED) {
+        Withheld::Ignored
+    } else if c.has(class::SENSITIVE) {
+        Withheld::Sensitive
+    } else if c.any(class::BINARY | class::LFS_POINTER) {
+        Withheld::Binary
+    } else {
+        Withheld::Unscanned
+    }
+}
+
 /// A segment store and a catalogue under one data directory: `segments/` and `catalog.sqlite`.
 #[derive(Debug)]
 pub struct Index {
@@ -111,6 +135,58 @@ impl Index {
             .root()
             .ok_or_else(|| IndexError::Corrupt(format!("generation {generation} has a malformed root")))?;
         Ok(manifest::files(&self.store, &root)?)
+    }
+
+    fn root_of(&self, generation: &str) -> Result<cerag_cas::SegmentKey> {
+        self.catalog
+            .generation(generation)?
+            .and_then(|r| r.root())
+            .ok_or_else(|| IndexError::Corrupt(format!("no generation {generation}")))
+    }
+
+    /// One file's record in a generation.
+    pub fn file(&self, generation: &str, path: &str) -> Result<Option<FileRecord>> {
+        Ok(manifest::lookup(&self.store, &self.root_of(generation)?, path)?)
+    }
+
+    /// A file's stored scan, if its content was read.
+    pub fn scan(&self, rec: &FileRecord) -> Result<Option<ingest::BlobScan>> {
+        match rec.segments.iter().find(|(name, _)| name == ingest::SCAN_SEGMENT) {
+            Some((_, key)) => Ok(self.store.get(key)?),
+            None => Ok(None),
+        }
+    }
+
+    /// A file's content through [`cerag_classify::ContentView`]: secrets redacted, hazardous Unicode
+    /// visible, long lines truncated. This is the only way content leaves the index (C-05, SEC-034).
+    /// `lines` selects a 1-based inclusive range.
+    pub fn render(
+        &self,
+        repo: &cerag_git::Repo,
+        generation: &str,
+        path: &str,
+        lines: Option<(usize, usize)>,
+        opts: &cerag_classify::RenderOptions,
+    ) -> Result<Rendered> {
+        let Some(rec) = self.file(generation, path)? else {
+            return Ok(Rendered::Missing);
+        };
+        let classes = cerag_classify::ClassSet(rec.class_flags);
+        let Some(blob) = self.scan(&rec)? else {
+            return Ok(Rendered::Withheld(withheld_without_scan(classes)));
+        };
+        let bytes = repo.read_blob(&rec.blob_oid, cerag_classify::Limits::default().hard_cap)?;
+        let (_, text) = cerag_classify::decode(&bytes);
+        let Some(text) = text else {
+            return Ok(Rendered::Withheld(cerag_classify::Withheld::Binary));
+        };
+        match cerag_classify::ContentView::new(&text, &blob.scan, classes) {
+            Ok(view) => Ok(Rendered::Text(match lines {
+                Some((a, b)) => view.render_lines(a, b, opts),
+                None => view.render(opts),
+            })),
+            Err(w) => Ok(Rendered::Withheld(w)),
+        }
     }
 
     /// Paths that differ between two generations.

@@ -1,7 +1,9 @@
 //! `cerag config check` and `cerag config schema`.
 
+use cerag_classify::class;
+use cerag_classify::{PathClassifier, RepoInputs};
 use cerag_core::budget::TaskClass;
-use cerag_core::config::{self, PathClass, PathClassifier, RepoConfig};
+use cerag_core::config::{self, RepoConfig};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -68,44 +70,89 @@ pub fn check(args: &[&str]) -> ExitCode {
 
     summarise(&cfg);
 
-    let classifier = match PathClassifier::new(&cfg) {
+    let files = walk(&root);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).ok();
+    let inputs = RepoInputs {
+        config: cfg.clone(),
+        ceragignore: read(".ceragignore"),
+        gitattributes: files
+            .iter()
+            .filter(|p| *p == ".gitattributes" || p.ends_with("/.gitattributes"))
+            .filter_map(|p| read(p).map(|text| (p[..p.len() - ".gitattributes".len()].to_string(), text)))
+            .collect(),
+    };
+    let classifier = match PathClassifier::new(&inputs) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("cerag config check: {e}");
             return ExitCode::from(1);
         }
     };
-    let mut by_class: BTreeMap<PathClass, Vec<(String, String)>> = BTreeMap::new();
-    let mut total = 0usize;
-    for path in walk(&root) {
-        total += 1;
-        let (class, why) = classifier.classify(&path);
-        by_class
-            .entry(class)
-            .or_default()
-            .push((path, why.unwrap_or("").to_string()));
+    // Per class: (path, rule). Classes are not exclusive.
+    let mut by_class: BTreeMap<&'static str, Vec<(String, String)>> = BTreeMap::new();
+    let mut secret_lines: Vec<String> = Vec::new();
+    let mut unicode_lines: Vec<String> = Vec::new();
+    let (mut source, mut findings) = (0usize, 0usize);
+    for path in &files {
+        let size = std::fs::metadata(root.join(path)).map(|m| m.len()).unwrap_or(0);
+        let cands = classifier.path_candidates(path);
+        let scan = if classifier.wants_content(&cands, size) {
+            std::fs::read(root.join(path))
+                .ok()
+                .map(|b| cerag_classify::scan(&b))
+        } else {
+            None
+        };
+        let d = classifier.classify(path, size, scan.as_ref());
+        if d.classes.names().first() == Some(&"source") {
+            source += 1;
+        }
+        for (name, rule) in &d.reasons {
+            if let Some(&(_, n)) = class::NAMES.iter().find(|(_, n)| n == name) {
+                by_class.entry(n).or_default().push((path.clone(), rule.clone()));
+            }
+        }
+        if let Some(s) = &scan {
+            findings += s.secrets.len();
+            for f in &s.secrets {
+                secret_lines.push(format!("{path}:{}:{}  {}", f.line, f.col, f.rule));
+            }
+            for f in &s.unicode {
+                unicode_lines.push(format!(
+                    "{path}:{}:{}  U+{:04X} {}",
+                    f.line,
+                    f.col,
+                    f.codepoint,
+                    f.kind.name()
+                ));
+            }
+        }
     }
-    let count = |c| by_class.get(&c).map_or(0, Vec::len);
+    let count = |c: &str| by_class.get(c).map_or(0, Vec::len);
     println!(
-        "files    {total} scanned: {} source, {} generated, {} vendored, {} sensitive, {} ignored",
-        count(PathClass::Source),
-        count(PathClass::Generated),
-        count(PathClass::Vendored),
-        count(PathClass::Sensitive),
-        count(PathClass::Ignored),
+        "files    {} scanned: {source} source, {} generated, {} vendored, {} test, {} sensitive, {} ignored, {} binary",
+        files.len(),
+        count("generated"),
+        count("vendored"),
+        count("test"),
+        count("sensitive"),
+        count("ignored"),
+        count("binary"),
     );
-    println!("         files excluded by .gitignore are not counted");
+    println!("         classes overlap; files excluded by .gitignore are not counted");
     println!(
-        "note     content-based classification (generated headers, minified code, secrets) arrives with BP-07"
+        "secrets  {findings} findings in {} files (values are never shown; they are redacted in every output)",
+        count("has-secrets")
+    );
+    println!(
+        "unicode  {} files with invisible, bidirectional or mixed-script characters",
+        count("unicode-hazard")
     );
 
     if explain {
         for (class, files) in &by_class {
-            if *class == PathClass::Source {
-                continue;
-            }
             println!();
-            println!("{} ({}):", class.name(), files.len());
+            println!("{class} ({}):", files.len());
             let mut files = files.clone();
             files.sort();
             for (path, why) in files.iter().take(EXPLAIN_LIMIT) {
@@ -113,6 +160,22 @@ pub fn check(args: &[&str]) -> ExitCode {
             }
             if files.len() > EXPLAIN_LIMIT {
                 println!("  ... and {} more", files.len() - EXPLAIN_LIMIT);
+            }
+        }
+        for (title, lines) in [
+            ("secret findings", &secret_lines),
+            ("unicode flags", &unicode_lines),
+        ] {
+            if lines.is_empty() {
+                continue;
+            }
+            println!();
+            println!("{title} ({}):", lines.len());
+            for l in lines.iter().take(EXPLAIN_LIMIT) {
+                println!("  {l}");
+            }
+            if lines.len() > EXPLAIN_LIMIT {
+                println!("  ... and {} more", lines.len() - EXPLAIN_LIMIT);
             }
         }
     }

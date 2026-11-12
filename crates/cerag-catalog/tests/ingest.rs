@@ -35,7 +35,6 @@ fn opts(rev: &str) -> IngestOptions {
         rev: rev.into(),
         ref_name: "refs/heads/main".into(),
         config_hash: "cfg".into(),
-        extractor_set: "none".into(),
     }
 }
 

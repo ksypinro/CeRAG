@@ -1,0 +1,156 @@
+# Built-in path rules (BP-07, ING-010).
+#
+# Rules are checked after `.cerag.yaml`, `.ceragignore` and `.gitattributes`. Within this file the
+# `generator` stage (known generator outputs) outranks the `convention` stage. Classes are not
+# exclusive: a path can be both `test` and `generated`. Globs are matched against the repository-relative
+# path with `/` separators; `*` does not cross `/`, `**` does.
+#
+# Fields: id (stable, shown by `cerag explain file`), class, stage (generator | convention), globs,
+# case_insensitive (optional, default false).
+version: 1
+rules:
+  # --- Known generator outputs -------------------------------------------------------------------
+  - id: generated.protobuf
+    class: generated
+    stage: generator
+    globs: ["**/*.pb.go", "**/*.pb.gw.go", "**/*_grpc.pb.go", "**/*_pb2.py", "**/*_pb2.pyi", "**/*_pb2_grpc.py",
+            "**/*.pb.cc", "**/*.pb.h", "**/*.pb.swift", "**/*_pb.js", "**/*_pb.d.ts", "**/*_grpc_pb.js",
+            "**/*.pb.rs", "**/*Grpc.java", "**/*OuterClass.java"]
+  - id: generated.dart
+    class: generated
+    stage: generator
+    globs: ["**/*.g.dart", "**/*.freezed.dart", "**/*.gr.dart", "**/*.mocks.dart"]
+  - id: generated.dotnet
+    class: generated
+    stage: generator
+    globs: ["**/*.designer.cs", "**/*.Designer.cs", "**/*.g.cs", "**/*.g.i.cs", "**/*.AssemblyInfo.cs"]
+  - id: generated.go-tools
+    class: generated
+    stage: generator
+    globs: ["**/zz_generated*.go", "**/*_string.go", "**/bindata.go", "**/*.gen.go", "**/mock_*.go", "**/*_mock.go"]
+  - id: generated.parser-generators
+    class: generated
+    stage: generator
+    globs: ["**/y.tab.c", "**/y.tab.h", "**/lex.yy.c", "**/*.tab.c", "**/*.tab.h"]
+  - id: generated.web-bundles
+    class: generated
+    stage: generator
+    globs: ["**/*.min.js", "**/*.min.mjs", "**/*.min.css", "**/*.bundle.js", "**/*.chunk.js", "**/*.js.map",
+            "**/*.css.map", "**/dist/**/*.js", "**/__generated__/**", "**/*.generated.ts", "**/*.generated.tsx",
+            "**/*.generated.js", "**/*.d.ts.map"]
+  - id: generated.openapi
+    class: generated
+    stage: generator
+    globs: ["**/openapi-generator/**", "**/.openapi-generator/**", "**/generated-sources/**", "**/gen-src/**"]
+  - id: generated.orm
+    class: generated
+    stage: generator
+    globs: ["**/migrations/*_auto_*.py", "**/prisma/client/**", "**/*.sqlc.go"]
+  - id: generated.directory
+    class: generated
+    stage: generator
+    case_insensitive: true
+    globs: ["generated/**", "**/generated/**", "**/.generated/**", "**/generated-code/**", "**/generated_code/**",
+            "**/generated-sources/**", "**/elm-stuff/**", "**/build/generated/**"]
+
+  # --- Vendored code -------------------------------------------------------------------------------
+  - id: vendored.directory
+    class: vendored
+    stage: convention
+    case_insensitive: true
+    globs: ["_vendor/**", "**/_vendor/**", "vendored/**", "**/vendored/**", "3rdparty/**", "**/3rdparty/**",
+            "3rd_party/**", "**/3rd_party/**", "3rd-party/**", "**/3rd-party/**", "thirdparty/**", "**/thirdparty/**",
+            "extern/**", "**/extern/**", "vendor/**", "**/vendor/**", "third_party/**", "**/third_party/**", "third-party/**", "**/third-party/**",
+            "**/node_modules/**", "**/bower_components/**", "external/**", "**/external/**", "**/Pods/**",
+            "**/Carthage/Checkouts/**", "**/site-packages/**", "**/.yarn/releases/**", "**/jspm_packages/**",
+            "**/deps/**/*.c", "**/deps/**/*.h"]
+
+  - id: vendored.known-library
+    class: vendored
+    stage: convention
+    case_insensitive: true
+    globs: ["**/jquery[.-]*.js", "**/jquery.js", "**/jquery-ui*.js", "**/bootstrap.js", "**/bootstrap.bundle*.js",
+            "**/bootstrap[.-]*.css", "**/bootstrap.css", "**/angular.js", "**/angular[.-]*.js", "**/lodash.js",
+            "**/lodash[.-]*.js", "**/underscore.js", "**/underscore-*.js", "**/backbone.js", "**/moment.js",
+            "**/moment-with-locales*.js", "**/d3.js", "**/d3.v[0-9]*.js", "**/require.js", "**/modernizr*.js",
+            "**/normalize.css", "**/font-awesome*.css", "**/chart.umd.js", "**/three.module.js", "**/three.js",
+            "**/highlight.pack.js", "**/prism.js", "**/prism.css", "**/popper.js", "**/vue.global*.js",
+            "**/react.production*.js", "**/react-dom.production*.js", "**/htmx.js", "**/alpine*.js",
+            "**/mathjax/**", "**/tinymce/**", "**/ckeditor/**", "**/pdf.worker*.js"]
+
+  # --- Lockfiles ------------------------------------------------------------------------------------
+  - id: lockfile.known
+    class: lockfile
+    stage: convention
+    globs: ["**/Cargo.lock", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml",
+            "**/bun.lockb", "**/bun.lock", "**/poetry.lock", "**/Pipfile.lock", "**/uv.lock", "**/pdm.lock",
+            "**/Gemfile.lock", "**/composer.lock", "**/go.sum", "**/go.work.sum", "**/flake.lock", "**/mix.lock",
+            "**/Podfile.lock", "**/Package.resolved", "**/packages.lock.json", "**/gradle.lockfile",
+            "**/pubspec.lock", "**/conan.lock", "**/deno.lock", "**/MODULE.bazel.lock", "**/requirements*.lock"]
+
+  # --- Tests ----------------------------------------------------------------------------------------
+  - id: test.directory
+    class: test
+    stage: convention
+    globs: ["test/**", "**/test/**", "tests/**", "**/tests/**", "**/__tests__/**", "spec/**", "**/spec/**",
+            "**/testdata/**", "**/src/test/**", "**/androidTest/**", "**/e2e/**", "**/cypress/**"]
+  - id: test.filename
+    class: test
+    stage: convention
+    globs: ["**/*_test.go", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/*.test.js", "**/*.test.jsx",
+            "**/*.test.ts", "**/*.test.tsx", "**/*.test.mjs", "**/*.spec.js", "**/*.spec.jsx", "**/*.spec.ts",
+            "**/*.spec.tsx", "**/*Test.java", "**/*Tests.java", "**/*IT.java", "**/*Test.kt", "**/*Tests.kt",
+            "**/*Tests.cs", "**/*Test.cs", "**/*_spec.rb", "**/*_test.rb", "**/*Tests.swift", "**/*Test.swift",
+            "**/*_test.exs", "**/*_test.dart", "**/*Test.php", "**/*_test.cc", "**/*_test.cpp", "**/*_unittest.cc",
+            "**/test.{js,mjs,cjs,ts}", "**/tests.{js,mjs,cjs,ts}", "**/tests.py"]
+
+  # --- Configuration --------------------------------------------------------------------------------
+  - id: config.known
+    class: config
+    stage: convention
+    globs: ["**/*.yaml", "**/*.yml", "**/*.toml", "**/*.ini", "**/*.cfg", "**/*.conf", "**/*.properties",
+            "**/*.json", "**/*.jsonc", "**/*.json5", "**/*.tf", "**/*.tfvars", "**/*.hcl", "**/Dockerfile",
+            "**/Dockerfile.*", "**/*.dockerfile", "**/.editorconfig", "**/.gitattributes", "**/.gitignore",
+            "**/.ceragignore", "**/.dockerignore", "**/Makefile", "**/*.mk", "**/CMakeLists.txt", "**/*.cmake",
+            "**/BUILD", "**/BUILD.bazel", "**/WORKSPACE", "**/MODULE.bazel", "**/*.bzl", "**/*.gradle",
+            "**/*.gradle.kts", "**/pom.xml", "**/*.csproj", "**/*.sln", "**/go.mod", "**/go.work",
+            "**/.npmrc.example", "**/*.xml"]
+
+  # --- Documentation --------------------------------------------------------------------------------
+  - id: docs.known
+    class: docs
+    stage: convention
+    globs: ["**/*.md", "**/*.mdx", "**/*.markdown", "**/*.rst", "**/*.adoc", "**/*.asciidoc", "**/*.txt",
+            "**/*.org", "**/LICENSE", "**/LICENSE.*", "**/LICENCE", "**/COPYING", "**/COPYING.*", "**/NOTICE",
+            "**/AUTHORS", "**/CHANGELOG", "**/CHANGES", "**/CONTRIBUTORS", "**/man/*.[0-9]"]
+
+  # --- Binary by extension (content detection also applies) -----------------------------------------
+  - id: binary.extension
+    class: binary
+    stage: convention
+    globs: ["**/*.{png,jpg,jpeg,gif,bmp,ico,icns,webp,avif,tif,tiff,psd,heic}", "**/*.{pdf,doc,docx,xls,xlsx,ppt,pptx,odt}",
+            "**/*.{zip,gz,tgz,bz2,xz,zst,7z,rar,tar,jar,war,ear,apk,aar,ipa,whl,egg,nupkg,crate,deb,rpm,dmg,iso}",
+            "**/*.{so,dylib,dll,exe,o,obj,a,lib,wasm,class,pyc,pyo,pdb,dSYM,node}",
+            "**/*.{woff,woff2,ttf,otf,eot}", "**/*.{mp3,mp4,m4a,mov,avi,mkv,webm,ogg,wav,flac,aac}",
+            "**/*.{sqlite,sqlite3,db,mdb,parquet,avro,orc,pickle,pkl,npy,npz,h5,hdf5,onnx,pt,pth,safetensors,ckpt,tflite}",
+            "**/*.{bin,dat,blob}"]
+
+  # --- Sensitive files: indexed by path only, content never read ------------------------------------
+  - id: sensitive.env
+    class: sensitive
+    stage: convention
+    globs: ["**/.env", "**/.env.*", "**/*.env"]
+  - id: sensitive.key-material
+    class: sensitive
+    stage: convention
+    globs: ["**/*_rsa", "**/*_dsa", "**/*_ecdsa", "**/*_ed25519", "**/*.pem", "**/*.key", "**/*.p8", "**/*.p12",
+            "**/*.pfx", "**/*.jks", "**/*.keystore", "**/*.ppk",
+            "**/*.asc", "**/*.gpg", "**/*.kdbx", "**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ed25519",
+            "**/*.mobileprovision", "**/*.cer", "**/*.crt", "**/*.der"]
+  - id: sensitive.credential-stores
+    class: sensitive
+    stage: convention
+    globs: ["**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.git-credentials", "**/.aws/credentials",
+            "**/.docker/config.json", "**/credentials.json", "**/service-account*.json", "**/secrets.yml",
+            "**/secrets.yaml", "**/secrets.json", "**/.htpasswd", "**/*.tfstate", "**/*.tfstate.backup",
+            "**/terraform.tfvars"]

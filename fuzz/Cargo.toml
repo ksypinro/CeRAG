@@ -10,10 +10,25 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 cerag-core = { path = "../crates/cerag-core" }
+cerag-classify = { path = "../crates/cerag-classify" }
 
 [[bin]]
 name = "flag_name"
 path = "fuzz_targets/flag_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "classify_scan"
+path = "fuzz_targets/classify_scan.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "classify_path"
+path = "fuzz_targets/classify_path.rs"
 test = false
 doc = false
 bench = false

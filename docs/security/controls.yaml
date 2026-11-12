@@ -57,7 +57,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-07
-    status: planned
+    status: implemented
+    test: crates/cerag-catalog/tests/leak.rs::no_seeded_secret_reaches_any_output
     abuse_cases: [AC-09]
 
   - id: C-06
@@ -66,7 +67,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-07
-    status: planned
+    status: implemented
+    test: crates/cerag-classify/tests/unicode.rs::all_unicode_fixtures_are_flagged
     abuse_cases: [AC-09, AC-15]
 
   - id: C-07

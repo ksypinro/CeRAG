@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub const NODE_DOMAIN: &str = "cerag manifest node v1";
 
 /// Class flag: the blob is a Git LFS pointer, not the real content (ING-007).
-pub const LFS_POINTER: u32 = 1 << 31;
+pub use cerag_classify::class::LFS_POINTER;
 
 /// How a path is stored in Git.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -37,8 +37,10 @@ pub struct FileRecord {
     pub size: u64,
     /// How the path is stored.
     pub mode: FileMode,
-    /// Classification bits. BP-06 sets only [`LFS_POINTER`]; BP-07 adds the rest.
+    /// Class bits from `cerag_classify::class` (ING-010).
     pub class_flags: u32,
+    /// (class name, rule) for every set class bit, so a user can ask why (ING-012).
+    pub reasons: Vec<(String, String)>,
     /// Detected language, filled in by BP-08.
     pub language: Option<String>,
     /// Segments derived from this file, by extractor ID, sorted.
@@ -174,6 +176,27 @@ fn walk<S: SegmentStore>(
         }
     }
     Ok(())
+}
+
+/// One file's record, by path, walking only the nodes on its path.
+pub fn lookup<S: SegmentStore>(
+    store: &S,
+    root: &SegmentKey,
+    path: &str,
+) -> Result<Option<FileRecord>, ManifestError> {
+    let mut node = load(store, root)?;
+    let mut parts = path.split('/').peekable();
+    while let Some(name) = parts.next() {
+        let Some((_, entry)) = node.entries.into_iter().find(|(n, _)| n == name) else {
+            return Ok(None);
+        };
+        match (entry, parts.peek().is_some()) {
+            (Entry::Dir(k), true) => node = load(store, &k)?,
+            (Entry::File(r), false) => return Ok(Some(r)),
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
 }
 
 /// Every node key reachable from a root, including the root (for garbage collection).

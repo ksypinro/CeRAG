@@ -23,6 +23,7 @@ fn generation(store: &MemoryStore, commit: &str, files: &[(&str, &str)]) -> Gene
                 size: 1,
                 mode: FileMode::Regular,
                 class_flags: 0,
+                reasons: vec![],
                 language: None,
                 segments: vec![("test".into(), seg)],
             },

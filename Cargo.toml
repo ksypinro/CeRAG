@@ -19,9 +19,11 @@ cerag-telemetry = { path = "crates/cerag-telemetry" }
 cerag-git = { path = "crates/cerag-git" }
 cerag-cas = { path = "crates/cerag-cas" }
 cerag-catalog = { path = "crates/cerag-catalog" }
+cerag-classify = { path = "crates/cerag-classify" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 blake3 = "1"
 globset = "0.4"
+regex = "1"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
 tempfile = "3"

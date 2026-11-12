@@ -44,6 +44,15 @@ pub struct Stats {
     pub lfs_pointers: u64,
     /// Submodule pointers.
     pub submodules: u64,
+    /// Files per class name (classes are not exclusive).
+    #[serde(default)]
+    pub classes: BTreeMap<String, u64>,
+    /// Secret findings across all scanned files. Values are never stored.
+    #[serde(default)]
+    pub secret_findings: u64,
+    /// Flagged Unicode characters and identifiers across all scanned files.
+    #[serde(default)]
+    pub unicode_flags: u64,
 }
 
 /// An immutable generation.
