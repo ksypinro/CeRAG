@@ -1,0 +1,23 @@
+# Build phases that have exited (implementation-plan.md Section 5.9).
+# A phase is listed when its pull request merges. Open items are exit criteria that need a person's
+# decision or sign-off and do not block later phases.
+#
+# The control registry test uses this list: controls owned by an exited phase must be implemented
+# and name a test.
+
+exited:
+  - phase: BP-01
+    merged: 2026-11-12
+    open_items:
+      - Signed test release with an SBOM (blocked on decision D14, licence of CERAG)
+  - phase: BP-02
+    merged: 2026-11-12
+    open_items:
+      - Contract sign-off in docs/contract.md
+      - Pilot repositories, ADR 0007 (D12)
+      - Licence of CERAG, ADR 0009 (D14)
+      - Provider register rows, before BP-29
+  - phase: BP-03
+    merged: pending
+    open_items:
+      - Security review of docs/security/threat-model.md
