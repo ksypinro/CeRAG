@@ -51,6 +51,12 @@ A change is done when (implementation plan, Section 5.8):
   The nightly fuzz workflow runs all targets.
 - **Benchmarks.** Use criterion in a `benches/` directory with `harness = false`.
 
+## Telemetry
+
+Create spans only through `cerag_telemetry::spans` and emit events through `cerag_telemetry::emit`, so span names and attribute keys follow `docs/telemetry.md`. Never put content (source, file text, prompts, answers, diffs, secrets) in a `tracing` field or format string: the redaction lint (`crates/cerag-telemetry/tests/redaction_lint.rs`) fails the build. Record billable usage with `CostMeter::record_cost` and an `Attribution`.
+
+Run the CLI with `CERAG_LOG=text` or `CERAG_LOG=json` to see logs on standard error.
+
 ## Feature flags
 
 Every frontier capability and every new retrieval layer ships behind a flag declared in

@@ -385,3 +385,13 @@ controls:
     phase: BP-29
     status: planned
     abuse_cases: [AC-10]
+
+  - id: C-52
+    title: Lint rejects content-like fields in logs and spans across the workspace
+    requirements: [NFR-042]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-05
+    status: implemented
+    test: crates/cerag-telemetry/tests/redaction_lint.rs::no_content_in_logs_or_spans
+    abuse_cases: [AC-09]

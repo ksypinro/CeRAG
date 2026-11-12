@@ -95,7 +95,7 @@ Every channel through which data could leave has a control (SEC-008).
 | Package-manager requests | Data in package names or query strings to a registry | C-12 registry allowlist; C-14 pull-through mirror; request size caps | BP-36, BP-37 |
 | Pull-request and commit content | Secrets pasted into a diff, description or commit message | C-40 secret gate on diff, messages and description; C-22 sanitised text | BP-39, BP-45 |
 | Generated links and images | A link or image URL carrying data to an attacker's host | C-22 no remote images; links to allow-listed hosts only | BP-45 |
-| Logs and traces | Content written to logs readable by more people | C-05 no content in logs; redaction in traces | BP-05, BP-07 |
+| Logs and traces | Content written to logs readable by more people | C-52 redaction lint on every `tracing` call; C-05 redaction in traces | BP-05, BP-07 |
 | Prompts to model providers | Code sent to an unapproved provider | C-50 model gateway policy; C-51 provider register | BP-29 |
 | Tool results to a client | Secrets returned by search | C-05 secret redaction in every content path | BP-07 |
 | Embeddings | Vectors exported and inverted | C-33 raw vectors never returned | BP-30 |

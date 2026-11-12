@@ -1,0 +1,59 @@
+# Telemetry conventions
+
+Implements NFR-040, NFR-042 and NFR-090 (BP-05). Code: `crates/cerag-telemetry`.
+
+## What goes into logs and spans
+
+| Allowed | Never |
+|---|---|
+| Identifiers: tenant, repository, generation, run, task, tool call, trace | Source code, file contents, snippets |
+| Counts and sizes: tokens, bytes, candidates, files | Prompts and model answers |
+| Durations, statuses, exit codes, gate results | Diffs and patches |
+| Model and provider names, tool names, method names | Secrets, tokens, passwords |
+
+Content goes only to the trace store, under the data-governance policy and with redaction (BP-07). The
+redaction lint (`tests/redaction_lint.rs`) scans every `tracing` macro in the workspace for content-like
+field names and format arguments. A line that is a false positive may carry a `telemetry: allow` comment
+with a reason.
+
+## Span names
+
+| Operation | Span name | Created by |
+|---|---|---|
+| Request from a client | `cerag.request <operation>` | `spans::request` |
+| MCP request (server side) | `<method> [<tool>]`, for example `tools/call search` | `spans::mcp_server` |
+| Agent run | `invoke_agent <agent>` | `spans::invoke_agent` |
+| Tool call | `execute_tool <tool>` | `spans::execute_tool` |
+| Model call | `chat <model>` | `spans::chat` |
+| Embedding call | `embeddings <model>` | `spans::embeddings` |
+| Internal step | `cerag.<component>.<operation>` | `spans::internal` |
+
+External names follow the OpenTelemetry GenAI and MCP semantic conventions. Those conventions are still
+in development, so every convention-specific name lives in `spans.rs`; a rename upstream is a change in
+that one file. CERAG's own attributes use the `cerag.` prefix and do not change.
+
+## Events
+
+Internal events (`events::Event`) have stable names: `tool_called`, `retriever_queried`, `model_called`,
+`sandbox_exec`, `gate_finished`, `generation_published`, and `cost_recorded` from the cost meter. Each is
+emitted on the current span with `cerag.event` (the name) and `cerag.payload` (the event as JSON).
+
+## Trace context
+
+- An incoming W3C `traceparent` (for example in MCP `_meta`) is continued with `continue_trace`, so client
+  and server spans form one trace.
+- Tool results report `current_trace_id()`; downstream calls get `current_traceparent()`.
+
+## Cost
+
+`CostMeter::record_cost(kind, units, price, attribution)` records model tokens, embedding tokens, rerank
+calls, sandbox seconds, storage and egress, attributed to tenant, repository, task class and task. Totals
+group by any of the four. Unknown prices are recorded as unknown, never as zero.
+
+## Configuration
+
+| Variable | Effect |
+|---|---|
+| `CERAG_LOG` | `off` (default), `text` or `json` logs on standard error |
+| `CERAG_LOG_FILTER` | `tracing` filter, default `info` |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` | Export spans over OTLP/HTTP; needs a build with the `otlp` feature |
