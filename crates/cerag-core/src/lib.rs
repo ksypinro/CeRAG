@@ -1,7 +1,14 @@
 //! Shared identifiers, citations, trust classes, errors, configuration types and the feature-flag
 //! registry.
 //!
-//! BP-01 adds the feature-flag registry. Identifiers, configuration types (BP-02) and trust classes
-//! (BP-03) are added by their owning phases.
+//! - [`flags`]: the feature-flag registry (BP-01).
+//! - [`budget`]: task classes, budgets, autonomy levels and effective-context ceilings from the
+//!   engineering contract (BP-02).
+//! - [`config`]: the per-repository `.cerag.yaml` configuration, its validation and its schema
+//!   (BP-02).
+//!
+//! Identifiers and trust classes are added by their owning phases.
 
+pub mod budget;
+pub mod config;
 pub mod flags;

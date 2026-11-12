@@ -1,7 +1,9 @@
 //! The `cerag` command-line binary.
 //!
-//! BP-01 ships `--version`, `--help` and `flags list`. Search and indexing commands arrive with BP-11
-//! and BP-12.
+//! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`.
+//! Search and indexing commands arrive with BP-11 and BP-12.
+
+mod config_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
 use std::process::ExitCode;
@@ -10,6 +12,10 @@ const USAGE: &str = "\
 Usage: cerag <command>
 
 Commands:
+  config check [PATH] [--explain]
+                 Validate PATH/.cerag.yaml and show what would be indexed
+                 (--explain lists every file that is not plain source, and why)
+  config schema  Print the JSON Schema for .cerag.yaml
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -27,6 +33,8 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             ExitCode::SUCCESS
         }
+        ["config", "check", rest @ ..] => config_cmd::check(rest),
+        ["config", "schema"] => config_cmd::schema(),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",
