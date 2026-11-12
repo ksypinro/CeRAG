@@ -53,6 +53,20 @@ jobs:
         env:
           PYTHONPATH: eval/src
 
+  eval-containers:
+    name: Eval harness container path (T6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s eval/tests -p "test_env_docker.py" -v
+        env:
+          PYTHONPATH: eval/src
+          CERAG_EVAL_DOCKER: "1"
+
   reproducible:
     name: Reproducible build of cerag
     runs-on: ubuntu-latest

@@ -1,0 +1,99 @@
+"""The minimal in-house harness: a model, a tool loop, and shell-style tools.
+
+It exists so that one harness in every evaluation is fully under our control (EVAL-004): no hidden
+system prompts, no hidden tools, no hidden context. Tools run through an executor
+(`executors.py`), which decides what is allowed.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from .executors import LocalReadOnlyExecutor, ToolError
+from .model import ModelClient, Prices
+from .trace import Trace
+
+READ_TOOLS = [
+    {"name": "list_files", "description": "List files under a directory, relative to the repository root.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string", "default": "."}}}},
+    {"name": "search", "description": "Search file contents with a ripgrep regular expression. Returns path:line:text.",
+     "input_schema": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}},
+                      "required": ["pattern"]}},
+    {"name": "read_file", "description": "Read a file with line numbers. Reads at most 500 lines per call.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"},
+                                                       "start_line": {"type": "integer", "minimum": 1},
+                                                       "end_line": {"type": "integer", "minimum": 1}},
+                      "required": ["path"]}},
+]
+WRITE_TOOLS = [
+    {"name": "write_file", "description": "Replace a file's entire content.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                      "required": ["path", "content"]}},
+    {"name": "run", "description": "Run a shell command in the repository inside a sandbox with no network.",
+     "input_schema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
+]
+
+
+def _call(executor: LocalReadOnlyExecutor, name: str, args: dict[str, Any]) -> str:
+    if name == "list_files":
+        return executor.list_files(args.get("path", "."))
+    if name == "search":
+        return executor.search(args["pattern"], args.get("path", "."))
+    if name == "read_file":
+        return executor.read_file(args["path"], int(args.get("start_line", 1)),
+                                  int(args["end_line"]) if args.get("end_line") else None)
+    if name == "write_file":
+        return executor.write_file(args["path"], args["content"])
+    if name == "run":
+        return executor.run(args["command"])
+    raise ToolError(f"unknown tool: {name}")
+
+
+def run_loop(client: ModelClient, system: str, prompt: str, executor: LocalReadOnlyExecutor | None,
+             trace: Trace, max_tool_calls: int, wall_clock_s: int, prices: Prices = Prices(),
+             max_turn_tokens: int = 4096) -> str:
+    """Runs the model until it stops calling tools, a budget runs out, or time is up. Returns its answer."""
+    tools = None
+    if executor is not None:
+        tools = READ_TOOLS + (WRITE_TOOLS if executor.writable else [])
+    messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    deadline = time.time() + wall_clock_s
+    calls = 0
+    answer = ""
+    while True:
+        reply = client.complete(system, messages, tools=tools, max_tokens=max_turn_tokens)
+        trace.input_tokens += reply.input_tokens
+        trace.output_tokens += reply.output_tokens
+        if reply.text:
+            answer = reply.text
+        if not reply.tool_uses or executor is None:
+            break
+        messages.append({"role": "assistant", "content": reply.content})
+        results = []
+        for use in reply.tool_uses:
+            calls += 1
+            start = time.time()
+            if calls > max_tool_calls or time.time() > deadline:
+                budget = "tool-call" if calls > max_tool_calls else "wall-clock"
+                content, ok = f"{budget} budget exhausted; answer now with what you have", False
+            else:
+                try:
+                    content, ok = _call(executor, use["name"], use.get("input", {})), True
+                except (ToolError, KeyError, ValueError, OSError) as e:
+                    content, ok = f"error: {e}", False
+                if use["name"] == "run":
+                    trace.commands.append(use.get("input", {}).get("command", ""))
+                if use["name"] == "search":
+                    trace.commands.append(f"rg {json.dumps(use.get('input', {}).get('pattern', ''))}")
+            trace.tool(use["name"], use.get("input", {}), content, ok, started=start)
+            results.append({"type": "tool_result", "tool_use_id": use["id"], "content": content,
+                            **({} if ok else {"is_error": True})})
+        messages.append({"role": "user", "content": results})
+        if calls > max_tool_calls + 2 or time.time() > deadline + 60:
+            trace.error = "budget exhausted"
+            break
+    trace.cost_usd = prices.cost(trace.input_tokens, trace.output_tokens)
+    trace.answer = answer
+    return answer
