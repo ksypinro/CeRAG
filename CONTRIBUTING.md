@@ -1,0 +1,68 @@
+# Contributing to CeRAG
+
+## Setup
+
+| Tool | Version | Install |
+|---|---|---|
+| Rust | pinned in `rust-toolchain.toml` | `brew install rustup` (macOS) or rustup.rs; the pinned toolchain installs itself on first use |
+| Python | 3.11 or newer | system or Homebrew |
+| cargo-deny | 0.20 or newer | `brew install cargo-deny` or `cargo install --locked cargo-deny` |
+
+On macOS with Homebrew's rustup, put `/opt/homebrew/opt/rustup/bin` on your `PATH`.
+
+```bash
+make check          # format, lint, tests, Python tests, dependency policy
+make reproducible   # build the cerag binary twice and compare
+make bench          # benchmarks
+```
+
+## Workflow
+
+Each build phase in `implementation-plan.md` is one branch and one pull request.
+
+1. Branch from `main`: `phase/bp-NN-short-name`.
+2. Implement until the phase's exit criteria are met.
+3. Open a pull request using the template; CI must pass.
+4. Merge into `main`, then update your local `main`.
+
+Commit messages: a short imperative subject line, a blank line, then what and why.
+
+## Definition of done
+
+A change is done when (implementation plan, Section 5.8):
+
+1. It is reviewed by an owner of each touched crate (`.github/CODEOWNERS`).
+2. Unit, golden and contract tests are in CI and passing.
+3. Determinism and budget invariants still hold.
+4. New operations emit telemetry spans and cost events (from BP-05).
+5. Content-producing paths use the redaction and trust-labelling functions (from BP-03 and BP-07).
+6. New tools, configuration keys and procedures are documented.
+7. Changes to retrieval or agent behaviour show no regression on the fast evaluation subset (from BP-04).
+
+## Test harnesses
+
+- **Determinism.** Use `cerag_testkit::assert_deterministic(name, || output_bytes)` for anything whose
+  output is stored, hashed or returned to agents. It runs the function 20 times in sequence and from 1
+  and 8 concurrent threads.
+- **Golden tests.** Put cases under a suite directory as `<case>/input/...` and `<case>/expected.json`,
+  and call `cerag_testkit::run_golden`. Regenerate expectations with `UPDATE_GOLDEN=1 cargo test`, and
+  review the diff: code owners must approve any change to expectation files.
+- **Fuzzing.** Add a target under `fuzz/fuzz_targets/` for every new parser, decoder or protocol layer.
+  The nightly fuzz workflow runs all targets.
+- **Benchmarks.** Use criterion in a `benches/` directory with `harness = false`.
+
+## Feature flags
+
+Every frontier capability and every new retrieval layer ships behind a flag declared in
+`crates/cerag-core/src/flags.rs`. A flag has a dotted name, an owning phase, a default (off for
+frontier work), a scope, and whether it changes index contents. `cerag flags list` prints the registry.
+Remove a flag only after its feature has passed its gate and run for one release train.
+
+## Dependencies
+
+`deny.toml` sets the dependency policy: permissive licences only, no unknown registries or Git
+sources, and an explicit ban list. Python dependencies, once added, are locked with hashes.
+
+## Decisions
+
+Record technology choices and open decisions as architecture decision records in `docs/adr/`.

@@ -10,6 +10,18 @@ This repository starts with the design documents. Implementation follows the bui
 | [`implementation-plan.md`](implementation-plan.md) | Implementation plan: 51 build phases to general availability, plus 5 beyond it |
 | [`requirement-book.html`](requirement-book.html) | Design book explaining each decision; open it in a browser |
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `crates/` | Rust workspace: one crate per boundary in the plan's Section 5.1 |
+| `eval/` | Python evaluation harness |
+| `fuzz/` | Fuzz targets (nightly toolchain) |
+| `languages/`, `rules/`, `ml/`, `sdk/`, `deploy/` | Placeholders for later phases |
+| `docs/adr/` | Architecture decision records |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and conventions.
+
 ## Workflow
 
 1. Branch from `main` for one build phase, for example `phase/bp-01-bootstrap`.

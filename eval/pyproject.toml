@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cerag-eval"
+version = "0.1.0"
+description = "CERAG evaluation harness: task records, runner, graders, statistics and reports."
+requires-python = ">=3.11"
+# No runtime dependencies yet. When dependencies are added, lock them with hashes in
+# eval/requirements.lock (pip-compile --generate-hashes or uv pip compile --generate-hashes).
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]

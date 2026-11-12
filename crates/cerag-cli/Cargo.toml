@@ -1,0 +1,19 @@
+[package]
+name = "cerag-cli"
+description = "The `cerag` command-line binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "cerag"
+path = "src/main.rs"
+
+[dependencies]
+cerag-core.workspace = true
+
+[lints]
+workspace = true

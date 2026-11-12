@@ -1,0 +1,53 @@
+name: Release
+
+# A tag such as v0.1.0 builds, signs and publishes a release. A manual run does the same
+# but only uploads workflow artefacts, which is how a test release is produced.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create the GitHub release on tags
+  id-token: write   # keyless Sigstore signing
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build release binary
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=cargo"
+          cargo build --release --locked -p cerag-cli
+          mkdir -p dist
+          cp target/release/cerag dist/cerag-linux-x86_64
+      - name: Generate SBOM (CycloneDX)
+        run: |
+          cargo install --locked cargo-cyclonedx
+          cargo cyclonedx --format json --all --override-filename sbom
+          cp crates/cerag-cli/sbom.json dist/cerag-cli.cdx.json
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign with Sigstore (keyless)
+        run: |
+          cd dist
+          for f in cerag-linux-x86_64 cerag-cli.cdx.json SHA256SUMS; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cerag-release
+          path: dist/
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
