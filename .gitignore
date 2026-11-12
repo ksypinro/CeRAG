@@ -1,0 +1,9 @@
+.DS_Store
+*.swp
+.idea/
+.vscode/
+target/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
