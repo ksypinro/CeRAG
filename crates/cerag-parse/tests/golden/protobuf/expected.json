@@ -1,0 +1,26 @@
+{
+  "bytes": 209,
+  "comments": 0,
+  "errors": 0,
+  "file": "api.proto",
+  "imports": [
+    "L4 pattern `google/protobuf/timestamp.proto`"
+  ],
+  "incomplete": null,
+  "language": "protobuf",
+  "lines": 13,
+  "occurrence_roles": {},
+  "outline": [
+    "L2 package acme.v1 :: package acme.v1;",
+    "L6 struct User :: message User",
+    "L8 enum User.Role :: enum Role { ROLE_UNSPECIFIED = 0; }",
+    "L11 interface Users :: service Users",
+    "L12 method Users.Get :: rpc Get(GetRequest) returns (User);"
+  ],
+  "precision": "pattern",
+  "regions": [],
+  "resolved_sample": [],
+  "scopes": 1,
+  "strings": 0,
+  "tier": 2
+}

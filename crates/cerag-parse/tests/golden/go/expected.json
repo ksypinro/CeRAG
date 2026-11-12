@@ -1,0 +1,51 @@
+{
+  "bytes": 659,
+  "comments": 6,
+  "errors": 0,
+  "file": "server.go",
+  "imports": [
+    "L5 import_spec `fmt`",
+    "L6 import_spec `net/http` as=nethttp",
+    "L7 import_spec `strings` *"
+  ],
+  "incomplete": null,
+  "language": "go",
+  "lines": 40,
+  "occurrence_roles": {
+    "call": 3,
+    "def": 18,
+    "import": 1,
+    "none": 11,
+    "ref": 11
+  },
+  "outline": [
+    "L2 package server :: package server // Package server runs the HTTP API.",
+    "L11 constant MaxBody [public] :: MaxBody = 1 << 20 // MaxBody is the largest accepted request.",
+    "L13 variable defaultAddr [private] :: defaultAddr = \":8080\"",
+    "L16 interface Handler [public] :: Handler // Handler serves requests.",
+    "L17 method Handler.Serve [public] :: Serve(w nethttp.ResponseWriter, r *nethttp.Request)",
+    "L21 struct Server [public] :: Server struct // Server holds state.",
+    "L22 field Server.Addr [public] :: Addr string",
+    "L23 field Server.handler [private] :: handler Handler",
+    "L26 type_alias ID [public] :: ID = string",
+    "L29 function New [public] :: func New(addr string) *Server // New creates a server.",
+    "L35 method Server.Start [public] :: func (s *Server) Start() error // Start listens.",
+    "L40 method Server.stop [private] :: func (s *Server) stop()"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Handler@L23 -> L16",
+    "Server@L29 -> L21",
+    "Server@L30 -> L21",
+    "addr@L30 -> L29",
+    "s@L31 -> L30",
+    "Server@L35 -> L21",
+    "s@L36 -> L35",
+    "s@L37 -> L35",
+    "Server@L40 -> L21"
+  ],
+  "scopes": 13,
+  "strings": 4,
+  "tier": 1
+}

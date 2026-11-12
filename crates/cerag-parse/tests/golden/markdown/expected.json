@@ -1,0 +1,30 @@
+{
+  "bytes": 182,
+  "comments": 0,
+  "errors": 0,
+  "file": "README.md",
+  "imports": [],
+  "incomplete": null,
+  "language": "markdown",
+  "lines": 16,
+  "occurrence_roles": {
+    "def": 5,
+    "none": 2
+  },
+  "outline": [
+    "L6 function greet [public] :: def greet(name): (region 0)",
+    "L11 function add :: function add(a: number, b: number) (region 1)"
+  ],
+  "precision": "syntax",
+  "regions": [
+    "markdown-fence python L6",
+    "markdown-fence typescript L11"
+  ],
+  "resolved_sample": [
+    "a@L11 -> L11",
+    "b@L11 -> L11"
+  ],
+  "scopes": 5,
+  "strings": 1,
+  "tier": 3
+}

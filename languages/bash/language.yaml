@@ -1,0 +1,13 @@
+name: bash
+tier: 2
+grammar: bash
+extensions: [sh, bash, zsh, ksh]
+filenames: [.bashrc, .bash_profile, .zshrc, .profile, PKGBUILD]
+shebangs: [sh, bash, zsh, ksh, dash, ash]
+modelines: [sh, bash, zsh]
+identifier_kinds: [variable_name]
+string_kinds: [string, raw_string, ansi_c_string, heredoc_body]
+body_kinds: [compound_statement, subshell]
+separator: "."
+visibility: none
+docstrings: false

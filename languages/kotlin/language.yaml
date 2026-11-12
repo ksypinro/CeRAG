@@ -1,0 +1,13 @@
+name: kotlin
+tier: 1
+grammar: kotlin
+extensions: [kt, kts]
+filenames: []
+shebangs: [kotlin, kotlinc]
+modelines: [kotlin]
+identifier_kinds: [identifier]
+string_kinds: [string_literal, character_literal, multiline_string_literal]
+body_kinds: [class_body, enum_class_body, function_body, block]
+separator: "."
+visibility: modifiers
+docstrings: false

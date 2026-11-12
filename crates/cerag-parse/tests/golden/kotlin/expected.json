@@ -1,0 +1,54 @@
+{
+  "bytes": 727,
+  "comments": 1,
+  "errors": 0,
+  "file": "Cart.kt",
+  "imports": [
+    "L3 import `kotlin.math.max`",
+    "L4 import `com.acme.model` *",
+    "L5 import `com.acme.util.Logger` as=Log"
+  ],
+  "incomplete": null,
+  "language": "kotlin",
+  "lines": 39,
+  "occurrence_roles": {
+    "call": 9,
+    "def": 16,
+    "impl": 2,
+    "import": 11,
+    "none": 25
+  },
+  "outline": [
+    "L1 package com.acme.cart :: package com.acme.cart",
+    "L8 class Cart :: class Cart(private val owner: String) : Base(), Countable // A shopping cart.",
+    "L9 property Cart.items [private] :: private val items = mutableListOf<Item>()",
+    "L11 method Cart.add :: fun add(item: Item): Boolean",
+    "L17 method Cart.total [internal] :: internal fun total(): Int",
+    "L19 class Cart.Factory :: companion object Factory",
+    "L20 method Cart.Factory.empty :: fun empty(): Cart",
+    "L24 interface Countable :: interface Countable",
+    "L25 method Countable.count :: fun count(): Int",
+    "L28 enum Size :: enum class Size",
+    "L28 enum_member Size.SMALL :: SMALL",
+    "L28 enum_member Size.LARGE :: LARGE",
+    "L30 class Registry :: object Registry",
+    "L31 property Registry.carts :: val carts = mutableMapOf<String, Cart>()",
+    "L34 type_alias CartId :: typealias CartId = String",
+    "L36 function main :: fun main()"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Countable@L8 -> L24",
+    "items@L12 -> L9",
+    "add@L12 -> L11",
+    "items@L17 -> L9",
+    "Cart@L20 -> L8",
+    "Cart@L20 -> L8",
+    "Cart@L31 -> L8",
+    "Cart@L37 -> L8"
+  ],
+  "scopes": 17,
+  "strings": 2,
+  "tier": 1
+}

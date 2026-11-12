@@ -1,0 +1,15 @@
+name: graphql
+tier: 2
+extensions: [graphql, gql, graphqls]
+shebangs: []
+modelines: [graphql]
+separator: "."
+patterns:
+  - {kind: class, regex: '^[ \t]*(?:extend[ \t]+)?type[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: interface, regex: '^[ \t]*(?:extend[ \t]+)?interface[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: struct, regex: '^[ \t]*(?:extend[ \t]+)?input[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: enum, regex: '^[ \t]*(?:extend[ \t]+)?enum[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: type_alias, regex: '^[ \t]*(?:extend[ \t]+)?(?:union|scalar)[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: function, regex: '^[ \t]*(?:query|mutation|subscription|fragment)[ \t]+(?P<name>[A-Za-z_]\w*)'}
+imports:
+  - '^[ \t]*#[ \t]*import[ \t]+[''"](?P<source>[^''"]+)[''"]'

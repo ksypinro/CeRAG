@@ -1,0 +1,14 @@
+name: tsx
+tier: 1
+grammar: tsx
+queries_from: typescript
+extensions: [tsx]
+filenames: []
+shebangs: []
+modelines: [tsx]
+identifier_kinds: [identifier, type_identifier, property_identifier, shorthand_property_identifier, private_property_identifier, shorthand_property_identifier_pattern]
+string_kinds: [string, template_string, regex]
+body_kinds: [statement_block, class_body, interface_body, enum_body, object_type]
+separator: "."
+visibility: modifiers
+docstrings: false

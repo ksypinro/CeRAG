@@ -1,0 +1,13 @@
+name: csharp
+tier: 1
+grammar: csharp
+extensions: [cs, csx]
+filenames: []
+shebangs: [dotnet-script]
+modelines: [csharp, cs]
+identifier_kinds: [identifier]
+string_kinds: [string_literal, verbatim_string_literal, raw_string_literal, interpolated_string_expression, character_literal]
+body_kinds: [declaration_list, enum_member_declaration_list, block, accessor_list, arrow_expression_clause]
+separator: "."
+visibility: modifiers
+docstrings: false

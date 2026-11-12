@@ -1,0 +1,57 @@
+{
+  "bytes": 588,
+  "comments": 2,
+  "errors": 0,
+  "file": "shape.cpp",
+  "imports": [
+    "L1 preproc_include `vector`",
+    "L2 preproc_include `shape.hpp`"
+  ],
+  "incomplete": null,
+  "language": "cpp",
+  "lines": 36,
+  "occurrence_roles": {
+    "call": 2,
+    "def": 23,
+    "none": 18,
+    "ref": 9
+  },
+  "outline": [
+    "L4 namespace geo :: namespace geo",
+    "L7 class geo::Shape :: class Shape // A shape.",
+    "L9 constructor geo::Shape::Shape :: Shape()",
+    "L10 method geo::Shape::~Shape :: virtual ~Shape()",
+    "L11 method geo::Shape::area :: virtual double area() const = 0",
+    "L12 field geo::Shape::id :: int id",
+    "L15 struct geo::Point :: struct Point",
+    "L15 field geo::Point::x :: double x, y",
+    "L15 field geo::Point::y :: double x, y",
+    "L17 type_alias geo::Points :: using Points = std::vector<Point>",
+    "L19 function geo::total :: double total(const Points& ps)",
+    "L23 method geo::Shape::Shape :: geo::Shape::Shape() : id(0)",
+    "L25 method geo::total :: double geo::total(const geo::Points& ps)",
+    "L32 function clamp :: T clamp(T v, T lo, T hi)",
+    "L36 enum Color :: enum class Color",
+    "L36 enum_member Color::Red :: Red",
+    "L36 enum_member Color::Green :: Green"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Shape@L10 -> L7",
+    "Point@L17 -> L15",
+    "Points@L19 -> L17",
+    "geo@L23 -> L4",
+    "Shape@L23 -> L23",
+    "geo@L25 -> L4",
+    "geo@L25 -> L4",
+    "ps@L27 -> L25",
+    "sum@L27 -> L26",
+    "sum@L28 -> L26",
+    "lo@L33 -> L32",
+    "v@L33 -> L32"
+  ],
+  "scopes": 17,
+  "strings": 2,
+  "tier": 1
+}

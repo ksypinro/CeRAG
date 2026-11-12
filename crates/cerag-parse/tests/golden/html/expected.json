@@ -1,0 +1,27 @@
+{
+  "bytes": 204,
+  "comments": 0,
+  "errors": 0,
+  "file": "page.vue",
+  "imports": [],
+  "incomplete": null,
+  "language": "html",
+  "lines": 12,
+  "occurrence_roles": {
+    "def": 2,
+    "none": 1
+  },
+  "outline": [
+    "L6 function setup :: function setup() (region 0)"
+  ],
+  "precision": "syntax",
+  "regions": [
+    "html-script typescript L5"
+  ],
+  "resolved_sample": [
+    "msg@L8 -> L7"
+  ],
+  "scopes": 3,
+  "strings": 1,
+  "tier": 3
+}

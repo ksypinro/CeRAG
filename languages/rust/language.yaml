@@ -1,0 +1,13 @@
+name: rust
+tier: 1
+grammar: rust
+extensions: [rs]
+filenames: []
+shebangs: [rust-script]
+modelines: [rust]
+identifier_kinds: [identifier, type_identifier, field_identifier]
+string_kinds: [string_literal, raw_string_literal, char_literal]
+body_kinds: [block, declaration_list, field_declaration_list, enum_variant_list]
+separator: "::"
+visibility: rust-pub
+docstrings: false

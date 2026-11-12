@@ -194,3 +194,67 @@ fn explain_and_show_never_print_secrets() {
     );
     assert!(!ok && out.contains("not in this generation"), "{out}");
 }
+
+#[test]
+fn index_parses_with_workers_and_outline_shows_symbols() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home) = (tmp.path().join("src"), tmp.path().join("home"));
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        src.join("app.py"),
+        "class Shop:\n    def buy(self, item):\n        return item\n\ndef main():\n    Shop().buy(1)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("lib.go"),
+        "package lib\n\n// Add adds.\nfunc Add(a, b int) int { return a + b }\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("notes.md"), "# Notes\n\n```rust\nfn helper() {}\n```\n").unwrap();
+    std::fs::write(src.join("data.csv"), "a,b\n1,2\n").unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = src.to_str().unwrap();
+    let (ok, out) = cerag(&home, &["index", repo, "--name", "t"], false);
+    assert!(ok, "{out}");
+    assert!(!out.contains("not parsed"), "{out}");
+
+    let (ok, out) = cerag(
+        &home,
+        &["outline", "app.py", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("python (tier 1, syntax)")
+            && out.contains("class Shop")
+            && out.contains("  method buy")
+            && out.contains("function main"),
+        "{out}"
+    );
+    let (ok, out) = cerag(
+        &home,
+        &["outline", "notes.md", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(
+        ok && out.contains("markdown (tier 3") && out.contains("function helper"),
+        "{out}"
+    );
+    let (_, out) = cerag(
+        &home,
+        &["explain", "file", "lib.go", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(
+        out.contains("language    go (tier 1, syntax) · 2 symbols"),
+        "{out}"
+    );
+    let (_, out) = cerag(
+        &home,
+        &["explain", "file", "data.csv", "--repo", repo, "--name", "t"],
+        false,
+    );
+    assert!(out.contains("tier 3"), "{out}");
+}

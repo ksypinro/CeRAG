@@ -1,0 +1,15 @@
+name: swift
+tier: 2
+extensions: [swift]
+shebangs: [swift]
+modelines: [swift]
+separator: "."
+patterns:
+  - {kind: class, regex: '^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|private|fileprivate|internal|open|final)[ \t]+)*class[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: struct, regex: '^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|private|fileprivate|internal)[ \t]+)*struct[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: enum, regex: '^[ \t]*(?:(?:public|private|fileprivate|internal|indirect)[ \t]+)*enum[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: interface, regex: '^[ \t]*(?:(?:public|private|fileprivate|internal)[ \t]+)*protocol[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: function, regex: '^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|private|fileprivate|internal|open|static|class|override|mutating|final)[ \t]+)*func[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: type_alias, regex: '^[ \t]*(?:(?:public|private|internal)[ \t]+)*typealias[ \t]+(?P<name>[A-Za-z_]\w*)'}
+imports:
+  - '^[ \t]*import[ \t]+(?:class[ \t]+|struct[ \t]+|func[ \t]+)?(?P<source>[\w.]+)'

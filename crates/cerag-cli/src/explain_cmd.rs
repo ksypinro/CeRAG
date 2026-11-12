@@ -136,6 +136,29 @@ pub fn explain(args: &[&str]) -> ExitCode {
         if p.embed { "yes" } else { "no" },
         kebab(&p.results)
     );
+    match idx.facts(&rec) {
+        Ok(Some(f)) => {
+            let precision = kebab(&f.precision);
+            println!(
+                "language    {} (tier {}, {precision}) · {} symbols · {} imports · {} parse errors{}",
+                f.language,
+                f.tier,
+                f.outline.len(),
+                f.imports.len(),
+                f.parse_status.error_count,
+                f.parse_status
+                    .incomplete
+                    .as_deref()
+                    .map(|r| format!(" · incomplete: {r}"))
+                    .unwrap_or_default()
+            );
+        }
+        Ok(None) => match &rec.language {
+            Some(l) => println!("language    {l} (not parsed)"),
+            None => println!("language    none detected (tier 3: lexical only)"),
+        },
+        Err(e) => return fail(e),
+    }
     match idx.scan(&rec) {
         Ok(Some(b)) => {
             let s = &b.scan;
@@ -211,4 +234,71 @@ pub fn show(args: &[&str]) -> ExitCode {
         Ok(Rendered::Missing) => fail(format!("{}: not in generation {generation}", a.file)),
         Err(e) => fail(e),
     }
+}
+
+/// `cerag outline FILE [--repo DIR] [--ref NAME] [--name REPO]`
+pub fn outline(args: &[&str]) -> ExitCode {
+    let a = match parse(args, false) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    let (idx, _, generation) = match locate(&a) {
+        Ok(x) => x,
+        Err(e) => return fail(e),
+    };
+    let rec = match idx.file(&generation, &a.file) {
+        Ok(Some(r)) => r,
+        Ok(None) => return fail(format!("{}: not in generation {generation}", a.file)),
+        Err(e) => return fail(e),
+    };
+    let f = match idx.facts(&rec) {
+        Ok(Some(f)) => f,
+        Ok(None) => {
+            return fail(format!(
+                "{}: no facts (language {}, not parsed)",
+                a.file,
+                rec.language.as_deref().unwrap_or("none")
+            ));
+        }
+        Err(e) => return fail(e),
+    };
+    println!(
+        "{} · {} (tier {}, {})",
+        a.file,
+        f.language,
+        f.tier,
+        kebab(&f.precision)
+    );
+    let depth = |s: &cerag_facts::Symbol| {
+        let mut d = 0;
+        let mut p = s.parent;
+        while let Some(i) = p {
+            d += 1;
+            p = f.outline[i as usize].parent;
+        }
+        d
+    };
+    for s in &f.outline {
+        println!(
+            "{:>5}  {}{} {}  {}",
+            f.line_of(s.name_range.start),
+            "  ".repeat(depth(s)),
+            s.kind.name(),
+            s.name,
+            s.signature
+        );
+    }
+    for i in &f.imports {
+        println!(
+            "{:>5}  import {}{}",
+            f.line_of(i.range.start),
+            i.specifier,
+            if i.names.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", i.names.join(", "))
+            }
+        );
+    }
+    ExitCode::SUCCESS
 }

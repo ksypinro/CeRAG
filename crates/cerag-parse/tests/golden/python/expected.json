@@ -1,0 +1,48 @@
+{
+  "bytes": 579,
+  "comments": 1,
+  "errors": 0,
+  "file": "app.py",
+  "imports": [
+    "L2 import_statement `os`",
+    "L3 import_statement `json` as=j",
+    "L4 import_from_statement `typing` names=Optional,List",
+    "L5 import_from_statement `.models` *"
+  ],
+  "incomplete": null,
+  "language": "python",
+  "lines": 30,
+  "occurrence_roles": {
+    "call": 3,
+    "def": 17,
+    "impl": 1,
+    "import": 7,
+    "none": 12,
+    "ref": 4
+  },
+  "outline": [
+    "L7 variable RETRY_LIMIT [public] :: RETRY_LIMIT = 3",
+    "L10 class Gateway [public] :: class Gateway(Base): // Talks to the card processor.",
+    "L13 field Gateway.timeout [public] :: timeout = 30",
+    "L15 method Gateway.__init__ [public] :: def __init__(self, key: str):",
+    "L18 method Gateway.charge [public] :: def charge(self, amount: int, currency: Optional[str] = None) -> bool:",
+    "L24 method Gateway._send [private] :: def _send(total):",
+    "L28 function refund [public] :: def refund(gateway, amount):"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "self@L16 -> L15",
+    "key@L16 -> L15",
+    "amount@L20 -> L18",
+    "self@L21 -> L18",
+    "total@L21 -> L20",
+    "total@L25 -> L24",
+    "gateway@L29 -> L28",
+    "amount@L29 -> L28",
+    "result@L30 -> L29"
+  ],
+  "scopes": 8,
+  "strings": 2,
+  "tier": 1
+}

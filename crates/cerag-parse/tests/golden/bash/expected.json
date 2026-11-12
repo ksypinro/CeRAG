@@ -1,0 +1,30 @@
+{
+  "bytes": 215,
+  "comments": 2,
+  "errors": 0,
+  "file": "deploy.sh",
+  "imports": [
+    "L3 command `./lib/common.sh`"
+  ],
+  "incomplete": null,
+  "language": "bash",
+  "lines": 17,
+  "occurrence_roles": {
+    "call": 6,
+    "def": 3
+  },
+  "outline": [
+    "L5 variable TARGET :: TARGET=\"${1:-staging}\"",
+    "L8 function build :: build() // Builds the image.",
+    "L12 function deploy :: deploy()"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "build@L13 -> L8",
+    "deploy@L17 -> L12"
+  ],
+  "scopes": 4,
+  "strings": 3,
+  "tier": 2
+}

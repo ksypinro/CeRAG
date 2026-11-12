@@ -20,10 +20,28 @@ cerag-git = { path = "crates/cerag-git" }
 cerag-cas = { path = "crates/cerag-cas" }
 cerag-catalog = { path = "crates/cerag-catalog" }
 cerag-classify = { path = "crates/cerag-classify" }
+cerag-facts = { path = "crates/cerag-facts" }
+cerag-parse = { path = "crates/cerag-parse" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 blake3 = "1"
 globset = "0.4"
 regex = "1"
+rlimit = "0.11"
+seccompiler = "0.5"
+tree-sitter = "0.27"
+tree-sitter-bash = "0.25"
+tree-sitter-c = "0.24"
+tree-sitter-c-sharp = "0.23"
+tree-sitter-cpp = "0.23"
+tree-sitter-go = "0.25"
+tree-sitter-java = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-kotlin-ng = "1.1"
+tree-sitter-php = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-ruby = "0.23"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
 tempfile = "3"

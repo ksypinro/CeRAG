@@ -96,6 +96,7 @@ fn no_seeded_secret_reaches_any_output() {
         rev: "main".into(),
         ref_name: "refs/heads/main".into(),
         config_hash: "c".into(),
+        isolation: Default::default(),
     };
     let report = ingest(&repo, &idx.store, &idx.catalog, &opts).unwrap();
     let generation = report.generation.id.clone();

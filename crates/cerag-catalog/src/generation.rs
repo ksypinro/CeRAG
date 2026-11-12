@@ -53,6 +53,18 @@ pub struct Stats {
     /// Flagged Unicode characters and identifiers across all scanned files.
     #[serde(default)]
     pub unicode_flags: u64,
+    /// Files per detected language (BP-08).
+    #[serde(default)]
+    pub languages: BTreeMap<String, u64>,
+    /// Symbols in fact segments parsed by this ingest (reused segments are not counted).
+    #[serde(default)]
+    pub symbols: u64,
+    /// Syntax errors in files parsed by this ingest.
+    #[serde(default)]
+    pub parse_errors: u64,
+    /// Files that could not be parsed (worker crash, timeout); they keep their other facts.
+    #[serde(default)]
+    pub parse_failures: u64,
 }
 
 /// An immutable generation.

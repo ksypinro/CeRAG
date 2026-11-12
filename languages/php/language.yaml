@@ -1,0 +1,13 @@
+name: php
+tier: 2
+grammar: php
+extensions: [php, phtml, php8, php7, phpt]
+filenames: []
+shebangs: [php]
+modelines: [php]
+identifier_kinds: [name, variable_name]
+string_kinds: [string, encapsed_string, heredoc, nowdoc]
+body_kinds: [declaration_list, compound_statement, enum_declaration_list]
+separator: "::"
+visibility: modifiers
+docstrings: false

@@ -1,0 +1,16 @@
+name: scala
+tier: 2
+extensions: [scala, sc, sbt]
+shebangs: [scala]
+modelines: [scala]
+separator: "."
+patterns:
+  - {kind: package, regex: '^[ \t]*package[ \t]+(?P<name>[\w.]+)'}
+  - {kind: class, regex: '^[ \t]*(?:(?:final|sealed|abstract|private|protected|implicit|case)[ \t]+)*class[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: class, regex: '^[ \t]*(?:(?:case|private|protected)[ \t]+)*object[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: trait, regex: '^[ \t]*(?:(?:sealed|private|protected)[ \t]+)*trait[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: enum, regex: '^[ \t]*enum[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: function, regex: '^[ \t]*(?:(?:override|private|protected|final|implicit|inline)[ \t]+)*def[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: type_alias, regex: '^[ \t]*(?:(?:private|protected)[ \t]+)*type[ \t]+(?P<name>[A-Za-z_]\w*)'}
+imports:
+  - '^[ \t]*import[ \t]+(?P<source>[\w.{}, _*]+)'

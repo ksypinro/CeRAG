@@ -87,7 +87,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-08
-    status: planned
+    status: implemented
+    test: crates/cerag-parse/tests/robustness.rs::hostile_inputs_are_bounded
     abuse_cases: [AC-11, AC-20]
 
   - id: C-09
@@ -96,7 +97,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-08
-    status: planned
+    status: implemented
+    test: crates/cerag-parse/tests/isolation.rs::sandbox_restricts_the_worker
     abuse_cases: [AC-11]
 
   - id: C-10
