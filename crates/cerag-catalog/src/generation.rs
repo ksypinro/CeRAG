@@ -1,0 +1,184 @@
+//! Generation records (INC-060).
+//!
+//! A generation is an immutable description of a complete index for one commit: its manifest, the state
+//! of each index layer, and the versions that produced it. Its ID is derived from those identity fields,
+//! so re-running the same job yields the same ID (ING-005). A checksum covers every field.
+
+use cerag_cas::SegmentKey;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Base generations index a commit; overlays add, change or hide paths over a base (pull requests,
+/// working trees).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GenerationKind {
+    /// A complete index of a commit.
+    Base,
+    /// Changes over a base generation.
+    Overlay,
+}
+
+/// State of one index layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerState {
+    /// Not built for this generation.
+    Absent,
+    /// Being built; a later generation of the same commit will carry it.
+    Pending,
+    /// Built and queryable.
+    Ready,
+}
+
+/// Counts recorded at publication.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stats {
+    /// Files in the manifest.
+    pub files: u64,
+    /// Total blob bytes.
+    pub bytes: u64,
+    /// Tree entries skipped because their path was unsafe.
+    pub skipped_paths: u64,
+    /// Git LFS pointer files.
+    pub lfs_pointers: u64,
+    /// Submodule pointers.
+    pub submodules: u64,
+}
+
+/// An immutable generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenerationRecord {
+    /// `g-` followed by 26 hex characters derived from the identity fields.
+    pub id: String,
+    /// Repository name, for example `github.com/acme/payments`.
+    pub repo: String,
+    /// Full commit ID.
+    pub commit: String,
+    /// The generation this ref pointed to before, if any. Not part of the identity.
+    pub parent: Option<String>,
+    /// Base or overlay.
+    pub kind: GenerationKind,
+    /// Root manifest node, hex.
+    pub root_manifest: String,
+    /// State of each layer by name: `manifest`, `facts`, `lexical`, `link`, `vector`, `precise`.
+    pub layers: BTreeMap<String, LayerState>,
+    /// Hash of the extractor versions that produced the facts.
+    pub extractor_set: String,
+    /// Hash of the configuration and index-affecting flags.
+    pub config_hash: String,
+    /// Model versions used by model-derived layers.
+    pub model_versions: BTreeMap<String, String>,
+    /// Counts.
+    pub stats: Stats,
+    /// Seconds since the Unix epoch. Not part of the identity.
+    pub created_at_unix: u64,
+    /// BLAKE3 over every other field.
+    pub checksum: String,
+}
+
+#[derive(Serialize)]
+struct Identity<'a> {
+    repo: &'a str,
+    commit: &'a str,
+    kind: GenerationKind,
+    root_manifest: &'a str,
+    layers: &'a BTreeMap<String, LayerState>,
+    extractor_set: &'a str,
+    config_hash: &'a str,
+    model_versions: &'a BTreeMap<String, String>,
+}
+
+/// Inputs for a new generation.
+#[derive(Debug, Clone)]
+pub struct NewGeneration {
+    /// Repository name.
+    pub repo: String,
+    /// Commit.
+    pub commit: String,
+    /// Previous generation of the ref.
+    pub parent: Option<String>,
+    /// Kind.
+    pub kind: GenerationKind,
+    /// Root manifest.
+    pub root_manifest: SegmentKey,
+    /// Layer states.
+    pub layers: BTreeMap<String, LayerState>,
+    /// Extractor-set hash.
+    pub extractor_set: String,
+    /// Configuration hash.
+    pub config_hash: String,
+    /// Model versions.
+    pub model_versions: BTreeMap<String, String>,
+    /// Counts.
+    pub stats: Stats,
+    /// Creation time.
+    pub created_at_unix: u64,
+}
+
+impl GenerationRecord {
+    /// Builds a record, deriving its ID and checksum.
+    pub fn new(g: NewGeneration) -> Self {
+        let root = g.root_manifest.to_hex();
+        let identity = Identity {
+            repo: &g.repo,
+            commit: &g.commit,
+            kind: g.kind,
+            root_manifest: &root,
+            layers: &g.layers,
+            extractor_set: &g.extractor_set,
+            config_hash: &g.config_hash,
+            model_versions: &g.model_versions,
+        };
+        let id_bytes = serde_json::to_vec(&identity).expect("serialisable");
+        let mut h = blake3::Hasher::new_derive_key("cerag generation id v1");
+        h.update(&id_bytes);
+        let id = format!("g-{}", &h.finalize().to_hex()[..26]);
+        let mut rec = Self {
+            id,
+            repo: g.repo,
+            commit: g.commit,
+            parent: g.parent,
+            kind: g.kind,
+            root_manifest: root,
+            layers: g.layers,
+            extractor_set: g.extractor_set,
+            config_hash: g.config_hash,
+            model_versions: g.model_versions,
+            stats: g.stats,
+            created_at_unix: g.created_at_unix,
+            checksum: String::new(),
+        };
+        rec.checksum = rec.compute_checksum();
+        rec
+    }
+
+    fn compute_checksum(&self) -> String {
+        let mut copy = self.clone();
+        copy.checksum = String::new();
+        let bytes = serde_json::to_vec(&copy).expect("serialisable");
+        let mut h = blake3::Hasher::new_derive_key("cerag generation checksum v1");
+        h.update(&bytes);
+        h.finalize().to_hex().to_string()
+    }
+
+    /// Whether the checksum matches the fields.
+    pub fn verify(&self) -> bool {
+        self.checksum == self.compute_checksum()
+    }
+
+    /// The root manifest key.
+    pub fn root(&self) -> Option<SegmentKey> {
+        SegmentKey::from_hex(&self.root_manifest)
+    }
+}
+
+/// Default layer states for a freshly ingested commit: only the manifest exists.
+pub fn manifest_only_layers() -> BTreeMap<String, LayerState> {
+    let mut m = BTreeMap::new();
+    m.insert("manifest".to_string(), LayerState::Ready);
+    for l in ["facts", "lexical", "link", "vector", "precise"] {
+        m.insert(l.to_string(), LayerState::Absent);
+    }
+    m
+}

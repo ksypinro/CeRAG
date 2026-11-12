@@ -1,0 +1,99 @@
+//! Garbage collection: mark from retained generations, sweep the rest after a grace period (INC-060).
+//!
+//! Retained generations are every ref's current generation, the last `keep` distinct generations in each
+//! ref's history, and pinned ones. Their manifest nodes and file segments are marked; any other object
+//! older than the grace period is deleted. The grace period protects an ingest in progress, whose
+//! objects are written before its generation is published.
+
+use crate::catalog::Catalog;
+use crate::manifest::{self, Entry};
+use crate::{IndexError, Result};
+use cerag_cas::{SegmentKey, SegmentStore};
+use std::collections::BTreeSet;
+use std::time::{Duration, SystemTime};
+
+/// Collection policy.
+#[derive(Debug, Clone, Copy)]
+pub struct GcPolicy {
+    /// Generations kept per ref, counting the current one.
+    pub keep: usize,
+    /// Unreferenced objects younger than this are kept.
+    pub grace: Duration,
+}
+
+impl Default for GcPolicy {
+    fn default() -> Self {
+        Self {
+            keep: 5,
+            grace: Duration::from_secs(3600),
+        }
+    }
+}
+
+/// What a collection did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GcReport {
+    /// Generations kept.
+    pub retained: usize,
+    /// Generation rows deleted.
+    pub forgotten: Vec<String>,
+    /// Objects marked live.
+    pub marked: usize,
+    /// Objects deleted.
+    pub swept: usize,
+    /// Unreferenced objects kept because they are younger than the grace period.
+    pub young: usize,
+}
+
+/// Runs one collection.
+pub fn collect<S: SegmentStore>(catalog: &Catalog, store: &S, policy: GcPolicy) -> Result<GcReport> {
+    let keep = catalog.retained(policy.keep.max(1))?;
+    let forgotten = catalog.forget_except(&keep)?;
+    let mut live: BTreeSet<SegmentKey> = BTreeSet::new();
+    for id in &keep {
+        let rec = catalog
+            .generation(id)?
+            .ok_or_else(|| IndexError::Corrupt(format!("retained generation {id} is missing")))?;
+        let root = rec
+            .root()
+            .ok_or_else(|| IndexError::Corrupt(format!("generation {id} has a malformed root")))?;
+        mark(store, &root, &mut live)?;
+    }
+    let cutoff = SystemTime::now()
+        .checked_sub(policy.grace)
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    let mut report = GcReport {
+        retained: keep.len(),
+        forgotten,
+        marked: live.len(),
+        ..Default::default()
+    };
+    for (key, modified) in store.list()? {
+        if live.contains(&key) {
+            continue;
+        }
+        if modified > cutoff {
+            report.young += 1;
+        } else {
+            store.delete(&key)?;
+            report.swept += 1;
+        }
+    }
+    Ok(report)
+}
+
+fn mark<S: SegmentStore>(store: &S, node: &SegmentKey, live: &mut BTreeSet<SegmentKey>) -> Result<()> {
+    if !live.insert(*node) {
+        return Ok(()); // shared subtree already marked
+    }
+    let dir = store
+        .get::<manifest::DirNode>(node)?
+        .ok_or(IndexError::Manifest(manifest::ManifestError::MissingNode(*node)))?;
+    for (_, entry) in dir.entries {
+        match entry {
+            Entry::Dir(k) => mark(store, &k, live)?,
+            Entry::File(r) => live.extend(r.segments.iter().map(|(_, k)| *k)),
+        }
+    }
+    Ok(())
+}

@@ -13,10 +13,16 @@ name = "cerag"
 path = "src/main.rs"
 
 [dependencies]
+blake3.workspace = true
+cerag-catalog.workspace = true
 cerag-core.workspace = true
+cerag-git.workspace = true
 cerag-telemetry.workspace = true
 ignore.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

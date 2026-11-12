@@ -1,9 +1,10 @@
 //! The `cerag` command-line binary.
 //!
-//! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`.
-//! Search and indexing commands arrive with BP-11 and BP-12.
+//! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
+//! BP-06 adds `index`, `generations`, `rollback` and `gc`. Search arrives with BP-11 and BP-12.
 
 mod config_cmd;
+mod index_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
 use std::process::ExitCode;
@@ -16,9 +17,19 @@ Commands:
                  Validate PATH/.cerag.yaml and show what would be indexed
                  (--explain lists every file that is not plain source, and why)
   config schema  Print the JSON Schema for .cerag.yaml
+  index [PATH] [--rev REV] [--ref NAME] [--name REPO]
+                 Publish a generation for a commit (default HEAD) and move the ref to it
+  generations [PATH] [--name REPO]
+                 List a repository's refs and generations
+  rollback [PATH] --ref NAME [--to GENERATION] [--name REPO]
+                 Point a ref back at its previous (or the given) generation
+  gc [--keep N] [--grace-secs S]
+                 Delete generations and objects no ref still needs
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
+
+The index is stored in $CERAG_HOME/index (default ~/.cerag/index).
 ";
 
 fn main() -> ExitCode {
@@ -58,6 +69,10 @@ fn run(args: &[&str]) -> ExitCode {
         }
         ["config", "check", rest @ ..] => config_cmd::check(rest),
         ["config", "schema"] => config_cmd::schema(),
+        ["index", rest @ ..] => index_cmd::index(rest),
+        ["generations", rest @ ..] => index_cmd::generations(rest),
+        ["rollback", rest @ ..] => index_cmd::rollback(rest),
+        ["gc", rest @ ..] => index_cmd::gc(rest),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",

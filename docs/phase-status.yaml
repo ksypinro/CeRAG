@@ -29,5 +29,9 @@ exited:
       - Fast subset in CI (needs a model API key as a repository secret)
       - Model training-cutoff dates for the time split
   - phase: BP-05
-    merged: pending
+    merged: 2026-11-12
     open_items: []
+  - phase: BP-06
+    merged: pending
+    open_items:
+      - Postgres catalogue backend for servers (planned in BP-22)
