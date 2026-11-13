@@ -187,7 +187,7 @@ pub fn masked_text<S: SegmentStore>(
 
 /// Computes (or reuses) each indexable file's lexical document, attaches it to the file, and returns
 /// the shard inputs: every file except ignored ones, with its document when content may be indexed.
-fn lexical_docs<S: SegmentStore>(
+pub(crate) fn lexical_docs<S: SegmentStore>(
     repo: &Repo,
     store: &S,
     files: &mut [(String, FileRecord)],
@@ -321,7 +321,11 @@ fn read_control(repo: &Repo, e: &TreeEntry, warnings: &mut Vec<String>) -> Optio
     }
 }
 
-fn repo_inputs(repo: &Repo, entries: &[TreeEntry], warnings: &mut Vec<String>) -> (RepoInputs, String) {
+pub(crate) fn repo_inputs(
+    repo: &Repo,
+    entries: &[TreeEntry],
+    warnings: &mut Vec<String>,
+) -> (RepoInputs, String) {
     let mut inputs = RepoInputs::default();
     let mut config_oid = "none".to_string();
     for e in entries.iter().filter(|e| check_path(&e.path).is_ok()) {
@@ -345,21 +349,26 @@ fn repo_inputs(repo: &Repo, entries: &[TreeEntry], warnings: &mut Vec<String>) -
     (inputs, config_oid)
 }
 
-/// [`ingest`] with a hook run inside the publish transaction (tests inject crashes with it).
-pub fn ingest_with<S: SegmentStore>(
+/// Per-file results of classification, scanning and parsing.
+pub(crate) struct Processed {
+    pub(crate) files: Vec<(String, FileRecord)>,
+    pub(crate) stats: Stats,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) skipped: Vec<(String, UnsafePath)>,
+    pub(crate) scanned: u64,
+    pub(crate) hard_cap: u64,
+}
+
+/// Classifies, scans and parses tree entries (reusing every cached segment), returning file records.
+pub(crate) fn process_entries<S: SegmentStore>(
     repo: &Repo,
     store: &S,
-    catalog: &Catalog,
-    opts: &IngestOptions,
-    before_commit: impl FnOnce(&str) -> std::result::Result<(), crate::catalog::CatalogError>,
-) -> Result<IngestReport> {
-    let span = cerag_telemetry::spans::internal("index", "publish");
-    let _enter = span.enter();
-    let commit = repo.resolve(&opts.rev)?;
-    let entries = repo.ls_tree(&commit)?;
-    let mut warnings = Vec::new();
-    let (inputs, config_oid) = repo_inputs(repo, &entries, &mut warnings);
-    let pc = match PathClassifier::new(&inputs) {
+    entries: Vec<TreeEntry>,
+    inputs: &RepoInputs,
+    isolation: &cerag_parse::Isolation,
+    mut warnings: Vec<String>,
+) -> Result<Processed> {
+    let pc = match PathClassifier::new(inputs) {
         Ok(pc) => pc,
         Err(e) => {
             warnings.push(format!("classification inputs invalid, using defaults: {e}"));
@@ -533,10 +542,42 @@ pub fn ingest_with<S: SegmentStore>(
             },
         ));
         if parse.bytes > PARSE_BATCH_BYTES || parse.jobs.len() >= PARSE_BATCH_FILES {
-            parse.flush(store, &opts.isolation, &mut files, &mut stats, &mut warnings)?;
+            parse.flush(store, isolation, &mut files, &mut stats, &mut warnings)?;
         }
     }
-    parse.flush(store, &opts.isolation, &mut files, &mut stats, &mut warnings)?;
+    parse.flush(store, isolation, &mut files, &mut stats, &mut warnings)?;
+    Ok(Processed {
+        files,
+        stats,
+        warnings,
+        skipped,
+        scanned,
+        hard_cap,
+    })
+}
+
+/// [`ingest`] with a hook run inside the publish transaction (tests inject crashes with it).
+pub fn ingest_with<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &Catalog,
+    opts: &IngestOptions,
+    before_commit: impl FnOnce(&str) -> std::result::Result<(), crate::catalog::CatalogError>,
+) -> Result<IngestReport> {
+    let span = cerag_telemetry::spans::internal("index", "publish");
+    let _enter = span.enter();
+    let commit = repo.resolve(&opts.rev)?;
+    let entries = repo.ls_tree(&commit)?;
+    let mut warnings = Vec::new();
+    let (inputs, config_oid) = repo_inputs(repo, &entries, &mut warnings);
+    let Processed {
+        mut files,
+        stats,
+        warnings,
+        skipped,
+        scanned,
+        hard_cap,
+    } = process_entries(repo, store, entries, &inputs, &opts.isolation, warnings)?;
     let lexical_inputs = lexical_docs(repo, store, &mut files, hard_cap)?;
     let root = manifest::build(store, files)?;
 

@@ -2,12 +2,14 @@
 //!
 //! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
 //! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`; BP-08
-//! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`.
+//! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`; BP-10 adds `watch`,
+//! `status`, `snapshot`, `snapshots` and `restore`.
 
 mod config_cmd;
 mod explain_cmd;
 mod index_cmd;
 mod search_cmd;
+mod worktree_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
 use std::process::ExitCode;
@@ -37,6 +39,15 @@ Commands:
   search QUERY [--mode literal|regex|ranked|symbol] [-i] [-w] [--path GLOB] [--lang L]
                [--exclude CLASS] [--kind K] [--limit N] [--repo DIR] [--worktree]
                  Search an indexed repository, or scan the working tree live
+  watch [PATH] [--once] [--workspace W]
+                 Keep a searchable overlay of the working tree (uncommitted work)
+  status [PATH]  Show HEAD, the indexed base, the overlay and snapshots
+  snapshot [PATH] [-m MESSAGE]
+                 Record the working tree as a private commit (refs/cerag/snapshots)
+  snapshots [PATH]
+                 List snapshots
+  restore SNAPSHOT [--repo PATH]
+                 Restore the working tree to a snapshot (the current state is snapshotted first)
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -93,6 +104,11 @@ fn run(args: &[&str]) -> ExitCode {
         ["show", rest @ ..] => explain_cmd::show(rest),
         ["outline", rest @ ..] => explain_cmd::outline(rest),
         ["search", rest @ ..] => search_cmd::search(rest),
+        ["watch", rest @ ..] => worktree_cmd::watch(rest),
+        ["status", rest @ ..] => worktree_cmd::status(rest),
+        ["snapshot", rest @ ..] => worktree_cmd::snapshot(rest),
+        ["snapshots", rest @ ..] => worktree_cmd::snapshots(rest),
+        ["restore", rest @ ..] => worktree_cmd::restore(rest),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",

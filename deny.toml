@@ -19,6 +19,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Public-domain dedication; used by `notify` (file watching, BP-10).
+    "CC0-1.0",
     "ISC",
     "MIT",
     "MPL-2.0",

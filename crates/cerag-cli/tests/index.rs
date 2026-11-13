@@ -306,3 +306,90 @@ fn search_modes_and_live_scan() {
     let (ok, out) = s(&["fresh_function", "--worktree"]);
     assert!(ok && out.contains("pkg/new.py:1-2@worktree"), "{out}");
 }
+
+#[test]
+fn watch_makes_saves_searchable_and_snapshots_restore() {
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home) = (tmp.path().join("src"), tmp.path().join("home"));
+    std::fs::create_dir_all(src.join("app")).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::fs::write(src.join("app/main.py"), "def main():\n    pass\n").unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = src.to_str().unwrap();
+
+    // `watch` indexes HEAD when nothing is indexed yet, then keeps the overlay current.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cerag"))
+        .args(["watch", repo, "--name", "t"])
+        .env("CERAG_HOME", &home)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    assert!(
+        first.starts_with("overlay g-") && first.contains("(HEAD)"),
+        "{first}"
+    );
+    std::thread::spawn(move || for _ in lines.by_ref() {});
+
+    let mut times = Vec::new();
+    for i in 0..5 {
+        let token = format!("saved_function_{i}");
+        let t = Instant::now();
+        std::fs::write(
+            src.join(format!("app/f{i}.py")),
+            format!("def {token}():\n    pass\n"),
+        )
+        .unwrap();
+        loop {
+            let (ok, out) = cerag(&home, &["search", &token, "--repo", repo, "--name", "t"], false);
+            if ok && out.contains(&format!("app/f{i}.py")) {
+                break;
+            }
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "never became searchable: {out}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        times.push(t.elapsed());
+    }
+    child.kill().unwrap();
+    let _ = child.wait();
+    times.sort();
+    eprintln!("save to searchable: {times:?}");
+    assert!(
+        times[3] < Duration::from_secs(2),
+        "save-to-searchable {times:?} (ING-061: 2 s at p95)"
+    );
+
+    let (ok, out) = cerag(&home, &["status", repo, "--name", "t"], false);
+    assert!(
+        ok && out.contains("overlay     g-") && out.contains("(HEAD)") && out.contains("snapshots   0"),
+        "{out}"
+    );
+
+    // Snapshot, wreck, restore.
+    let (ok, out) = cerag(&home, &["snapshot", repo, "-m", "before refactor"], false);
+    assert!(
+        ok && out.contains("refs/cerag/snapshots/default/00000001"),
+        "{out}"
+    );
+    std::fs::write(src.join("app/main.py"), "broken").unwrap();
+    std::fs::remove_file(src.join("app/f0.py")).unwrap();
+    let (ok, out) = cerag(&home, &["restore", "1", "--repo", repo], false);
+    assert!(ok && out.contains("previous state is snapshot 2"), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(src.join("app/main.py")).unwrap(),
+        "def main():\n    pass\n"
+    );
+    assert!(src.join("app/f0.py").exists());
+    let (_, out) = cerag(&home, &["snapshots", repo], false);
+    assert_eq!(out.lines().count(), 2, "{out}");
+    let (ok, out) = cerag(&home, &["restore", "99", "--repo", repo], false);
+    assert!(!ok && out.contains("no snapshot 99"), "{out}");
+}

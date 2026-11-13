@@ -34,7 +34,7 @@ fn parse(args: &[&str]) -> Result<Args, String> {
         ci: false,
         word: false,
         repo: PathBuf::from("."),
-        ref_name: "HEAD".into(),
+        ref_name: String::new(),
         name: None,
         worktree: false,
         filters: Filters::default(),
@@ -217,12 +217,23 @@ pub fn search(args: &[&str]) -> ExitCode {
         Ok(i) => i,
         Err(e) => return fail(e),
     };
-    let generation = match idx.catalog.resolve(&repo_name, &a.ref_name) {
+    // Default: the working-tree overlay when one exists (ING-060), else HEAD's generation.
+    let ref_name = if a.ref_name.is_empty() {
+        match idx
+            .catalog
+            .resolve(&repo_name, &cerag_catalog::overlay_ref("default"))
+        {
+            Ok(Some(_)) => cerag_catalog::overlay_ref("default"),
+            _ => "HEAD".to_string(),
+        }
+    } else {
+        a.ref_name.clone()
+    };
+    let generation = match idx.catalog.resolve(&repo_name, &ref_name) {
         Ok(Some(s)) => s.generation,
         Ok(None) => {
             return fail(format!(
-                "{repo_name} has no generation for `{}`; run `cerag index`",
-                a.ref_name
+                "{repo_name} has no generation for `{ref_name}`; run `cerag index`"
             ));
         }
         Err(e) => return fail(e),
@@ -239,11 +250,13 @@ pub fn search(args: &[&str]) -> ExitCode {
         Err(e) => return fail(e),
     };
     let t = Instant::now();
-    let shards = match idx.shards(&generation) {
-        Ok(s) if !s.is_empty() => s,
+    let (shards, hidden) = match idx.search_view(&generation) {
+        Ok((s, h)) if !s.is_empty() => (s, h),
         Ok(_) => return fail("this generation has no lexical index; run `cerag index` again"),
         Err(e) => return fail(e),
     };
+    let mut a = a;
+    a.filters.hidden = hidden;
     let load = t.elapsed();
     let src = cerag_catalog::RepoText {
         repo: &repo,

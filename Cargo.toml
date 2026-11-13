@@ -22,11 +22,13 @@ cerag-catalog = { path = "crates/cerag-catalog" }
 cerag-classify = { path = "crates/cerag-classify" }
 cerag-facts = { path = "crates/cerag-facts" }
 cerag-lexical = { path = "crates/cerag-lexical" }
+cerag-daemon = { path = "crates/cerag-daemon" }
 cerag-parse = { path = "crates/cerag-parse" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 blake3 = "1"
 globset = "0.4"
 regex = "1"
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 regex-syntax = "0.8"
 fst = { version = "0.4", features = ["levenshtein"] }
 rlimit = "0.11"

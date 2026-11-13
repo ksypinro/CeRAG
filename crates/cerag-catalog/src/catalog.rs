@@ -140,7 +140,8 @@ impl std::fmt::Debug for Catalog {
     }
 }
 
-pub(crate) fn now() -> u64 {
+/// Seconds since the Unix epoch.
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -203,6 +204,27 @@ impl Catalog {
                 .filter_map(|id| load_generation(c, id).transpose())
                 .collect()
         })
+    }
+
+    /// The newest base generation of a commit, if any.
+    pub fn base_for_commit(&self, repo: &str, commit: &str) -> Result<Option<GenerationRecord>> {
+        let ids: Vec<String> = self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id FROM generation WHERE repo = ?1 AND commit_id = ?2 ORDER BY created_at DESC, id",
+            )?;
+            let rows = stmt
+                .query_map([repo, commit], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })?;
+        for id in ids {
+            if let Some(g) = self.generation(&id)?
+                && g.kind == crate::generation::GenerationKind::Base
+            {
+                return Ok(Some(g));
+            }
+        }
+        Ok(None)
     }
 
     /// Every generation ID in the catalogue.
