@@ -130,7 +130,10 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
     }
     for conn in listener.incoming() {
         if state.stopping.load(Ordering::SeqCst) {
-            break;
+            // `stop` is exiting the process; never return first and cut it short.
+            loop {
+                std::thread::park();
+            }
         }
         let Ok(stream) = conn else { continue };
         let s = state.clone();
@@ -233,10 +236,14 @@ fn housekeeping(state: &State) {
 }
 
 /// Stops the daemon: closes the indexer's channel, removes the socket and exits.
+///
+/// The socket goes first. Once `stopping` is set, the accept loop may return and end the process at
+/// any moment; removing the socket afterwards could then be skipped, leaving a stale socket after a
+/// stop that clients already saw succeed.
 fn stop(state: &State) -> ! {
+    let _ = std::fs::remove_file(state.opts.layout.socket());
     state.stopping.store(true, Ordering::SeqCst);
     state.indexer.lock().unwrap_or_else(|e| e.into_inner()).stdin = None;
-    let _ = std::fs::remove_file(state.opts.layout.socket());
     std::process::exit(0)
 }
 

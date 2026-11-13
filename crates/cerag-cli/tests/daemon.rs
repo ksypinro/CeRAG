@@ -369,6 +369,15 @@ fn one_daemon_per_home_with_a_private_socket() {
     assert!(!run.join("daemon.sock").exists());
     let (code, _, _) = cerag(&f.home, &["daemon", "status"]);
     assert_eq!(code, 1, "not running");
+    // A stop that reports success never leaves the socket behind (the shutdown once raced with the
+    // accept loop, which could end the process before the socket was removed).
+    for i in 0..8 {
+        let (code, _, err) = cerag(&f.home, &["daemon", "start"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = cerag(&f.home, &["daemon", "stop"]);
+        assert!(code == 0 && out.contains("stopped"), "{out}");
+        assert!(!run.join("daemon.sock").exists(), "stale socket after stop {i}");
+    }
 }
 
 #[test]
