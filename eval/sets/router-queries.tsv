@@ -1,0 +1,115 @@
+# Router v0 labelled query set (TOOL-056). One query per line: <class> TAB <query>.
+# Classes follow requirement.md TOOL-050: path, identifier, literal, regex, concept.
+# Labels say what the query is, written before the router was measured against them.
+path	src/main.rs
+path	crates/cerag-tools/src/lib.rs
+path	Cargo.toml
+path	package.json
+path	README.md
+path	docs/architecture.md
+path	server.go
+path	app/models/user.rb
+path	tests/test_parser.py
+path	components/Button.tsx
+path	.github/workflows/ci.yml
+path	Makefile.toml
+path	lib/
+path	internal/storage/
+path	src\utils\helpers.ts
+path	index.js
+path	config/settings.yaml
+path	db/migrations/001_init.sql
+path	proto/api.proto
+path	scripts/release.sh
+path	go.mod
+path	pom.xml
+path	frontend/src/App.vue
+path	setup.py
+identifier	parse_config
+identifier	HttpServer
+identifier	handleRequest
+identifier	Store::new
+identifier	os.path.join
+identifier	std::collections::HashMap
+identifier	UserService#findById
+identifier	MAX_RETRIES
+identifier	__init__
+identifier	useEffect
+identifier	$scope
+identifier	fmt.Println
+identifier	React.Component
+identifier	self.client
+identifier	build_index
+identifier	TokenEstimator
+identifier	get
+identifier	Engine->resolve
+identifier	main
+identifier	com.example.App
+identifier	serde_json::Value
+identifier	ToolError
+identifier	_private_helper
+identifier	parseInt
+literal	"connection refused"
+literal	'unexpected end of input'
+literal	`cargo build --release`
+literal	Error: ENOENT: no such file or directory, open 'config.json'
+literal	thread 'main' panicked at src/main.rs:41:5
+literal	File "app/server.py", line 88, in handle
+literal	at Object.<anonymous> (src/index.js:12:9)
+literal	failed to open %s: %d
+literal	could not find {} in {}
+literal	TypeError: Cannot read properties of undefined (reading 'map')
+literal	ERROR 2026-01-03 12:01:44 worker crashed
+literal	WARN retry budget exhausted for job=17
+literal	NullPointerException
+literal	java.lang.IllegalStateException: closed
+literal	permission denied (publickey)
+literal	segmentation fault (core dumped)
+literal	expected `;`, found `}`
+literal	401 Unauthorized: token expired
+literal	"TODO: remove this hack"
+literal	user_id=42 status=failed
+literal	->
+literal	!= nil
+literal	#[derive(Debug)]
+literal	@Override
+regex	fn \w+_request
+regex	^import .*os$
+regex	TODO|FIXME
+regex	\bunsafe\b
+regex	[A-Z]{3,}_TIMEOUT
+regex	def test_.*\(
+regex	(?i)retry
+regex	error\d+
+regex	\.unwrap\(\)
+regex	https?://[^ ]+
+regex	^\s*#include <.*>
+regex	v\d+\.\d+\.\d+
+regex	foo.*bar
+regex	log\.(debug|info)
+regex	\$\{[A-Z_]+\}
+regex	class \w+Error
+concept	where are retries configured
+concept	how does authentication work
+concept	code that writes to the database
+concept	what happens when the cache is full
+concept	find the rate limiter
+concept	how are background jobs scheduled
+concept	where do we validate user input
+concept	error handling for network timeouts
+concept	how is the search index built
+concept	which module parses command line flags
+concept	how does handle_request reach the router
+concept	where is the parse_config function used
+concept	tests for the payment flow
+concept	logging setup
+concept	how do we serialize responses to JSON
+concept	feature flags
+concept	where is the main entry point of the server
+concept	how are database migrations applied
+concept	why does startup take so long
+concept	code that deals with time zones
+concept	how is the HttpServer shut down gracefully
+concept	permissions and access control checks
+concept	retry with exponential backoff
+concept	what calls the payment provider

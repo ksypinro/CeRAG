@@ -60,8 +60,18 @@ exited:
       - Quotas and rate limits for server mode (SEC-052, SEC-054; control C-35 covers the local limits)
       - Recency and inbound-reference ranking signals (BP-14, BP-16)
   - phase: BP-10
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - Save-to-searchable at class M and snapshot/restore on the three pilot repositories (D12); measured so far on 20,000 files (overlay p95 583 ms)
       - Base indexing writes one fsync per segment (20,000 small files took 374 s); batch or pack segment writes
       - Index the new HEAD in the background after large checkouts instead of processing every changed file on the watch loop
+  - phase: BP-11
+    merged: pending
+    open_items:
+      - "Tool-selection accuracy of at least 0.90 across three agent harnesses, and the core profile beating B0 on context precision and tokens per task, are measured in BP-13 (labelled set: eval/sets/tool-selection.jsonl)"
+      - "Latency p50 slightly over NFR-001 on a loaded M1 (5,728-file corpus): literal search 54.5 ms and regex 66.7 ms against 50, outline 29.7 ms against 15, repo_map 228.8 ms against 200; cache file records and fact segments per generation, re-measure on an idle machine and the pilot repositories (D12)"
+      - "MCP over Streamable HTTP (server mode) with BP-22; conformance here covers stdio"
+      - "The core profile is ~2,960 of its 3,000-token budget under the conservative estimator; `references` (BP-15) needs room, so tighten schemas or recalibrate the estimate with real tokenizers (BP-29)"
+      - "The router query set was written alongside the rules (0.982); a held-out set from agent traces (EVAL-060) is the real measure"
+      - "Batched inputs (TOOL-063), goal-aware pruning (TOOL-065), progressive disclosure (TOOL-062), history modes diff and cochange (BP-16), and opening a citation at a commit other than the scope's"
+      - "Trust class R1 needs the code host's review rules (BP-23, BP-24); local mode labels repository content R2"

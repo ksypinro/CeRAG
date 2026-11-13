@@ -24,6 +24,9 @@ cerag-facts = { path = "crates/cerag-facts" }
 cerag-lexical = { path = "crates/cerag-lexical" }
 cerag-daemon = { path = "crates/cerag-daemon" }
 cerag-parse = { path = "crates/cerag-parse" }
+cerag-tools = { path = "crates/cerag-tools" }
+cerag-api = { path = "crates/cerag-api" }
+cerag-mcp = { path = "crates/cerag-mcp" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 blake3 = "1"
 globset = "0.4"
@@ -62,6 +65,9 @@ tracing = "0.1"
 tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 serde_norway = "0.9"
+getrandom = "0.4"
+rmcp = { version = "3.10", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

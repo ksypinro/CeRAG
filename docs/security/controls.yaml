@@ -30,7 +30,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-11
-    status: planned
+    status: implemented
+    test: crates/cerag-tools/tests/contract.rs::repository_text_appears_only_inside_labelled_data_blocks
     abuse_cases: [AC-01]
 
   - id: C-03
@@ -206,7 +207,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-11
-    status: planned
+    status: implemented
+    test: crates/cerag-tools/tests/contract.rs::no_tool_reaches_the_network
     abuse_cases: [AC-17]
 
   - id: C-26

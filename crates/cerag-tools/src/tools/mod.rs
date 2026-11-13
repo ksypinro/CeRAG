@@ -1,0 +1,187 @@
+//! The read tools, their pinned definitions, and dispatch (TOOL-001, TOOL-002, TOOL-020, TOOL-042,
+//! TOOL-066).
+
+mod history;
+mod index_status;
+mod open;
+mod outline;
+mod repo_map;
+mod search;
+mod symbol;
+mod target;
+mod tree;
+
+use crate::engine::{CallContext, Engine};
+use crate::envelope::{Envelope, ErrorCode, ToolError};
+use serde_json::{Value, json};
+
+/// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
+/// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
+/// tools, major for anything a client could break on.
+pub const TOOLS_VERSION: &str = "1.0.0";
+
+/// Prefix that namespaces tool names on the protocol (SEC-043).
+pub const NAMESPACE: &str = "cerag_";
+
+/// A tool profile (TOOL-047).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    /// The small profile for agents with tight context (TOOL-001).
+    Core,
+    /// Every read tool.
+    Full,
+}
+
+impl Profile {
+    /// Parses `core` or `full`.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "core" => Some(Profile::Core),
+            "full" => Some(Profile::Full),
+            _ => None,
+        }
+    }
+
+    /// Name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Core => "core",
+            Profile::Full => "full",
+        }
+    }
+}
+
+/// One tool's definition.
+#[derive(Debug, Clone)]
+pub struct ToolDef {
+    /// Operation name (the protocol name adds [`NAMESPACE`]).
+    pub name: &'static str,
+    /// Human-readable title.
+    pub title: &'static str,
+    /// Description written for models: what, when, when not, an example (TOOL-002).
+    pub description: &'static str,
+    /// Input schema.
+    pub input: Value,
+    /// In the `core` profile.
+    pub core: bool,
+}
+
+type Run = fn(&Engine, &CallContext, &Value) -> Result<Envelope, ToolError>;
+
+fn table() -> Vec<(ToolDef, Run)> {
+    vec![
+        (repo_map::def(), repo_map::run as Run),
+        (tree::def(), tree::run as Run),
+        (search::def(), search::run as Run),
+        (outline::def(), outline::run as Run),
+        (open::def(), open::run as Run),
+        (symbol::def(), symbol::run as Run),
+        (history::def(), history::run as Run),
+        (index_status::def(), index_status::run as Run),
+    ]
+}
+
+/// Tool definitions in a profile, in their fixed order (TOOL-060: deterministic order).
+pub fn definitions(profile: Profile) -> Vec<ToolDef> {
+    table()
+        .into_iter()
+        .map(|(d, _)| d)
+        .filter(|d| profile == Profile::Full || d.core)
+        .collect()
+}
+
+/// The compact output schema every tool declares (TOOL-011, TOOL-043). The full envelope schema is
+/// published in `docs/tools/envelope.schema.json`.
+pub fn output_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["scope", "results", "near", "omitted", "next_cursor", "tokens", "notes"]
+    })
+}
+
+/// Annotations of every read tool (TOOL-013, TOOL-042).
+pub fn annotations() -> Value {
+    json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false })
+}
+
+/// The pinned manifest: every tool definition, in order, with the contract version (TOOL-066).
+pub fn manifest() -> Value {
+    let tools: Vec<Value> = definitions(Profile::Full)
+        .into_iter()
+        .map(|d| {
+            json!({
+                "name": format!("{NAMESPACE}{}", d.name),
+                "title": d.title,
+                "description": d.description,
+                "inputSchema": d.input,
+                "outputSchema": output_schema(),
+                "annotations": annotations(),
+                "profiles": if d.core { json!(["core", "full"]) } else { json!(["full"]) },
+            })
+        })
+        .collect();
+    json!({ "version": TOOLS_VERSION, "tools": tools })
+}
+
+/// BLAKE3 of the manifest's canonical JSON (`serde_json` sorts object keys).
+pub fn manifest_hash() -> String {
+    blake3::hash(serde_json::to_string(&manifest()).unwrap_or_default().as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+/// Strips the protocol namespace from a tool name.
+pub fn operation(name: &str) -> &str {
+    name.strip_prefix(NAMESPACE).unwrap_or(name)
+}
+
+/// Runs a tool: validates its arguments against the schema, then calls it (TOOL-046).
+pub fn call(
+    engine: &Engine,
+    profile: Profile,
+    name: &str,
+    args: &Value,
+    ctx: &CallContext,
+) -> Result<Envelope, ToolError> {
+    let op = operation(name);
+    let Some((def, run)) = table()
+        .into_iter()
+        .find(|(d, _)| d.name == op && (profile == Profile::Full || d.core))
+    else {
+        let names: Vec<&str> = definitions(profile).iter().map(|d| d.name).collect();
+        let mut e = ToolError::new(
+            ErrorCode::NotFound,
+            format!("no tool named `{op}` in the {} profile", profile.name()),
+        );
+        e.parameter = Some("name".into());
+        e.accepted = names.iter().map(|n| n.to_string()).collect();
+        return Err(e);
+    };
+    crate::schema::validate(&def.input, args)?;
+    run(engine, ctx, args)
+}
+
+/// Parses validated arguments into a tool's argument struct.
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
+    let v = if args.is_null() { json!({}) } else { args.clone() };
+    // Explicit nulls mean "default".
+    let v = match v {
+        Value::Object(o) => Value::Object(o.into_iter().filter(|(_, v)| !v.is_null()).collect()),
+        v => v,
+    };
+    serde_json::from_value(v)
+        .map_err(|e| ToolError::param("arguments", format!("invalid arguments: {e}"), &[]))
+}
+
+/// Symbol kinds accepted by `kinds` filters.
+pub(crate) fn parse_kinds(kinds: &[String]) -> Result<Vec<cerag_facts::SymbolKind>, ToolError> {
+    kinds
+        .iter()
+        .map(|k| {
+            cerag_facts::SymbolKind::parse(k).ok_or_else(|| {
+                let names: Vec<&str> = cerag_facts::SymbolKind::ALL.iter().map(|(_, n)| *n).collect();
+                ToolError::param("kinds", format!("unknown symbol kind `{k}`"), &names)
+            })
+        })
+        .collect()
+}

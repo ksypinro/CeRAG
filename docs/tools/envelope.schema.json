@@ -1,0 +1,880 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Envelope",
+  "description": "A tool result (TOOL-006, TOOL-011, TOOL-012).",
+  "type": "object",
+  "properties": {
+    "near": {
+      "description": "Near misses, when there are no results (TOOL-014). Labelled like results.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Item"
+      }
+    },
+    "next_cursor": {
+      "description": "Pass as `cursor` to get the next page.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notes": {
+      "description": "CERAG's own remarks. Never repository text.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "omitted": {
+      "description": "Results left out by the token cap or the limit.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "results": {
+      "description": "Labelled results.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Item"
+      }
+    },
+    "route": {
+      "description": "The route a search took.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Route"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scope": {
+      "description": "What answered.",
+      "$ref": "#/$defs/Scope"
+    },
+    "token_family": {
+      "description": "Tokenizer family of the estimate.",
+      "$ref": "#/$defs/ModelFamily"
+    },
+    "tokens": {
+      "description": "Estimated tokens of this result for `token_family`.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "trace_id": {
+      "description": "Trace ID, when the caller sent trace context.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "scope",
+    "results",
+    "near",
+    "omitted",
+    "tokens",
+    "token_family",
+    "notes"
+  ],
+  "$defs": {
+    "Data": {
+      "description": "The payload of a result (TOOL-008). Repository-derived strings appear only here.",
+      "oneOf": [
+        {
+          "description": "A location without content.",
+          "type": "object",
+          "properties": {
+            "end_line": {
+              "description": "Last line.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "location"
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line (0: the whole file).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "start_line",
+            "end_line"
+          ]
+        },
+        {
+          "description": "Line-numbered content. `text` holds lines `start_line..=end_line` except elided regions.",
+          "type": "object",
+          "properties": {
+            "elided": {
+              "description": "Regions left out, with their lines.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Elided"
+              }
+            },
+            "end_line": {
+              "description": "Last line.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "snippet"
+            },
+            "match_lines": {
+              "description": "Lines that matched the query.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "text": {
+              "description": "Redacted, display-safe text.",
+              "type": "string"
+            },
+            "total_lines": {
+              "description": "Lines in the whole file.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "start_line",
+            "end_line",
+            "match_lines",
+            "elided",
+            "text",
+            "total_lines"
+          ]
+        },
+        {
+          "description": "Content that is not returned, and why.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "withheld"
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Reason.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "reason"
+          ]
+        },
+        {
+          "description": "A directory entry.",
+          "type": "object",
+          "properties": {
+            "classes": {
+              "description": "Class names (files).",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "entry": {
+              "description": "`file` or `dir`.",
+              "type": "string"
+            },
+            "files": {
+              "description": "Files below (directories).",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "entry"
+            },
+            "language": {
+              "description": "Language (files).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "size": {
+              "description": "Bytes (files) or total bytes below (directories).",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "entry",
+            "size",
+            "classes"
+          ]
+        },
+        {
+          "description": "A symbol.",
+          "type": "object",
+          "properties": {
+            "depth": {
+              "description": "Nesting depth in the outline.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "doc": {
+              "description": "Documentation (first paragraph).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "end_line": {
+              "description": "Last line of the definition.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "id": {
+              "description": "Stable handle, accepted by `open` and `symbol`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "symbol"
+            },
+            "language": {
+              "description": "Language.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "line": {
+              "description": "Line of the name.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "description": "Name.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "qualified": {
+              "description": "Qualified name.",
+              "type": "string"
+            },
+            "signature": {
+              "description": "Declaration up to the body.",
+              "type": "string"
+            },
+            "symbol_kind": {
+              "description": "Kind.",
+              "type": "string"
+            },
+            "tier": {
+              "description": "Language tier.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "visibility": {
+              "description": "Visibility, when the language has it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "qualified",
+            "symbol_kind",
+            "signature",
+            "path",
+            "line",
+            "end_line",
+            "depth",
+            "tier"
+          ]
+        },
+        {
+          "description": "A commit.",
+          "type": "object",
+          "properties": {
+            "author": {
+              "description": "Author name.",
+              "type": "string"
+            },
+            "date": {
+              "description": "Author date, ISO 8601.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Commit ID.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "commit"
+            },
+            "path": {
+              "description": "Paths the commit changed under the target, when it was renamed.",
+              "type": "string"
+            },
+            "subject": {
+              "description": "First line of the message.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "author",
+            "date",
+            "subject",
+            "path"
+          ]
+        },
+        {
+          "description": "Blame for a line range.",
+          "type": "object",
+          "properties": {
+            "author": {
+              "description": "Its author.",
+              "type": "string"
+            },
+            "commit": {
+              "description": "Commit that last changed these lines.",
+              "type": "string"
+            },
+            "date": {
+              "description": "Its author date, ISO 8601.",
+              "type": "string"
+            },
+            "end_line": {
+              "description": "Last line.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "blame"
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "subject": {
+              "description": "Its subject.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "start_line",
+            "end_line",
+            "commit",
+            "author",
+            "date",
+            "subject"
+          ]
+        },
+        {
+          "description": "A project found by its manifest.",
+          "type": "object",
+          "properties": {
+            "ecosystem": {
+              "description": "Ecosystem.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "project"
+            },
+            "manifest": {
+              "description": "Manifest file.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Directory.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "manifest",
+            "ecosystem"
+          ]
+        },
+        {
+          "description": "One file of the repository map with its top symbols as signatures.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "map_file"
+            },
+            "language": {
+              "description": "Language.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "Path.",
+              "type": "string"
+            },
+            "role": {
+              "description": "Why it was chosen.",
+              "type": "string"
+            },
+            "symbols": {
+              "description": "`line: signature`, best first.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "role",
+            "symbols"
+          ]
+        },
+        {
+          "description": "Index status (CERAG metadata).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "status"
+            },
+            "status": {
+              "description": "Status fields."
+            }
+          },
+          "required": [
+            "kind",
+            "status"
+          ]
+        }
+      ]
+    },
+    "Elided": {
+      "description": "One elided region inside a snippet, with its line count (TOOL-010).",
+      "type": "object",
+      "properties": {
+        "end_line": {
+          "description": "Last elided line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_line": {
+          "description": "First elided line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start_line",
+        "end_line"
+      ]
+    },
+    "Freshness": {
+      "description": "Index freshness (TOOL-031, INC-050).",
+      "oneOf": [
+        {
+          "description": "The answering generation is at the repository's current head.",
+          "type": "string",
+          "const": "fresh"
+        },
+        {
+          "description": "Behind by more than the lagging threshold.",
+          "type": "string",
+          "const": "lagging"
+        },
+        {
+          "description": "Behind by more than the stale threshold.",
+          "type": "string",
+          "const": "stale"
+        }
+      ]
+    },
+    "Item": {
+      "description": "One result: a labelled data block (TOOL-005, TOOL-008).",
+      "type": "object",
+      "properties": {
+        "citation": {
+          "description": "Compact citation, `path:start-end@commit`, accepted verbatim by `open`.",
+          "type": "string"
+        },
+        "class": {
+          "description": "File classes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data": {
+          "description": "The data.",
+          "$ref": "#/$defs/Data"
+        },
+        "id": {
+          "description": "Symbol handle, when the result is a symbol: accepted verbatim by `open` and `symbol`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why it matched.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "score": {
+          "description": "Rank score, rounded to four places.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "trust": {
+          "description": "Trust class of the data.",
+          "$ref": "#/$defs/TrustClass"
+        }
+      },
+      "required": [
+        "citation",
+        "trust",
+        "class",
+        "data"
+      ]
+    },
+    "LayerStatus": {
+      "description": "State of one index layer, as tools see it (INC-051).",
+      "oneOf": [
+        {
+          "description": "Built and used.",
+          "type": "string",
+          "const": "ready"
+        },
+        {
+          "description": "Being built.",
+          "type": "string",
+          "const": "pending"
+        },
+        {
+          "description": "Not built.",
+          "type": "string",
+          "const": "absent"
+        }
+      ]
+    },
+    "Layers": {
+      "description": "Per-layer state.",
+      "type": "object",
+      "properties": {
+        "graph": {
+          "description": "Syntactic graph (BP-14).",
+          "$ref": "#/$defs/LayerStatus"
+        },
+        "lexical": {
+          "description": "Trigram, BM25F and symbol indexes.",
+          "$ref": "#/$defs/LayerStatus"
+        },
+        "precise": {
+          "description": "Precise graph from language servers or SCIP (BP-46).",
+          "$ref": "#/$defs/LayerStatus"
+        },
+        "vector": {
+          "description": "Dense vectors (BP-30).",
+          "$ref": "#/$defs/LayerStatus"
+        }
+      },
+      "required": [
+        "lexical",
+        "graph",
+        "vector",
+        "precise"
+      ]
+    },
+    "ModelFamily": {
+      "description": "The model family whose tokenizer the estimate approximates.",
+      "oneOf": [
+        {
+          "description": "No family declared: the most conservative ratio.",
+          "type": "string",
+          "const": "generic"
+        },
+        {
+          "description": "Anthropic Claude models.",
+          "type": "string",
+          "const": "claude"
+        },
+        {
+          "description": "OpenAI GPT models.",
+          "type": "string",
+          "const": "gpt"
+        },
+        {
+          "description": "Google Gemini models.",
+          "type": "string",
+          "const": "gemini"
+        }
+      ]
+    },
+    "QueryClass": {
+      "description": "Query classes of router v0 (TOOL-050).",
+      "oneOf": [
+        {
+          "description": "A file path or name.",
+          "type": "string",
+          "const": "path"
+        },
+        {
+          "description": "An identifier or qualified name.",
+          "type": "string",
+          "const": "identifier"
+        },
+        {
+          "description": "Exact text: a quoted string, an error message, a log line or a stack frame.",
+          "type": "string",
+          "const": "literal"
+        },
+        {
+          "description": "A regular expression.",
+          "type": "string",
+          "const": "regex"
+        },
+        {
+          "description": "A natural-language description.",
+          "type": "string",
+          "const": "concept"
+        }
+      ]
+    },
+    "Route": {
+      "description": "The route a search took (TOOL-053).",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "Query class.",
+          "$ref": "#/$defs/QueryClass"
+        },
+        "confidence": {
+          "description": "`high` when one rule decided the class; `low` when several paths ran and were fused (TOOL-052).",
+          "type": "string"
+        },
+        "overridden": {
+          "description": "The caller chose the mode.",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "class",
+        "paths",
+        "confidence",
+        "overridden"
+      ]
+    },
+    "Scope": {
+      "description": "The resolved scope of a call (TOOL-006).",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "For an overlay: the base generation under it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "description": "Commit the answer reflects (the base commit for an overlay). Absent for a live scan of a\nrepository with no commits.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freshness": {
+          "description": "Freshness against the repository's current head.",
+          "$ref": "#/$defs/Freshness"
+        },
+        "generation": {
+          "description": "Generation that answered. Absent for a live scan.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lag_commits": {
+          "description": "Commits between the answering commit and the current head.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "lag_seconds": {
+          "description": "Seconds the index has been behind the current head.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "layers": {
+          "description": "Layer states.",
+          "$ref": "#/$defs/Layers"
+        },
+        "overlay": {
+          "description": "For an overlay: its workspace.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repo": {
+          "description": "Repository name.",
+          "type": "string"
+        },
+        "served_by": {
+          "description": "Which tier answered.",
+          "$ref": "#/$defs/ServedBy"
+        }
+      },
+      "required": [
+        "repo",
+        "served_by",
+        "freshness",
+        "layers"
+      ]
+    },
+    "ServedBy": {
+      "description": "Which tier answered (TOOL-006, TOOL-030).",
+      "oneOf": [
+        {
+          "description": "A base generation of the commit.",
+          "type": "string",
+          "const": "generation"
+        },
+        {
+          "description": "The working-tree overlay over a base generation.",
+          "type": "string",
+          "const": "overlay"
+        },
+        {
+          "description": "A scan of the working tree done for this call, because nothing is indexed (profile B0).",
+          "type": "string",
+          "const": "live-scan"
+        }
+      ]
+    },
+    "TrustClass": {
+      "description": "Where content came from and how much review it has had.\n\nOrdered from most to least trusted: `System > ReviewedRepo > UnreviewedRepo > ThirdParty >\nExternal`. The order among the three untrusted classes only decides which label a mixture\ncarries; all three are treated as high risk.",
+      "oneOf": [
+        {
+          "description": "`S`: CERAG's own metadata (paths, symbol kinds, line numbers, scores, status).",
+          "type": "string",
+          "const": "S"
+        },
+        {
+          "description": "`R1`: files on protected branches that passed the host's review rules.",
+          "type": "string",
+          "const": "R1"
+        },
+        {
+          "description": "`R2`: pull-request branches, forks and working trees.",
+          "type": "string",
+          "const": "R2"
+        },
+        {
+          "description": "`D`: dependencies, vendored code and third-party generated code.",
+          "type": "string",
+          "const": "D"
+        },
+        {
+          "description": "`X`: issues, comments, reviews and commit messages from outside the organisation, and CI logs.",
+          "type": "string",
+          "const": "X"
+        }
+      ]
+    }
+  }
+}

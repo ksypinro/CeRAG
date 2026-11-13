@@ -1,0 +1,624 @@
+{
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Summarises the repository: projects, languages, entry points, and the key files with their main signatures, fitted to a budget. Call it first in unfamiliar code. Use tree for one directory, outline for one file. Example: {\"focus\": \"src\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_tokens": {
+            "default": 2000,
+            "description": "Map size.",
+            "maximum": 8000,
+            "minimum": 300,
+            "type": "integer"
+          },
+          "focus": {
+            "description": "Directory or file to centre on.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_repo_map",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Map the repository"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists files and directories under a path with sizes, file counts, languages and classes (source, test, generated, vendored, docs, config). Use it to see a directory's layout. Use search to find code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "depth": {
+            "default": 1,
+            "description": "Levels.",
+            "maximum": 6,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "include_classes": {
+            "description": "Only these classes, e.g. source, test, docs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Directory; default: root.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_tree",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "List a directory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Finds code and text: ranked locations, line-numbered snippets, the route taken. auto reads the query: paths find files, identifiers definitions and uses, quoted text, errors and stack frames exact text; regexes run; descriptions get ranked keyword search. Use it to locate code, then open. Example: {\"query\": \"handle_request\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "detail": {
+            "default": "snippets",
+            "enum": [
+              "locations",
+              "snippets",
+              "full"
+            ],
+            "type": "string"
+          },
+          "exclude": {
+            "description": "Classes to leave out.",
+            "items": {
+              "enum": [
+                "test",
+                "generated",
+                "vendored",
+                "docs"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ignore_case": {
+            "description": "Any case.",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "Symbol kinds, e.g. function.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "languages": {
+            "description": "e.g. rust, python.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Results.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "mode": {
+            "default": "auto",
+            "description": "auto: by query shape.",
+            "enum": [
+              "auto",
+              "path",
+              "literal",
+              "regex",
+              "symbol",
+              "ranked",
+              "semantic",
+              "hybrid"
+            ],
+            "type": "string"
+          },
+          "paths": {
+            "description": "Path globs, e.g. src/**/*.rs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "query": {
+            "description": "Name, path, exact text, regex or description.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "cerag_search",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Find code or text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists a file's symbols (classes, functions, methods) with signatures, line ranges and ids, nested by depth; for a directory, each file's top-level symbols. Use it before reading a file, then open a symbol by id. Use search to find code elsewhere. Example: {\"path\": \"src/app.py\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "depth": {
+            "default": 2,
+            "description": "Nesting levels.",
+            "maximum": 8,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "detail": {
+            "default": "snippets",
+            "enum": [
+              "locations",
+              "snippets",
+              "full"
+            ],
+            "type": "string"
+          },
+          "kinds": {
+            "description": "Symbol kinds, e.g. class.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "path": {
+            "description": "File, or directory for its files' top-level symbols.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "cerag_outline",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Outline a file or directory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Returns file content with real line numbers and a citation; secrets redacted, hidden characters shown. Accepts citations and symbol ids from other results; long files come in pages via next_cursor. Use it to read code after search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "context_lines": {
+            "default": 0,
+            "description": "Extra lines around the target.",
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "detail": {
+            "default": "snippets",
+            "enum": [
+              "locations",
+              "snippets",
+              "full"
+            ],
+            "type": "string"
+          },
+          "elide": {
+            "description": "Only the start and end of long ranges.",
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "target": {
+            "description": "path, path:LINE, path:START-END, a citation, or a symbol id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "name": "cerag_open",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Read source"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Returns a symbol's definition citation, signature, documentation, kind, visibility and tier, by id or by exact, prefix or fuzzy name. Use it to learn what a name is before reading it; use search for text that mentions a name. Example: {\"name\": \"HttpServer\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "detail": {
+            "default": "snippets",
+            "enum": [
+              "locations",
+              "snippets",
+              "full"
+            ],
+            "type": "string"
+          },
+          "kinds": {
+            "description": "Symbol kinds, e.g. class.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Matches.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name to look up when there is no id.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Path glob.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "symbol": {
+            "description": "Symbol id from a result, e.g. src/a.rs#Store::new.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_symbol",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Inspect a symbol"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists commits that changed a file, range or symbol, following renames (log), or who last changed each line (blame), with ids, authors, dates and subjects. Use it to learn why code changed or who owns it; use open for current content. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Commits.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "mode": {
+            "default": "log",
+            "description": "Commits that changed it, or last commit per line.",
+            "enum": [
+              "log",
+              "blame"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "since": {
+            "description": "Date, e.g. 2026-01-31 or 2 weeks ago.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Path, range, citation or symbol id; empty: whole repository.",
+            "type": "string"
+          },
+          "until": {
+            "description": "Date.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_history",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "See how code changed"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Reports what the index covers: the commit and generation that answer, freshness against HEAD, the working-tree overlay, files per language with each language's tier (1: full symbols, 3: text only), and which retrieval layers are built. Call it before planning, or when results look stale or missing. Example: {}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "ref": {
+            "description": "Git ref.",
+            "type": "string"
+          },
+          "repo": {
+            "description": "Repository name or path; default: the server's repository.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_index_status",
+      "outputSchema": {
+        "required": [
+          "scope",
+          "results",
+          "near",
+          "omitted",
+          "next_cursor",
+          "tokens",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Index status"
+    }
+  ],
+  "version": "1.0.0"
+}

@@ -1,0 +1,36 @@
+{"query": "I just cloned this repository and need to understand how it is organised", "tool": "repo_map"}
+{"query": "Give me an overview of the services/api directory", "tool": "repo_map", "args": {"focus": "services/api"}}
+{"query": "Which projects and languages does this monorepo contain?", "tool": "repo_map"}
+{"query": "What are the entry points of this codebase?", "tool": "repo_map"}
+{"query": "List the files in src/handlers", "tool": "tree", "args": {"path": "src/handlers"}}
+{"query": "What is inside the migrations folder?", "tool": "tree"}
+{"query": "Show me the test files under tests/integration", "tool": "tree", "args": {"include_classes": ["test"]}}
+{"query": "How big is the vendor directory and how many files does it have?", "tool": "tree"}
+{"query": "Find where parse_config is defined", "tool": "search"}
+{"query": "Where do we log 'connection reset by peer'?", "tool": "search"}
+{"query": "Find every TODO or FIXME comment", "tool": "search", "args": {"query": "TODO|FIXME", "mode": "regex"}}
+{"query": "Where is the rate limiting implemented?", "tool": "search"}
+{"query": "This stack trace mentions src/worker.ts:88 — what is going on there?", "tool": "search"}
+{"query": "Find the file named docker-compose.yml", "tool": "search"}
+{"query": "Which code reads the DATABASE_URL environment variable?", "tool": "search"}
+{"query": "Find calls to unwrap() outside tests", "tool": "search", "args": {"query": "unwrap()", "exclude": ["test"]}}
+{"query": "What functions and classes are in src/server.py?", "tool": "outline"}
+{"query": "Show the structure of the auth module file before I read it", "tool": "outline"}
+{"query": "List the methods of the classes in lib/models", "tool": "outline"}
+{"query": "Read lines 40 to 90 of src/router.rs", "tool": "open"}
+{"query": "Show me the body of the function at src/server.py#HttpServer.handle_request", "tool": "open"}
+{"query": "Open the README", "tool": "open"}
+{"query": "Read the code at this citation: pkg/cache.go:120-160@4f2a9c1", "tool": "open"}
+{"query": "Show the rest of that file, I need the next page", "tool": "open"}
+{"query": "What is the signature and documentation of HttpServer?", "tool": "symbol"}
+{"query": "Is there a class called RetryPolicy, and where is it defined?", "tool": "symbol"}
+{"query": "What kind of thing is TokenBucket: a struct, a trait or a function?", "tool": "symbol"}
+{"query": "Look up the definition of Store::new", "tool": "symbol"}
+{"query": "Who last changed lines 10 to 30 of src/billing.rs?", "tool": "history", "args": {"mode": "blame"}}
+{"query": "What commits touched the payment module recently?", "tool": "history"}
+{"query": "Why was this function written this way? Show its change history", "tool": "history"}
+{"query": "When did the config loader last change, and who changed it?", "tool": "history"}
+{"query": "Is the index up to date with my latest commit?", "tool": "index_status"}
+{"query": "Which languages have full symbol support in this repository?", "tool": "index_status"}
+{"query": "Is semantic search available here?", "tool": "index_status"}
+{"query": "Results look stale; check what the index covers", "tool": "index_status"}

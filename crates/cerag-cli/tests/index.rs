@@ -227,9 +227,8 @@ fn index_parses_with_workers_and_outline_shows_symbols() {
     );
     assert!(ok, "{out}");
     assert!(
-        out.contains("python (tier 1, syntax)")
-            && out.contains("class Shop")
-            && out.contains("  method buy")
+        out.contains("class Shop · tier 1")
+            && out.contains("  method Shop.buy")
             && out.contains("function main"),
         "{out}"
     );
@@ -238,10 +237,7 @@ fn index_parses_with_workers_and_outline_shows_symbols() {
         &["outline", "notes.md", "--repo", repo, "--name", "t"],
         false,
     );
-    assert!(
-        ok && out.contains("markdown (tier 3") && out.contains("function helper"),
-        "{out}"
-    );
+    assert!(ok && out.contains("function helper · tier 3"), "{out}");
     let (_, out) = cerag(
         &home,
         &["explain", "file", "lib.go", "--repo", repo, "--name", "t"],
@@ -291,7 +287,7 @@ fn search_modes_and_live_scan() {
     let (ok, out) = s(&["handle request", "--mode", "ranked"]);
     let first = out.lines().find(|l| l.contains("pkg/")).unwrap_or_default();
     assert!(
-        ok && first.starts_with("pkg/server.py"),
+        ok && first.starts_with("▸ [R2] pkg/server.py"),
         "definition first: {out}"
     );
     let (ok, out) = s(&["hs", "--mode", "symbol"]);

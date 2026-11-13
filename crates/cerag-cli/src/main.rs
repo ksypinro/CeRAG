@@ -3,12 +3,13 @@
 //! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
 //! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`; BP-08
 //! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`; BP-10 adds `watch`,
-//! `status`, `snapshot`, `snapshots` and `restore`.
+//! `status`, `snapshot`, `snapshots` and `restore`; BP-11 moves `search` and `outline` onto the tool API
+//! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`.
 
 mod config_cmd;
 mod explain_cmd;
 mod index_cmd;
-mod search_cmd;
+mod tools_cmd;
 mod worktree_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
@@ -34,11 +35,34 @@ Commands:
                  Say what an indexed file is and why: classes, rules, policy, findings
   show FILE [--repo DIR] [--ref NAME] [--name REPO] [--lines A:B]
                  Print an indexed file with secrets redacted and hidden characters shown
-  outline FILE [--repo DIR] [--ref NAME] [--name REPO]
-                 Print an indexed file's symbols: kind, name, line, signature
-  search QUERY [--mode literal|regex|ranked|symbol] [-i] [-w] [--path GLOB] [--lang L]
-               [--exclude CLASS] [--kind K] [--limit N] [--repo DIR] [--worktree]
-                 Search an indexed repository, or scan the working tree live
+
+Read tools (the same operations as the MCP server; --json for structured output):
+  search QUERY [--mode auto|path|literal|regex|symbol|ranked] [-i] [-w] [--path GLOB]...
+               [--lang L]... [--exclude CLASS]... [--kind K]... [--limit N] [--detail D]
+                 Find code or text; auto routes by the query's shape
+  open TARGET [--context N] [--elide]
+                 Read a file, path:A-B, a citation or a symbol id, with line numbers
+  tree [PATH] [--depth N] [--class C]...
+                 List a directory
+  outline PATH [--depth N] [--kind K]...
+                 A file's symbols, or the top-level symbols of a directory's files
+  symbol NAME|ID [--kind K]... [--path GLOB]
+                 A symbol's definition, signature and documentation
+  history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N]
+                 Commits that changed a target, or blame for a range
+  repo-map [FOCUS] [--budget TOKENS]
+                 Projects, entry points and key files with their signatures
+  index-status   What the index covers, its freshness and capabilities
+  call TOOL [JSON]
+                 Any tool with raw JSON arguments
+  tools [--profile core|full] [--json]
+                 The pinned tool definitions, their version and hash
+  mcp [--profile core|full]
+                 Serve the tools over MCP on stdio
+  Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
+  [--require-fresh] [--worktree] [--json]. Exit codes: 0 results, 1 none, 2 invalid parameters,
+  3 not found, 4 index unavailable or not fresh, 5 internal error.
+
   watch [PATH] [--once] [--workspace W]
                  Keep a searchable overlay of the working tree (uncommitted work)
   status [PATH]  Show HEAD, the indexed base, the overlay and snapshots
@@ -102,8 +126,17 @@ fn run(args: &[&str]) -> ExitCode {
         ["gc", rest @ ..] => index_cmd::gc(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["show", rest @ ..] => explain_cmd::show(rest),
-        ["outline", rest @ ..] => explain_cmd::outline(rest),
-        ["search", rest @ ..] => search_cmd::search(rest),
+        ["search", rest @ ..] => tools_cmd::run("search", rest),
+        ["open", rest @ ..] => tools_cmd::run("open", rest),
+        ["tree", rest @ ..] => tools_cmd::run("tree", rest),
+        ["outline", rest @ ..] => tools_cmd::run("outline", rest),
+        ["symbol", rest @ ..] => tools_cmd::run("symbol", rest),
+        ["history", rest @ ..] => tools_cmd::run("history", rest),
+        ["repo-map", rest @ ..] => tools_cmd::run("repo_map", rest),
+        ["index-status", rest @ ..] => tools_cmd::run("index_status", rest),
+        ["call", rest @ ..] => tools_cmd::call(rest),
+        ["tools", rest @ ..] => tools_cmd::list(rest),
+        ["mcp", rest @ ..] => tools_cmd::mcp(rest),
         ["watch", rest @ ..] => worktree_cmd::watch(rest),
         ["status", rest @ ..] => worktree_cmd::status(rest),
         ["snapshot", rest @ ..] => worktree_cmd::snapshot(rest),

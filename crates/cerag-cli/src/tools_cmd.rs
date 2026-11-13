@@ -1,0 +1,371 @@
+//! The read tools from the shell (BP-11, TOOL-023): `search`, `open`, `tree`, `outline`, `symbol`,
+//! `history`, `repo-map`, `index-status`, the generic `call`, `tools` and the MCP server `mcp`.
+//!
+//! Every command builds the same arguments an MCP client would send and runs them through `cerag-api`,
+//! so the CLI and the protocol share operations and schemas. Output is the compact text rendering by
+//! default and the structured envelope with `--json`. Exit codes are stable: 0 results, 1 no results,
+//! 2 invalid parameters, 3 not found, 4 index unavailable or not fresh, 5 internal error.
+
+use crate::index_cmd::{fail, index_dir, open};
+use cerag_api::Api;
+use cerag_tools::cursor::CursorKey;
+use cerag_tools::{CallContext, Engine, Profile, RepoTarget};
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Str,
+    Int,
+    Bool,
+    List,
+}
+
+/// `(flag, argument, kind)`. Flags every command accepts are added by [`run`].
+type Flags = &'static [(&'static str, &'static str, Kind)];
+
+const COMMON: Flags = &[
+    ("--ref", "ref", Kind::Str),
+    ("--require-fresh", "require_fresh", Kind::Bool),
+    ("--max-tokens", "max_tokens", Kind::Int),
+    ("--cursor", "cursor", Kind::Str),
+];
+
+struct Parsed {
+    args: Map<String, Value>,
+    positional: Vec<String>,
+    repo: PathBuf,
+    name: Option<String>,
+    json: bool,
+    worktree: bool,
+    profile: Profile,
+}
+
+fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
+    let mut p = Parsed {
+        args: Map::new(),
+        positional: Vec::new(),
+        repo: PathBuf::from("."),
+        name: None,
+        json: false,
+        worktree: false,
+        profile: Profile::Full,
+    };
+    let mut it = argv.iter();
+    while let Some(a) = it.next() {
+        let mut value = || {
+            it.next()
+                .map(|s| s.to_string())
+                .ok_or_else(|| format!("`{a}` needs a value"))
+        };
+        match *a {
+            "--json" => p.json = true,
+            "--worktree" => p.worktree = true,
+            "--repo" => p.repo = PathBuf::from(value()?),
+            "--name" => p.name = Some(value()?),
+            "--profile" => {
+                let v = value()?;
+                p.profile = Profile::parse(&v).ok_or(format!("unknown profile `{v}`; use core or full"))?;
+            }
+            f if f.starts_with('-') && f.len() > 1 => {
+                let Some((_, key, kind)) = flags.iter().chain(COMMON).find(|(n, _, _)| *n == f) else {
+                    return Err(format!("unknown option `{f}`"));
+                };
+                match kind {
+                    Kind::Bool => {
+                        p.args.insert(key.to_string(), json!(true));
+                    }
+                    Kind::Str => {
+                        p.args.insert(key.to_string(), json!(value()?));
+                    }
+                    Kind::Int => {
+                        let v = value()?;
+                        let n: u64 = v
+                            .parse()
+                            .map_err(|_| format!("`{f}` needs a number, got `{v}`"))?;
+                        p.args.insert(key.to_string(), json!(n));
+                    }
+                    Kind::List => {
+                        let v = value()?;
+                        p.args
+                            .entry(key.to_string())
+                            .or_insert_with(|| json!([]))
+                            .as_array_mut()
+                            .expect("list")
+                            .push(json!(v));
+                    }
+                }
+            }
+            s => p.positional.push(s.to_string()),
+        }
+    }
+    Ok(p)
+}
+
+/// An API over the local index for the repository at `p.repo`.
+fn api(p: &Parsed) -> Result<Api, String> {
+    let mut target = RepoTarget::local(&p.repo).map_err(|e| format!("{}: {e}", p.repo.display()))?;
+    if let Some(n) = &p.name {
+        target.name = n.clone();
+    }
+    let idx = open()?;
+    let key_path = index_dir()
+        .parent()
+        .map(|d| d.join("keys/cursor.key"))
+        .unwrap_or_else(|| PathBuf::from("cursor.key"));
+    let key = CursorKey::load_or_create(&key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
+    let mut engine = Engine::new(idx, key, vec![target]);
+    engine.live_only = p.worktree;
+    Ok(Api::new(engine, p.profile))
+}
+
+fn execute(p: &Parsed, tool: &str, args: Value) -> ExitCode {
+    let api = match api(p) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    let r = api.call(tool, &args, &CallContext::default(), None);
+    if p.json {
+        println!("{}", serde_json::to_string(&r.structured).unwrap_or_default());
+    } else if r.is_error {
+        eprint!("{}", r.text);
+    } else {
+        print!("{}", r.text);
+    }
+    ExitCode::from(r.exit_code)
+}
+
+fn one_positional(p: &mut Parsed, key: &str, usage: &str) -> Result<(), String> {
+    match p.positional.len() {
+        0 => Ok(()),
+        1 => {
+            let v = p.positional.remove(0);
+            p.args.insert(key.to_string(), json!(v));
+            Ok(())
+        }
+        _ => Err(format!("unexpected argument `{}`\n{usage}", p.positional[1])),
+    }
+}
+
+/// Runs a tool command.
+pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
+    let (flags, positional, usage): (Flags, &str, &str) = match tool {
+        "search" => (
+            &[
+                ("--mode", "mode", Kind::Str),
+                ("-i", "ignore_case", Kind::Bool),
+                ("--ignore-case", "ignore_case", Kind::Bool),
+                ("-w", "__word", Kind::Bool),
+                ("--path", "paths", Kind::List),
+                ("--lang", "languages", Kind::List),
+                ("--exclude", "exclude", Kind::List),
+                ("--kind", "kinds", Kind::List),
+                ("--limit", "limit", Kind::Int),
+                ("--detail", "detail", Kind::Str),
+                ("--focus", "__focus", Kind::List),
+            ],
+            "query",
+            "cerag search QUERY [--mode auto|path|literal|regex|symbol|ranked] [-i] [-w] [--path GLOB]... \
+[--lang L]... [--exclude test|generated|vendored|docs]... [--kind K]... [--limit N] [--detail D] [--json]",
+        ),
+        "open" => (
+            &[
+                ("--context", "context_lines", Kind::Int),
+                ("--elide", "elide", Kind::Bool),
+                ("--detail", "detail", Kind::Str),
+            ],
+            "target",
+            "cerag open TARGET [--context N] [--elide] [--detail D] [--cursor C] [--json]",
+        ),
+        "tree" => (
+            &[
+                ("--depth", "depth", Kind::Int),
+                ("--class", "include_classes", Kind::List),
+            ],
+            "path",
+            "cerag tree [PATH] [--depth N] [--class C]... [--json]",
+        ),
+        "outline" => (
+            &[
+                ("--depth", "depth", Kind::Int),
+                ("--kind", "kinds", Kind::List),
+                ("--detail", "detail", Kind::Str),
+            ],
+            "path",
+            "cerag outline PATH [--depth N] [--kind K]... [--json]",
+        ),
+        "symbol" => (
+            &[
+                ("--kind", "kinds", Kind::List),
+                ("--path", "path", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+                ("--detail", "detail", Kind::Str),
+            ],
+            "name",
+            "cerag symbol NAME|ID [--kind K]... [--path GLOB] [--limit N] [--json]",
+        ),
+        "history" => (
+            &[
+                ("--mode", "mode", Kind::Str),
+                ("--blame", "__blame", Kind::Bool),
+                ("--since", "since", Kind::Str),
+                ("--until", "until", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "target",
+            "cerag history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N] [--json]",
+        ),
+        "repo_map" => (
+            &[
+                ("--focus", "focus", Kind::Str),
+                ("--budget", "budget_tokens", Kind::Int),
+            ],
+            "focus",
+            "cerag repo-map [FOCUS] [--budget TOKENS] [--json]",
+        ),
+        "index_status" => (&[], "", "cerag index-status [--json]"),
+        _ => return fail(format!("unknown tool `{tool}`")),
+    };
+    // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.
+    let argv: Vec<&str> = argv
+        .iter()
+        .flat_map(|a| match *a {
+            "--regex" => vec!["--mode", "regex"],
+            "--ranked" => vec!["--mode", "ranked"],
+            "--symbol" => vec!["--mode", "symbol"],
+            other => vec![other],
+        })
+        .collect();
+    let mut p = match parse(&argv, flags) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("cerag: {e}\n{usage}");
+            return ExitCode::from(2);
+        }
+    };
+    if !positional.is_empty()
+        && let Err(e) = one_positional(&mut p, positional, usage)
+    {
+        eprintln!("cerag: {e}");
+        return ExitCode::from(2);
+    }
+    if tool == "symbol"
+        && let Some(v) = p.args.remove("name")
+    {
+        let key = if v.as_str().is_some_and(|s| s.contains('#')) {
+            "symbol"
+        } else {
+            "name"
+        };
+        p.args.insert(key.into(), v);
+    }
+    if p.args.remove("__blame").is_some() {
+        p.args.insert("mode".into(), json!("blame"));
+    }
+    p.args.remove("__focus");
+    if p.args.remove("__word").is_some() {
+        // Whole words: a regex with word boundaries around the escaped text.
+        let q = p
+            .args
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        p.args
+            .insert("query".into(), json!(format!(r"\b{}\b", regex_escape(&q))));
+        p.args.insert("mode".into(), json!("regex"));
+    }
+    if (tool == "search" || tool == "open") && !p.args.contains_key(positional) && positional != "focus" {
+        eprintln!("cerag: a {positional} is required\n{usage}");
+        return ExitCode::from(2);
+    }
+    if tool == "outline" && !p.args.contains_key("path") {
+        eprintln!("cerag: a path is required\n{usage}");
+        return ExitCode::from(2);
+    }
+    let args = Value::Object(p.args.clone());
+    execute(&p, tool, args)
+}
+
+fn regex_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `cerag call TOOL JSON`: any tool with raw arguments, exactly as a protocol client sends them.
+pub fn call(argv: &[&str]) -> ExitCode {
+    let mut p = match parse(argv, &[]) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    let (tool, raw) = match p.positional.as_slice() {
+        [t] => (t.clone(), "{}".to_string()),
+        [t, a] => (t.clone(), a.clone()),
+        _ => {
+            eprintln!("cerag: usage: cerag call TOOL [JSON] [--repo DIR] [--json]");
+            return ExitCode::from(2);
+        }
+    };
+    let args: Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("cerag: the arguments are not JSON: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    p.positional.clear();
+    execute(&p, &tool, args)
+}
+
+/// `cerag tools [--profile core|full] [--json]`: the pinned tool definitions.
+pub fn list(argv: &[&str]) -> ExitCode {
+    let p = match parse(argv, &[]) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    if p.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&cerag_tools::manifest()).unwrap_or_default()
+        );
+        return ExitCode::SUCCESS;
+    }
+    println!(
+        "tools {} · manifest {}",
+        cerag_tools::TOOLS_VERSION,
+        cerag_tools::manifest_hash()
+    );
+    for d in cerag_tools::definitions(p.profile) {
+        println!(
+            "{:<14} {}{}",
+            d.name,
+            d.title,
+            if d.core { "" } else { "  (full profile)" }
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+/// `cerag mcp [--repo DIR] [--name REPO] [--profile core|full]`: serve MCP over stdio.
+pub fn mcp(argv: &[&str]) -> ExitCode {
+    let p = match parse(argv, &[]) {
+        Ok(p) if p.positional.is_empty() => p,
+        Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),
+        Err(e) => return fail(e),
+    };
+    let api = match api(&p) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    match cerag_mcp::serve_stdio(api) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(format!("mcp: {e}")),
+    }
+}

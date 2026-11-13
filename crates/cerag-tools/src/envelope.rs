@@ -1,0 +1,422 @@
+//! The result envelope every tool returns (TOOL-004 to TOOL-014, TOOL-030 to TOOL-032).
+//!
+//! - `scope` says what answered: repository, commit, generation, overlay, the tier that served the call,
+//!   freshness, and the state of each index layer.
+//! - `results` holds repository-derived values, each a labelled data block: its citation, its trust
+//!   class and its data. Repository text appears nowhere else.
+//! - `notes` holds CERAG's own factual remarks about the result. Notes never contain repository text.
+//! - `omitted` and `next_cursor` describe what the token cap left out and how to get it.
+//!
+//! Field order is fixed and every collection is ordered, so the same call against the same generation
+//! serialises to the same bytes (TOOL-007).
+
+use crate::tokens::ModelFamily;
+use cerag_core::trust::TrustClass;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// How much each result carries (TOOL-004).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Detail {
+    /// Citations only.
+    Locations,
+    /// Citations with short, line-numbered excerpts.
+    #[default]
+    Snippets,
+    /// Whole enclosing ranges.
+    Full,
+}
+
+/// Index freshness (TOOL-031, INC-050).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Freshness {
+    /// The answering generation is at the repository's current head.
+    Fresh,
+    /// Behind by more than the lagging threshold.
+    Lagging,
+    /// Behind by more than the stale threshold.
+    Stale,
+}
+
+/// Which tier answered (TOOL-006, TOOL-030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ServedBy {
+    /// A base generation of the commit.
+    Generation,
+    /// The working-tree overlay over a base generation.
+    Overlay,
+    /// A scan of the working tree done for this call, because nothing is indexed (profile B0).
+    LiveScan,
+}
+
+/// State of one index layer, as tools see it (INC-051).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerStatus {
+    /// Built and used.
+    Ready,
+    /// Being built.
+    Pending,
+    /// Not built.
+    Absent,
+}
+
+/// Per-layer state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Layers {
+    /// Trigram, BM25F and symbol indexes.
+    pub lexical: LayerStatus,
+    /// Syntactic graph (BP-14).
+    pub graph: LayerStatus,
+    /// Dense vectors (BP-30).
+    pub vector: LayerStatus,
+    /// Precise graph from language servers or SCIP (BP-46).
+    pub precise: LayerStatus,
+}
+
+/// The resolved scope of a call (TOOL-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Scope {
+    /// Repository name.
+    pub repo: String,
+    /// Commit the answer reflects (the base commit for an overlay). Absent for a live scan of a
+    /// repository with no commits.
+    pub commit: Option<String>,
+    /// Generation that answered. Absent for a live scan.
+    pub generation: Option<String>,
+    /// For an overlay: the base generation under it.
+    pub base: Option<String>,
+    /// For an overlay: its workspace.
+    pub overlay: Option<String>,
+    /// Which tier answered.
+    pub served_by: ServedBy,
+    /// Freshness against the repository's current head.
+    pub freshness: Freshness,
+    /// Commits between the answering commit and the current head.
+    pub lag_commits: Option<u64>,
+    /// Seconds the index has been behind the current head.
+    pub lag_seconds: Option<u64>,
+    /// Layer states.
+    pub layers: Layers,
+}
+
+/// Query classes of router v0 (TOOL-050).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum QueryClass {
+    /// A file path or name.
+    Path,
+    /// An identifier or qualified name.
+    Identifier,
+    /// Exact text: a quoted string, an error message, a log line or a stack frame.
+    Literal,
+    /// A regular expression.
+    Regex,
+    /// A natural-language description.
+    Concept,
+}
+
+/// The route a search took (TOOL-053).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Route {
+    /// Query class.
+    pub class: QueryClass,
+    /// Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`.
+    pub paths: Vec<String>,
+    /// `high` when one rule decided the class; `low` when several paths ran and were fused (TOOL-052).
+    pub confidence: String,
+    /// The caller chose the mode.
+    pub overridden: bool,
+}
+
+/// One elided region inside a snippet, with its line count (TOOL-010).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Elided {
+    /// First elided line.
+    pub start_line: u32,
+    /// Last elided line.
+    pub end_line: u32,
+}
+
+/// The payload of a result (TOOL-008). Repository-derived strings appear only here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Data {
+    /// A location without content.
+    Location {
+        /// Path.
+        path: String,
+        /// First line (0: the whole file).
+        start_line: u32,
+        /// Last line.
+        end_line: u32,
+    },
+    /// Line-numbered content. `text` holds lines `start_line..=end_line` except elided regions.
+    Snippet {
+        /// Path.
+        path: String,
+        /// First line.
+        start_line: u32,
+        /// Last line.
+        end_line: u32,
+        /// Lines that matched the query.
+        match_lines: Vec<u32>,
+        /// Regions left out, with their lines.
+        elided: Vec<Elided>,
+        /// Redacted, display-safe text.
+        text: String,
+        /// Lines in the whole file.
+        total_lines: u32,
+    },
+    /// Content that is not returned, and why.
+    Withheld {
+        /// Path.
+        path: String,
+        /// Reason.
+        reason: String,
+    },
+    /// A directory entry.
+    Entry {
+        /// Path.
+        path: String,
+        /// `file` or `dir`.
+        entry: String,
+        /// Bytes (files) or total bytes below (directories).
+        size: u64,
+        /// Files below (directories).
+        files: Option<u64>,
+        /// Class names (files).
+        classes: Vec<String>,
+        /// Language (files).
+        language: Option<String>,
+    },
+    /// A symbol.
+    Symbol {
+        /// Stable handle, accepted by `open` and `symbol`.
+        id: String,
+        /// Name.
+        name: String,
+        /// Qualified name.
+        qualified: String,
+        /// Kind.
+        symbol_kind: String,
+        /// Declaration up to the body.
+        signature: String,
+        /// Visibility, when the language has it.
+        visibility: Option<String>,
+        /// Documentation (first paragraph).
+        doc: Option<String>,
+        /// Path.
+        path: String,
+        /// Line of the name.
+        line: u32,
+        /// Last line of the definition.
+        end_line: u32,
+        /// Nesting depth in the outline.
+        depth: u32,
+        /// Language.
+        language: Option<String>,
+        /// Language tier.
+        tier: u8,
+    },
+    /// A commit.
+    Commit {
+        /// Commit ID.
+        id: String,
+        /// Author name.
+        author: String,
+        /// Author date, ISO 8601.
+        date: String,
+        /// First line of the message.
+        subject: String,
+        /// Paths the commit changed under the target, when it was renamed.
+        path: String,
+    },
+    /// Blame for a line range.
+    Blame {
+        /// Path.
+        path: String,
+        /// First line.
+        start_line: u32,
+        /// Last line.
+        end_line: u32,
+        /// Commit that last changed these lines.
+        commit: String,
+        /// Its author.
+        author: String,
+        /// Its author date, ISO 8601.
+        date: String,
+        /// Its subject.
+        subject: String,
+    },
+    /// A project found by its manifest.
+    Project {
+        /// Directory.
+        path: String,
+        /// Manifest file.
+        manifest: String,
+        /// Ecosystem.
+        ecosystem: String,
+    },
+    /// One file of the repository map with its top symbols as signatures.
+    MapFile {
+        /// Path.
+        path: String,
+        /// Language.
+        language: Option<String>,
+        /// Why it was chosen.
+        role: String,
+        /// `line: signature`, best first.
+        symbols: Vec<String>,
+    },
+    /// Index status (CERAG metadata).
+    Status {
+        /// Status fields.
+        status: serde_json::Value,
+    },
+}
+
+/// One result: a labelled data block (TOOL-005, TOOL-008).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Item {
+    /// Compact citation, `path:start-end@commit`, accepted verbatim by `open`.
+    pub citation: String,
+    /// Symbol handle, when the result is a symbol: accepted verbatim by `open` and `symbol`.
+    pub id: Option<String>,
+    /// Trust class of the data.
+    pub trust: TrustClass,
+    /// File classes.
+    pub class: Vec<String>,
+    /// The data.
+    pub data: Data,
+    /// Rank score, rounded to four places.
+    pub score: Option<f64>,
+    /// Why it matched.
+    pub reason: Option<String>,
+}
+
+/// A tool result (TOOL-006, TOOL-011, TOOL-012).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Envelope {
+    /// What answered.
+    pub scope: Scope,
+    /// The route a search took.
+    pub route: Option<Route>,
+    /// Labelled results.
+    pub results: Vec<Item>,
+    /// Near misses, when there are no results (TOOL-014). Labelled like results.
+    pub near: Vec<Item>,
+    /// Results left out by the token cap or the limit.
+    pub omitted: u64,
+    /// Pass as `cursor` to get the next page.
+    pub next_cursor: Option<String>,
+    /// Estimated tokens of this result for `token_family`.
+    pub tokens: u64,
+    /// Tokenizer family of the estimate.
+    pub token_family: ModelFamily,
+    /// CERAG's own remarks. Never repository text.
+    pub notes: Vec<String>,
+    /// Trace ID, when the caller sent trace context.
+    pub trace_id: Option<String>,
+}
+
+/// Error codes (TOOL-009, TOOL-046). The CLI maps them to exit codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// A parameter is missing, unknown or out of range.
+    InvalidParams,
+    /// A path, symbol, commit or tool does not exist.
+    NotFound,
+    /// The requested capability is not available for this repository.
+    Unavailable,
+    /// `require_fresh` was set and the index is not fresh.
+    NotFresh,
+    /// CERAG failed.
+    Internal,
+}
+
+impl ErrorCode {
+    /// Stable CLI exit code.
+    pub fn exit_code(self) -> u8 {
+        match self {
+            ErrorCode::InvalidParams => 2,
+            ErrorCode::NotFound => 3,
+            ErrorCode::Unavailable | ErrorCode::NotFresh => 4,
+            ErrorCode::Internal => 5,
+        }
+    }
+}
+
+/// An actionable tool error (TOOL-009).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolError {
+    /// Error class.
+    pub code: ErrorCode,
+    /// What was wrong and what to do next. CERAG's text only.
+    pub message: String,
+    /// The parameter at fault.
+    pub parameter: Option<String>,
+    /// Values the parameter accepts.
+    pub accepted: Vec<String>,
+    /// Closest matches for an unknown path or symbol, labelled like results.
+    pub near: Vec<Item>,
+    /// The scope, when it was resolved before the error.
+    pub scope: Option<Box<Scope>>,
+}
+
+impl ToolError {
+    /// A new error.
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            parameter: None,
+            accepted: Vec::new(),
+            near: Vec::new(),
+            scope: None,
+        }
+    }
+
+    /// An invalid parameter, naming it and what it accepts.
+    pub fn param(name: &str, message: impl Into<String>, accepted: &[&str]) -> Self {
+        Self {
+            parameter: Some(name.to_string()),
+            accepted: accepted.iter().map(|s| s.to_string()).collect(),
+            ..Self::new(ErrorCode::InvalidParams, message)
+        }
+    }
+
+    /// An internal failure.
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        Self::new(ErrorCode::Internal, format!("internal error: {e}"))
+    }
+
+    /// Adds near matches.
+    pub fn with_near(mut self, near: Vec<Item>) -> Self {
+        self.near = near;
+        self
+    }
+
+    /// Adds the scope.
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.scope = Some(Box::new(scope));
+        self
+    }
+}
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ToolError {}
+
+/// Rounds a score so serialisation is stable across platforms.
+pub fn round_score(s: f64) -> f64 {
+    (s * 10_000.0).round() / 10_000.0
+}
