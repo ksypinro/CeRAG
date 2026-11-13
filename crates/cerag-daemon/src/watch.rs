@@ -54,6 +54,17 @@ pub enum Relevance {
     Ignore,
 }
 
+/// Whether an event can mean changed content. Reads are not changes: inotify reports opens and
+/// access-time updates, and the overlay update itself reads the working tree, so counting them would make
+/// every update trigger the next one (seen on Linux in BP-12; FSEvents never reports reads).
+pub fn changes_content(kind: &notify::EventKind) -> bool {
+    use notify::event::{EventKind, MetadataKind, ModifyKind};
+    !matches!(
+        kind,
+        EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))
+    )
+}
+
 /// Classifies an event path relative to the repository root.
 pub fn relevance(root: &Path, path: &Path) -> Relevance {
     let Ok(rel) = path.strip_prefix(root) else {
@@ -94,7 +105,9 @@ pub fn watch(
         .map_err(|e| format!("{}: {e}", root.display()))?;
     let (tx, rx) = mpsc::channel();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res {
+        if let Ok(ev) = res
+            && changes_content(&ev.kind)
+        {
             let _ = tx.send(ev.paths);
         }
     })
@@ -170,6 +183,64 @@ mod tests {
         );
         assert_eq!(relevance(r, Path::new("/repo/.git/HEAD.lock")), Relevance::Ignore);
         assert_eq!(relevance(r, Path::new("/elsewhere/x")), Relevance::Ignore);
+    }
+
+    #[test]
+    fn reads_are_not_changes() {
+        use notify::event::{AccessKind, AccessMode, EventKind, MetadataKind, ModifyKind};
+        assert!(!changes_content(&EventKind::Access(AccessKind::Open(
+            AccessMode::Read
+        ))));
+        assert!(!changes_content(&EventKind::Access(AccessKind::Close(
+            AccessMode::Read
+        ))));
+        assert!(!changes_content(&EventKind::Modify(ModifyKind::Metadata(
+            MetadataKind::AccessTime
+        ))));
+        assert!(changes_content(&EventKind::Modify(ModifyKind::Any)));
+        assert!(changes_content(&EventKind::Any));
+    }
+
+    #[test]
+    fn reading_files_does_not_make_a_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.txt"), "a").unwrap();
+        let r2 = root.clone();
+        let mut worker = None;
+        let mut batches = Vec::new();
+        watch(
+            &root,
+            WatchOptions {
+                quiet: Duration::from_millis(200),
+                max_wait: Duration::from_secs(5),
+            },
+            || {
+                worker = Some(std::thread::spawn(move || {
+                    // Reads, directory listings and opens: what an overlay update does.
+                    for _ in 0..20 {
+                        let _ = std::fs::read(r2.join("src/a.txt"));
+                        let _ = std::fs::read_dir(r2.join("src")).map(|d| d.count());
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                    std::fs::write(r2.join("src/marker.txt"), "m").unwrap();
+                }))
+            },
+            |b| {
+                batches.push(b);
+                false
+            },
+        )
+        .unwrap();
+        worker.unwrap().join().unwrap();
+        assert_eq!(batches.len(), 1);
+        let names: Vec<String> = batches[0]
+            .paths
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["marker.txt"], "only the write is a change");
     }
 
     #[test]
