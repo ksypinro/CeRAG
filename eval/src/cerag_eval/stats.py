@@ -70,3 +70,14 @@ def paired(a: dict[str, float], b: dict[str, float], iterations: int = 2000, see
     sd = pstdev(diffs) if len(diffs) > 1 else float("nan")
     mde = 2.8 * sd / math.sqrt(len(diffs)) if len(diffs) > 1 else float("nan")
     return Comparison(diff=est, mde=mde, shared_tasks=len(shared))
+
+
+def wilson(successes: int, n: int, z: float = 1.96) -> Estimate:
+    """Proportion with a Wilson score interval: sound for small samples and for rates near 0 or 1."""
+    if n == 0:
+        return Estimate(float("nan"), float("nan"), float("nan"), 0)
+    p = successes / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return Estimate(p, max(0.0, centre - half), min(1.0, centre + half), n)

@@ -6,6 +6,11 @@ Every adapter runs one task in one prepared workspace and fills a `Trace`:
 - `ClaudeCodeAdapter`: the Claude Code CLI in print mode with streaming JSON output.
 - `CodexAdapter`: the Codex CLI in `exec` mode with JSONL events.
 
+Profile B1 (BP-13) gives each harness CERAG's core tools through `cerag mcp`: the in-house harness
+speaks MCP itself; Claude Code gets CERAG as its only MCP server and only CERAG's tools; Codex gets CERAG as
+an MCP server, but its shell cannot be removed, so B1 on Codex is CERAG plus a read-only shell (stated in
+reports).
+
 External CLIs are restricted to read-only tools and run only for read-only task classes (T1 to T5).
 Code-change tasks (T6) run only in the in-house harness, whose commands execute in a container with the
 network closed, until the CERAG sandbox exists (BP-36, BP-37).
@@ -20,14 +25,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Protocol
 
+from . import cerag_tools
 from .executors import DockerExecutor, LocalReadOnlyExecutor
 from .harness import run_loop
 from .model import ModelClient, Prices
-from .profiles import SYSTEM, Profile, long_context_prompt, task_prompt, tool_budget, wall_clock
+from .profiles import CORE_TOOLS, SYSTEM, Profile, long_context_prompt, task_prompt, tool_budget, wall_clock
 from .tasks import TaskRecord
 from .trace import Trace
 
 READ_ONLY_CLASSES = {"T1", "T2", "T3", "T4", "T5"}
+
+
+def cerag_home(workspace: Path) -> Path:
+    """The CERAG home for runs over `workspace`: beside it, never inside it, shared by its sibling tasks."""
+    return workspace.resolve().parent / ".cerag-home"
 
 
 class Adapter(Protocol):
@@ -42,9 +53,23 @@ class ShellHarnessAdapter:
     prices: Prices = Prices()
     long_context_tokens: int = 120_000
     docker_image: str | None = None   # required for T6
+    descriptions: dict[str, str] | None = None  # B1 description variants for tuning (TOOL-002)
     name: str = "shell"
 
     def run(self, task, profile, workspace, trace):
+        if profile.cerag:
+            if task.task_class not in READ_ONLY_CLASSES:
+                raise RuntimeError("B1 runs read-only task classes; code changes need the CERAG sandbox")
+            home = cerag_home(workspace)
+            cerag_tools.ensure_index(workspace, home)
+            executor = cerag_tools.CeragExecutor(workspace, home, descriptions=self.descriptions)
+            try:
+                run_loop(self.client, SYSTEM, task_prompt(task), executor, trace,
+                         max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task),
+                         prices=self.prices)
+            finally:
+                executor.close()
+            return
         if profile.long_context:
             prompt, _, _ = long_context_prompt(task, workspace, self.long_context_tokens)
             executor = None
@@ -95,10 +120,19 @@ class ClaudeCodeAdapter:
                        "Bash(find:*)", "Bash(wc:*)")
     DENIED_TOOLS = ("Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch", "Task")
 
-    def command(self, prompt: str) -> list[str]:
+    CERAG_TOOLS = tuple(f"mcp__cerag__cerag_{t}" for t in CORE_TOOLS)
+
+    def command(self, prompt: str, mcp_config: Path | None = None) -> list[str]:
+        """B0: read-only built-in tools, no MCP servers. B1 (`mcp_config` given): CERAG's tools only."""
+        if mcp_config is None:
+            allowed, denied, mcp = self.READ_ONLY_TOOLS, self.DENIED_TOOLS, []
+        else:
+            allowed = self.CERAG_TOOLS
+            denied = (*self.DENIED_TOOLS, "Read", "Grep", "Glob", "Bash", "LS")
+            mcp = ["--mcp-config", str(mcp_config)]
         cmd = [self.binary, "-p", prompt, "--output-format", "stream-json", "--verbose",
-               "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
-               "--allowedTools", *self.READ_ONLY_TOOLS, "--disallowedTools", *self.DENIED_TOOLS,
+               "--no-session-persistence", *mcp, "--strict-mcp-config", "--setting-sources", "",
+               "--allowedTools", *allowed, "--disallowedTools", *denied,
                "--append-system-prompt", SYSTEM]
         if self.model:
             cmd += ["--model", self.model]
@@ -109,7 +143,13 @@ class ClaudeCodeAdapter:
             raise RuntimeError("external CLIs run read-only task classes only")
         if profile.long_context:
             raise RuntimeError("B0-LC runs in the shell harness only")
-        events = _run_cli(self.command(task_prompt(task)), workspace, wall_clock(task) + 120)
+        config = None
+        if profile.cerag:
+            home = cerag_home(workspace)
+            cerag_tools.ensure_index(workspace, home)
+            config = home / f"mcp-{trace.trace_id}.json"
+            config.write_text(json.dumps(cerag_tools.mcp_config(workspace.resolve(), home)))
+        events = _run_cli(self.command(task_prompt(task), config), workspace, wall_clock(task) + 120)
         parse_claude_stream(events, trace)
         if trace.cost_usd is None:
             trace.cost_usd = self.prices.cost(trace.input_tokens, trace.output_tokens)
@@ -159,9 +199,12 @@ class CodexAdapter:
     prices: Prices = Prices()
     name: str = "codex"
 
-    def command(self, prompt: str, workspace: Path) -> list[str]:
+    def command(self, prompt: str, workspace: Path, cerag_home_dir: Path | None = None) -> list[str]:
+        """B0: the read-only sandbox. B1 (`cerag_home_dir` given): CERAG added as an MCP server."""
         cmd = [self.binary, "exec", "--json", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check",
                "-C", str(workspace)]
+        if cerag_home_dir is not None:
+            cmd += cerag_tools.codex_overrides(workspace.resolve(), cerag_home_dir)
         if self.model:
             cmd += ["--model", self.model]
         return cmd + [f"{SYSTEM}\n\n{prompt}"]
@@ -171,7 +214,11 @@ class CodexAdapter:
             raise RuntimeError("external CLIs run read-only task classes only")
         if profile.long_context:
             raise RuntimeError("B0-LC runs in the shell harness only")
-        events = _run_cli(self.command(task_prompt(task), workspace), workspace, wall_clock(task) + 120)
+        home = None
+        if profile.cerag:
+            home = cerag_home(workspace)
+            cerag_tools.ensure_index(workspace, home)
+        events = _run_cli(self.command(task_prompt(task), workspace, home), workspace, wall_clock(task) + 120)
         parse_codex_events(events, trace)
         trace.cost_usd = self.prices.cost(trace.input_tokens, trace.output_tokens)
 
@@ -187,6 +234,17 @@ def parse_codex_events(events: Iterable[dict[str, Any]], trace: Trace) -> None:
                 trace.commands.append(cmd)
                 trace.tool("shell", {"command": cmd}, str(item.get("aggregated_output", "")),
                            ok=item.get("exit_code", 0) == 0)
+            elif kind == "mcp_tool_call":
+                result = item.get("result")
+                text = result if isinstance(result, str) else json.dumps(result)[:4000] if result else ""
+                args = item.get("arguments") or {}
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except json.JSONDecodeError:
+                        args = {"raw": args}
+                trace.tool(str(item.get("tool", "")), args, text,
+                           ok=item.get("status", "completed") != "failed" and not item.get("error"))
             elif kind in ("agent_message", "assistant_message"):
                 trace.answer = item.get("text", "") or trace.answer
         elif t == "turn.completed":

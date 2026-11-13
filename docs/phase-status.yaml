@@ -76,7 +76,7 @@ exited:
       - "Batched inputs (TOOL-063), goal-aware pruning (TOOL-065), progressive disclosure (TOOL-062), history modes diff and cochange (BP-16), and opening a citation at a commit other than the scope's"
       - "Trust class R1 needs the code host's review rules (BP-23, BP-24); local mode labels repository content R2"
   - phase: BP-12
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - "Release signing key: create the minisign key pair, store the secret key as MINISIGN_SECRET_KEY, and pin the public key in RELEASE_KEYS and scripts/install.sh; until then `cerag update` refuses (SEC-044 verified in code and tests only)"
       - "macOS code signing and notarisation need an Apple Developer account and its secrets; the workflow skips them with a warning"
@@ -85,3 +85,11 @@ exited:
       - "Idle CPU measured over 10 seconds (0.1%); a day of normal work is not measured. Memory measured on 8.85 million lines and 14,726 files (daemon 437 MB, indexer peak 831 MB); a full class M repository (100,000 files) and the pilot repositories (D12) are not"
       - "On battery, overlays update at most every 10 seconds, so save-to-searchable exceeds ING-061's 2 seconds there"
       - "Linux builds target glibc 2.35 (ubuntu-22.04); a static musl build would also cover older distributions"
+  - phase: BP-13
+    merged: pending
+    open_items:
+      - "The M1 gate has not run. B0 against B1 on T1 to T3 across three harnesses needs D12 pilot repositories (for the private task set), a model API key and an approved budget (the plan illustrates $3,000 to $8,000). Tooling, rules and the record are ready: docs/eval/m1-gate.md"
+      - "Tool-selection accuracy (TOOL-002, at least 0.90 on three harnesses) has not been measured; tool descriptions have not been tuned (needs the same key and budget)"
+      - "Failure attribution has not been reviewed by a person; automatic attribution has no measured agreement yet"
+      - "On Codex, B1 keeps the read-only shell, which cannot be removed, so B1 there is CERAG plus a shell"
+      - "\"Task success no worse\" is tested as not significantly worse and within 5 points; a formal non-inferiority test needs more tasks than the private set will have"
