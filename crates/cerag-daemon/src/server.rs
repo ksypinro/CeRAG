@@ -122,11 +122,11 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
     });
     if let Some(program) = state.opts.indexer.clone() {
         let s = state.clone();
-        std::thread::spawn(move || supervise(&s, &program));
+        spawn_named("supervisor", move || supervise(&s, &program));
     }
     {
         let s = state.clone();
-        std::thread::spawn(move || housekeeping(&s));
+        spawn_named("housekeeping", move || housekeeping(&s));
     }
     for conn in listener.incoming() {
         if state.stopping.load(Ordering::SeqCst) {
@@ -134,9 +134,16 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
         }
         let Ok(stream) = conn else { continue };
         let s = state.clone();
-        std::thread::spawn(move || serve_connection(&s, stream));
+        spawn_named("connection", move || serve_connection(&s, stream));
     }
     Ok(())
+}
+
+/// Spawns a named thread (names show in `ps -T` and `/proc/<pid>/task/*/comm`).
+fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
+        log(&format!("cannot start thread {name}: {e}"));
+    }
 }
 
 /// Starts the indexer, sends it the watch list, and restarts it when it exits.

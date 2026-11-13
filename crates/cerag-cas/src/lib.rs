@@ -260,7 +260,7 @@ fn io(e: std::io::Error) -> CasError {
     CasError::Io(e.to_string())
 }
 
-/// The final path of a pending temporary file: `.tmp-<hex>-<pid>` becomes `<hex>`.
+/// The final path of a pending temporary file: `.tmp-<hex>-<pid>-<n>` becomes `<hex>`.
 fn final_path(tmp: &Path) -> Option<PathBuf> {
     let name = tmp.file_name()?.to_str()?;
     let hex = name.strip_prefix(".tmp-")?.split('-').next()?;
@@ -355,8 +355,11 @@ impl SegmentStore for LocalStore {
         }
         let dir = path.parent().expect("has parent");
         fs::create_dir_all(dir).map_err(io)?;
-        // A temporary file in the final directory, unique per process; renamed into place by `flush`.
-        let tmp = dir.join(format!(".tmp-{}-{}", key.to_hex(), std::process::id()));
+        // A temporary file in the final directory, unique per write (several handles in one process may
+        // write the same key); renamed into place by `flush`.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".tmp-{}-{}-{n}", key.to_hex(), std::process::id()));
         let write = || -> std::io::Result<()> {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(object)
@@ -555,6 +558,29 @@ mod tests {
         assert_eq!(other.get::<u64>(&k).unwrap(), Some(7));
         assert_eq!(s.pending_writes(), 0);
         // No temporary files remain.
+        let tmp = walk(dir.path())
+            .into_iter()
+            .filter(|p| p.contains(".tmp-"))
+            .count();
+        assert_eq!(tmp, 0);
+    }
+
+    #[test]
+    fn handles_in_one_process_can_write_the_same_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            LocalStore::open(dir.path()).unwrap(),
+            LocalStore::open(dir.path()).unwrap(),
+        );
+        let k = SegmentKey::of_content("test", b"shared");
+        a.put(&k, &5u32).unwrap();
+        b.put(&k, &5u32).unwrap();
+        a.flush().unwrap();
+        b.flush().unwrap();
+        assert_eq!(
+            LocalStore::open(dir.path()).unwrap().get::<u32>(&k).unwrap(),
+            Some(5)
+        );
         let tmp = walk(dir.path())
             .into_iter()
             .filter(|p| p.contains(".tmp-"))

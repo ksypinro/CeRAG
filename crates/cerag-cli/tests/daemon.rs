@@ -235,6 +235,30 @@ fn daemon_results_equal_in_process_results() {
     }
 }
 
+/// CPU ticks per thread, keyed `pid/tid name` (Linux only; empty elsewhere).
+fn threads(pids: &[u32]) -> std::collections::BTreeMap<String, u64> {
+    let mut out = std::collections::BTreeMap::new();
+    for pid in pids {
+        let Ok(rd) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            continue;
+        };
+        for t in rd.flatten() {
+            let Ok(stat) = std::fs::read_to_string(t.path().join("stat")) else {
+                continue;
+            };
+            let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else {
+                continue;
+            };
+            let name = &stat[open + 1..close];
+            let f: Vec<&str> = stat[close + 2..].split_whitespace().collect();
+            let ticks = f.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
+                + f.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            out.insert(format!("{pid}/{} {name}", t.file_name().to_string_lossy()), ticks);
+        }
+    }
+    out
+}
+
 #[test]
 fn an_idle_daemon_uses_under_one_percent_cpu() {
     let f = setup();
@@ -254,11 +278,30 @@ fn an_idle_daemon_uses_under_one_percent_cpu() {
             .map(|p| cerag_daemon::governance::cpu_time(*p).unwrap())
             .sum()
     };
-    let (c0, t0) = (cpu(), Instant::now());
+    let per_pid = || -> Vec<Duration> {
+        pids.iter()
+            .map(|p| cerag_daemon::governance::cpu_time(*p).unwrap())
+            .collect()
+    };
+    let (c0, p0, th0, t0) = (cpu(), per_pid(), threads(&pids), Instant::now());
     std::thread::sleep(Duration::from_secs(10));
     let (used, wall) = (cpu() - c0, t0.elapsed());
     let share = used.as_secs_f64() / wall.as_secs_f64();
     println!("idle CPU over {wall:?}: {used:?} ({:.3}%)", share * 100.0);
+    if share >= 0.01 {
+        // Say where the time went: per process, per thread (Linux), and what the daemon logged.
+        for ((pid, a), b) in pids.iter().zip(p0).zip(per_pid()) {
+            println!("pid {pid}: {:?}", b - a);
+        }
+        for (key, after) in threads(&pids) {
+            let before = th0.get(&key).copied().unwrap_or(0);
+            if after > before {
+                println!("thread {key}: {} ticks", after - before);
+            }
+        }
+        let log = std::fs::read_to_string(f.home.join("logs/daemon.log")).unwrap_or_default();
+        println!("daemon log:\n{log}");
+    }
     assert!(share < 0.01, "idle CPU {:.3}%", share * 100.0);
     a.close();
 }

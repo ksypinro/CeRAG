@@ -65,11 +65,16 @@ pub fn main() -> i32 {
             continue;
         }
         let layout = layout.clone();
-        std::thread::spawn(move || {
-            if let Err(e) = watch_repo(&layout, &w, power) {
-                log(&format!("{}: {e}", w.name));
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name(format!("watch-{}", started.len()))
+            .spawn(move || {
+                if let Err(e) = watch_repo(&layout, &w, power) {
+                    log(&format!("{}: {e}", w.name));
+                }
+            });
+        if let Err(e) = spawned {
+            log(&format!("cannot start a watcher thread: {e}"));
+        }
     }
     log("daemon closed the channel; exiting");
     0
