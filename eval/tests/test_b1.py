@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from cerag_eval import cerag_tools
 from cerag_eval.adapters import ClaudeCodeAdapter, CodexAdapter, ShellHarnessAdapter, parse_claude_stream, parse_codex_events
@@ -54,7 +55,9 @@ class TargetsAndNames(unittest.TestCase):
         t.tool("cerag_search", {"query": "divide"}, "▸ [R2] calc.py:8-10")
         self.assertEqual(explored_files(t, repo), {"calc.py", "README.md"})
 
+    @mock.patch.dict(os.environ, {"CERAG_BIN": "/opt/bin/cerag"})
     def test_external_harnesses_are_configured_with_cerag_only(self):
+        # Only builds command lines, so any binary path will do.
         home = Path("/h")
         cmd = ClaudeCodeAdapter().command("q", Path("/h/mcp.json"))
         allowed = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
@@ -66,6 +69,11 @@ class TargetsAndNames(unittest.TestCase):
         codex = CodexAdapter().command("q", Path("/ws"), home)
         self.assertTrue(any(c.startswith("mcp_servers.cerag.command=") for c in codex))
         self.assertTrue(any('CERAG_HOME = "/h"' in c for c in codex), codex)
+        self.assertIn('"/opt/bin/cerag"', " ".join(codex))
+
+    def test_a_relative_binary_path_becomes_absolute(self):
+        with mock.patch.dict(os.environ, {"CERAG_BIN": "target/debug/cerag"}):
+            self.assertEqual(cerag_tools.binary(), str(Path.cwd() / "target/debug/cerag"))
 
     def test_mcp_tool_calls_are_traced_from_both_clis(self):
         t = Trace("t", "B1", "claude-code", 0)

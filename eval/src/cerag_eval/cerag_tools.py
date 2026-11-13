@@ -29,11 +29,17 @@ _index_lock = threading.Lock()
 
 
 def binary() -> str:
-    """The `cerag` executable: `$CERAG_BIN`, else `cerag` on the PATH."""
+    """The `cerag` executable as an absolute path: `$CERAG_BIN`, else `cerag` on the PATH. Absolute because
+    `cerag mcp` runs with the workspace as its working directory."""
     b = os.environ.get("CERAG_BIN") or shutil.which("cerag")
     if not b:
         raise RuntimeError("the B1 profile needs the cerag binary: set CERAG_BIN or put cerag on the PATH")
-    return b
+    return str(Path(b).expanduser().absolute())
+
+
+def resolve(cerag: str | None) -> str:
+    """An explicit binary path made absolute, or [`binary`] when none is given."""
+    return str(Path(cerag).expanduser().absolute()) if cerag else binary()
 
 
 def operation(name: str) -> str:
@@ -51,7 +57,7 @@ def ensure_index(workspace: Path, home: Path, cerag: str | None = None) -> float
         start = time.time()
         env = {**os.environ, "CERAG_HOME": str(home), "CERAG_NO_DAEMON": "1"}
         env.pop("OTEL_EXPORTER_OTLP_ENDPOINT", None)
-        p = subprocess.run([cerag or binary(), "index", str(workspace)], env=env, capture_output=True, text=True,
+        p = subprocess.run([resolve(cerag), "index", str(workspace)], env=env, capture_output=True, text=True,
                            timeout=3600)
         if p.returncode != 0:
             raise RuntimeError(f"cerag index failed: {p.stderr.strip()[-1000:]}")
@@ -61,7 +67,7 @@ def ensure_index(workspace: Path, home: Path, cerag: str | None = None) -> float
 
 
 def server_command(workspace: Path, cerag: str | None = None, profile: str = "core") -> list[str]:
-    return [cerag or binary(), "mcp", "--no-daemon", "--profile", profile, "--repo", str(workspace)]
+    return [resolve(cerag), "mcp", "--no-daemon", "--profile", profile, "--repo", str(workspace)]
 
 
 def server_env(home: Path) -> dict[str, str]:

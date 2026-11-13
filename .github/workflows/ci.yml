@@ -33,7 +33,7 @@ jobs:
         run: python3 -m unittest discover -s eval/tests -p "test_b1.py" -v
         env:
           PYTHONPATH: eval/src
-          CERAG_BIN: target/debug/cerag
+          CERAG_BIN: ${{ github.workspace }}/target/debug/cerag
 
   supply-chain:
     name: Dependency licences, advisories and sources
