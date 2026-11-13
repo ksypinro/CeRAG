@@ -175,6 +175,10 @@ pub trait SegmentStore: Send + Sync {
     fn list(&self) -> Result<Vec<(SegmentKey, SystemTime)>>;
     /// Removes a key. Removing a missing key is not an error.
     fn delete(&self, key: &SegmentKey) -> Result<()>;
+    /// Makes every write so far durable. Call before publishing anything that refers to them.
+    fn flush(&self) -> Result<()> {
+        Ok(())
+    }
 
     /// Stores a value under `key`.
     fn put<T: Serialize>(&self, key: &SegmentKey, value: &T) -> Result<()>
@@ -197,9 +201,28 @@ pub trait SegmentStore: Send + Sync {
 }
 
 /// A store in a local directory: `<root>/<2 hex>/<2 hex>/<64 hex>`.
+///
+/// Durability is batched (BP-12). A write lands in a temporary file in its final directory and is
+/// readable at once from this handle; [`SegmentStore::flush`] then syncs every pending file, renames each
+/// into place and syncs the directories. An object therefore only appears under its key once its bytes
+/// are on disk, so a crash can lose unpublished writes but never leave a torn object under a valid key.
+/// One flush per generation replaces one full-disk sync per object, which on macOS (`F_FULLFSYNC`)
+/// dominated indexing time.
 #[derive(Debug, Clone)]
 pub struct LocalStore {
     root: PathBuf,
+    pending: std::sync::Arc<Pending>,
+}
+
+/// Writes not yet flushed: key to temporary file. Flushed best-effort when the last handle drops.
+#[derive(Debug, Default)]
+struct Pending(Mutex<std::collections::HashMap<SegmentKey, PathBuf>>);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let map = std::mem::take(self.0.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let _ = flush_entries(map.into_iter().collect());
+    }
 }
 
 impl LocalStore {
@@ -207,7 +230,10 @@ impl LocalStore {
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root).map_err(|e| CasError::Io(e.to_string()))?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            pending: Default::default(),
+        })
     }
 
     fn path(&self, key: &SegmentKey) -> PathBuf {
@@ -219,50 +245,138 @@ impl LocalStore {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    fn pending(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<SegmentKey, PathBuf>> {
+        self.pending.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Number of writes waiting for [`SegmentStore::flush`].
+    pub fn pending_writes(&self) -> usize {
+        self.pending().len()
+    }
+}
+
+fn io(e: std::io::Error) -> CasError {
+    CasError::Io(e.to_string())
+}
+
+/// The final path of a pending temporary file: `.tmp-<hex>-<pid>` becomes `<hex>`.
+fn final_path(tmp: &Path) -> Option<PathBuf> {
+    let name = tmp.file_name()?.to_str()?;
+    let hex = name.strip_prefix(".tmp-")?.split('-').next()?;
+    Some(tmp.with_file_name(hex))
+}
+
+/// Syncs, renames into place, then syncs the directories touched. Files are synced in parallel.
+fn flush_entries(entries: Vec<(SegmentKey, PathBuf)>) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    let chunk = entries.len().div_ceil(threads);
+    let results: Vec<std::io::Result<()>> = std::thread::scope(|s| {
+        let handles: Vec<_> = entries
+            .chunks(chunk)
+            .map(|part| {
+                s.spawn(move || -> std::io::Result<()> {
+                    for (_, tmp) in part {
+                        let f = fs::File::open(tmp)?;
+                        // A plain fsync: on macOS one F_FULLFSYNC below flushes the drive cache for all.
+                        rustix::fs::fsync(&f).map_err(std::io::Error::from)?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err(std::io::Error::other("sync thread panicked")))
+            })
+            .collect()
+    });
+    for r in results {
+        r.map_err(io)?;
+    }
+    let mut dirs = std::collections::BTreeSet::new();
+    for (_, tmp) in &entries {
+        let Some(dest) = final_path(tmp) else {
+            continue;
+        };
+        if dest.exists() {
+            let _ = fs::remove_file(tmp);
+        } else {
+            fs::rename(tmp, &dest).map_err(io)?;
+        }
+        if let Some(d) = dest.parent() {
+            dirs.insert(d.to_path_buf());
+        }
+    }
+    let mut last = None;
+    for d in &dirs {
+        let f = fs::File::open(d).map_err(io)?;
+        rustix::fs::fsync(&f).map_err(|e| io(e.into()))?;
+        last = Some(f);
+    }
+    #[cfg(target_vendor = "apple")]
+    if let Some(f) = last {
+        rustix::fs::fcntl_fullfsync(&f).map_err(|e| io(e.into()))?;
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    drop(last);
+    Ok(())
 }
 
 impl SegmentStore for LocalStore {
     fn get_raw(&self, key: &SegmentKey) -> Result<Option<Vec<u8>>> {
-        match fs::read(self.path(key)) {
+        let path = match self.pending().get(key) {
+            Some(tmp) => tmp.clone(),
+            None => self.path(key),
+        };
+        match fs::read(&path) {
             Ok(b) => Ok(Some(b)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(CasError::Io(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Flushed by another handle between the lookup and the read.
+                match fs::read(self.path(key)) {
+                    Ok(b) => Ok(Some(b)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(e) => Err(io(e)),
+                }
+            }
+            Err(e) => Err(io(e)),
         }
     }
 
     fn put_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<()> {
         let path = self.path(key);
-        if path.exists() {
+        if path.exists() || self.pending().contains_key(key) {
             return Ok(());
         }
         let dir = path.parent().expect("has parent");
-        fs::create_dir_all(dir).map_err(|e| CasError::Io(e.to_string()))?;
-        // Write to a unique temporary file in the same directory, flush to disk, then rename: readers see
-        // either nothing or the whole object.
-        let tmp = dir.join(format!(
-            ".tmp-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        fs::create_dir_all(dir).map_err(io)?;
+        // A temporary file in the final directory, unique per process; renamed into place by `flush`.
+        let tmp = dir.join(format!(".tmp-{}-{}", key.to_hex(), std::process::id()));
         let write = || -> std::io::Result<()> {
             let mut f = fs::File::create(&tmp)?;
-            f.write_all(object)?;
-            f.sync_all()?;
-            fs::rename(&tmp, &path)
+            f.write_all(object)
         };
-        write().map_err(|e| {
+        if let Err(e) = write() {
             let _ = fs::remove_file(&tmp);
-            CasError::Io(e.to_string())
-        })
+            return Err(io(e));
+        }
+        self.pending().insert(*key, tmp);
+        Ok(())
     }
 
     fn contains(&self, key: &SegmentKey) -> Result<bool> {
-        Ok(self.path(key).exists())
+        Ok(self.pending().contains_key(key) || self.path(key).exists())
     }
 
     fn list(&self) -> Result<Vec<(SegmentKey, SystemTime)>> {
-        let mut out = Vec::new();
-        let io = |e: std::io::Error| CasError::Io(e.to_string());
+        // Pending writes count as written now, so a grace period protects them from collection.
+        let mut out: Vec<(SegmentKey, SystemTime)> =
+            self.pending().keys().map(|k| (*k, SystemTime::now())).collect();
         for a in fs::read_dir(&self.root).map_err(io)? {
             let a = a.map_err(io)?.path();
             if !a.is_dir() {
@@ -283,15 +397,24 @@ impl SegmentStore for LocalStore {
             }
         }
         out.sort();
+        out.dedup_by_key(|(k, _)| *k);
         Ok(out)
     }
 
     fn delete(&self, key: &SegmentKey) -> Result<()> {
+        if let Some(tmp) = self.pending().remove(key) {
+            let _ = fs::remove_file(tmp);
+        }
         match fs::remove_file(self.path(key)) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(CasError::Io(e.to_string())),
+            Err(e) => Err(io(e)),
         }
+    }
+
+    fn flush(&self) -> Result<()> {
+        let entries: Vec<(SegmentKey, PathBuf)> = self.pending().drain().collect();
+        flush_entries(entries)
     }
 }
 
@@ -415,11 +538,65 @@ mod tests {
     }
 
     #[test]
+    fn writes_appear_under_their_key_only_after_flush() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = LocalStore::open(dir.path()).unwrap();
+        let k = SegmentKey::of_content("test", b"durable");
+        s.put(&k, &7u64).unwrap();
+        assert!(!s.path(&k).exists(), "not under its key before flush");
+        assert_eq!(s.get::<u64>(&k).unwrap(), Some(7), "readable from this handle");
+        assert!(s.contains(&k).unwrap());
+        assert_eq!(s.pending_writes(), 1);
+        // Another handle does not see unflushed writes.
+        let other = LocalStore::open(dir.path()).unwrap();
+        assert_eq!(other.get::<u64>(&k).unwrap(), None);
+        s.flush().unwrap();
+        assert!(s.path(&k).exists());
+        assert_eq!(other.get::<u64>(&k).unwrap(), Some(7));
+        assert_eq!(s.pending_writes(), 0);
+        // No temporary files remain.
+        let tmp = walk(dir.path())
+            .into_iter()
+            .filter(|p| p.contains(".tmp-"))
+            .count();
+        assert_eq!(tmp, 0);
+    }
+
+    #[test]
+    fn dropping_the_last_handle_flushes() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = SegmentKey::of_content("test", b"dropped");
+        {
+            let s = LocalStore::open(dir.path()).unwrap();
+            let clone = s.clone();
+            clone.put(&k, &1u8).unwrap();
+            drop(clone);
+            assert_eq!(s.pending_writes(), 1, "clones share pending writes");
+        }
+        let s = LocalStore::open(dir.path()).unwrap();
+        assert_eq!(s.get::<u8>(&k).unwrap(), Some(1));
+    }
+
+    fn walk(d: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                out.extend(walk(&p));
+            } else {
+                out.push(p.display().to_string());
+            }
+        }
+        out
+    }
+
+    #[test]
     fn local_store_detects_on_disk_corruption() {
         let dir = tempfile::tempdir().unwrap();
         let s = LocalStore::open(dir.path()).unwrap();
         let k = SegmentKey::of_content("test", b"x");
         s.put(&k, &42u64).unwrap();
+        s.flush().unwrap();
         let p = s.path(&k);
         let mut bytes = fs::read(&p).unwrap();
         let n = bytes.len();

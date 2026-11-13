@@ -619,6 +619,9 @@ pub fn ingest_with<S: SegmentStore>(
         _ => build_shards(store, lexical_inputs)?,
     };
     let rec = rec.with_indexes(BTreeMap::from([("lexical".to_string(), shards)]));
+    // Everything the generation refers to is durable before the generation is (BP-12: one batched
+    // flush instead of a sync per segment).
+    store.flush()?;
     let state = catalog.publish_with(
         &rec,
         &opts.ref_name,

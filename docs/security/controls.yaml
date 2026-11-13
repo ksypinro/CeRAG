@@ -404,3 +404,23 @@ controls:
     status: implemented
     test: crates/cerag-telemetry/tests/redaction_lint.rs::no_content_in_logs_or_spans
     abuse_cases: [AC-09]
+
+  - id: C-53
+    title: Updates install only binaries signed by a pinned key, for this platform, and newer
+    requirements: [SEC-044]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-12
+    status: implemented
+    test: crates/cerag-daemon/src/update.rs::only_signed_newer_binaries_for_this_platform_verify
+    abuse_cases: [AC-22]
+
+  - id: C-54
+    title: The daemon socket is reachable only by its owner
+    requirements: [NFR-060]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-12
+    status: implemented
+    test: crates/cerag-cli/tests/daemon.rs::one_daemon_per_home_with_a_private_socket
+    abuse_cases: [AC-21]

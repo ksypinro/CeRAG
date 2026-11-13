@@ -203,6 +203,8 @@ fn mcp_over_stdio_from_the_binary() {
             "t",
             "--profile",
             "core",
+            // The in-process server; tests/daemon.rs covers the daemon path.
+            "--no-daemon",
         ])
         .env("CERAG_HOME", &home)
         .env_remove("CERAG_LOG")

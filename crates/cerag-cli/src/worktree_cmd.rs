@@ -1,7 +1,7 @@
 //! `cerag watch`, `status`, `snapshot`, `snapshots` and `restore` (BP-10).
 
-use crate::index_cmd::{fail, open, parse_isolation};
-use cerag_catalog::{Index, IngestOptions, OverlayOptions, overlay_ref, update_overlay};
+use crate::index_cmd::{fail, open};
+use cerag_catalog::overlay_ref;
 use cerag_git::Repo;
 use cerag_git::worktree;
 use std::path::PathBuf;
@@ -56,47 +56,7 @@ fn repo_name(a: &Args) -> Result<String, String> {
     }
 }
 
-fn update(repo: &Repo, idx: &Index, name: &str, ws: &str) -> Result<cerag_catalog::OverlayReport, String> {
-    let opts = OverlayOptions {
-        repo_name: name.to_string(),
-        workspace: ws.to_string(),
-        isolation: parse_isolation(),
-    };
-    match update_overlay(repo, &idx.store, &idx.catalog, &opts) {
-        Ok(r) => Ok(r),
-        Err(e) if e.to_string().contains("no indexed generation") => {
-            // Nothing indexed yet: index HEAD, then build the overlay on it.
-            eprintln!("cerag: indexing HEAD first");
-            let o = IngestOptions {
-                repo_name: name.into(),
-                rev: "HEAD".into(),
-                ref_name: "HEAD".into(),
-                config_hash: "cli-defaults".into(),
-                isolation: parse_isolation(),
-            };
-            cerag_catalog::ingest(repo, &idx.store, &idx.catalog, &o).map_err(|e| e.to_string())?;
-            update_overlay(repo, &idx.store, &idx.catalog, &opts).map_err(|e| e.to_string())
-        }
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-fn describe(r: &cerag_catalog::OverlayReport) -> String {
-    format!(
-        "overlay {} · {} changed, {} deleted · base {} at {}{} · {:.0} ms",
-        r.generation.id,
-        r.changed,
-        r.deleted,
-        r.base.id,
-        &r.base.commit[..r.base.commit.len().min(12)],
-        if r.exact_base {
-            " (HEAD)"
-        } else {
-            " (nearest indexed ancestor of HEAD, plus a computed diff)"
-        },
-        r.elapsed.as_secs_f64() * 1000.0
-    )
-}
+use cerag_daemon::overlay::{describe, update};
 
 /// `cerag watch [PATH] [--once] [--workspace W] [--name REPO]`
 pub fn watch(args: &[&str]) -> ExitCode {

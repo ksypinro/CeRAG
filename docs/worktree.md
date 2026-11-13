@@ -43,7 +43,9 @@ are local.
 - **What counts inside `.git`.** Only `HEAD`, `packed-refs` and `refs/` (except `refs/cerag/`), so
   checkout, commit, pull and rebase are noticed. Object writes are ignored.
 
-`cerag watch --once` updates the overlay once and exits.
+`cerag watch --once` updates the overlay once and exits. From BP-12 the daemon's indexer does the same
+for every repository an agent uses, so `cerag watch` is only needed without the daemon
+(`docs/daemon.md`).
 
 ## Snapshots and restore
 
@@ -89,11 +91,11 @@ Snapshot commits are ordinary commits. They can be indexed (`cerag index --rev <
 
 - **Not measured at class M or on the pilot repositories.** The 20,000-file run is the largest so far.
   Snapshot and restore on the three pilot repositories needs D12.
-- **Base indexing is slow.** 20,000 small files took 374 s, most likely one fsync per stored segment. A
-  batched or packed segment write is needed.
+- **Base indexing was slow; fixed in BP-12.** 20,000 small files took 374 s because every stored
+  segment was synced to disk. Batched durability brought this to 35 s (`docs/storage.md`).
 - **Updates block the watch loop.** A long overlay update (for example, after a checkout of tens of
   thousands of files onto an unindexed commit) runs on the watch loop. Events keep queueing and coalesce
   into the next batch, so nothing is lost, but the update itself takes as long as processing those files.
-  Indexing the new `HEAD` in the background is the next step.
+  Since BP-12 this runs in the daemon's background indexer, never in the process that answers queries.
 - **Restore leaves the index.** Restore does not update `.git/index`, so `git status` shows the restored
   files as changes relative to the index, as after any manual edit.

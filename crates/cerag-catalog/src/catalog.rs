@@ -227,6 +227,17 @@ impl Catalog {
         Ok(None)
     }
 
+    /// SQLite's quick integrity check: `ok`, or the problems found (`cerag doctor`, BP-12).
+    pub fn integrity_check(&self) -> Result<String> {
+        self.with(|c| {
+            let mut stmt = c.prepare("PRAGMA quick_check")?;
+            let rows: Vec<String> = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows.join("; "))
+        })
+    }
+
     /// Every generation ID in the catalogue.
     pub fn all_generation_ids(&self) -> Result<Vec<String>> {
         self.with(|c| {

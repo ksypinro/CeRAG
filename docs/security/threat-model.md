@@ -56,6 +56,7 @@
 | B5 | Agent against the code host's write interface | Changes leaving CERAG | Only the control-plane proposer holds a write token; attestation required; draft pull requests; human review | BP-40, BP-45 |
 | B6 | Tenant against tenant | Shared infrastructure | Per-tenant namespaces and keys; query-time permission filters; selection by namespace | BP-22, BP-24 |
 | B7 | CERAG against external model providers | Code leaving the organisation | Model gateway; per-repository external-processing policy; redaction; approved-provider register | BP-29 |
+| B8 | Other local accounts and binaries against the daemon | Requests into the shared local index; binaries replacing `cerag` | Socket in a private 0700 directory with mode 0600; one daemon per user; updates verified against a pinned key, platform and version | BP-12 |
 
 **B2 and B3 from BP-11.** The read tools are the surface where repository text reaches a model and
 where model output becomes a call. Controls in force:
@@ -67,6 +68,16 @@ where model output becomes a call. Controls in force:
 - No tool fetches a URL (C-25).
 
 See `docs/tools.md`.
+
+**B8 from BP-12.** The local daemon serves every agent of one user from one index.
+- Its socket lives in a directory created with mode 0700 and checked for owner and mode on every start;
+  the socket itself is mode 0600. Only the owning account reaches it, as with an SSH agent (C-54).
+- `cerag update` installs only binaries whose minisign signature verifies against a key pinned in the
+  running binary. The signed comment names the version and platform, so an older signed binary cannot
+  be replayed and another platform's cannot be swapped in. The new binary must run and report the
+  signed version before an atomic rename (C-53).
+
+See `docs/daemon.md`.
 
 ## 5. Abuse cases
 
@@ -94,6 +105,8 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 | 18 | AC-18 | A merged agent change is harmful and cannot be traced or reverted | B5 | 1 | 3 | C-44, C-45 |
 | 19 | AC-19 | Index poisoning makes crafted files rank first for common queries | B2 | 2 | 1 | C-01, C-34 |
 | 20 | AC-20 | Pathological queries or inputs exhaust shared resources | B1, B6 | 2 | 1 | C-08, C-35 |
+| 21 | AC-21 | Another account on a shared machine reads indexed code through the daemon's socket | B8 | 1 | 2 | C-54 |
+| 22 | AC-22 | A tampered, replayed or wrong-platform binary is installed through the update channel | B8 | 1 | 3 | C-53 |
 
 ## 6. Exfiltration channels
 

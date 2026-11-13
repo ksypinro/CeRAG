@@ -147,6 +147,14 @@ impl Engine {
         }
     }
 
+    /// Drops decoded shards and open repositories. They are rebuilt on demand; the daemon calls this
+    /// when it is over its memory cap (BP-12, NFR-004).
+    pub fn clear_caches(&self) {
+        self.shards.clear();
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.heads.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     /// The repository a call names: by catalogue name or root path, or the default.
     pub fn target(&self, repo: Option<&str>) -> Result<&RepoTarget, ToolError> {
         let names: Vec<String> = self.repos.iter().map(|r| r.name.clone()).collect();
@@ -268,7 +276,7 @@ impl Engine {
         if overlay {
             let age = self.clock.now().saturating_sub(g.created_at_unix);
             notes.push(format!(
-                "answered from the working-tree overlay, updated {age} s ago; edits after that are not included unless `cerag watch` is running"
+                "answered from the working-tree overlay, updated {age} s ago; later edits appear once `cerag watch` or the daemon updates it"
             ));
         }
         let scope = Scope {

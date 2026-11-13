@@ -6,8 +6,10 @@
 //! default and the structured envelope with `--json`. Exit codes are stable: 0 results, 1 no results,
 //! 2 invalid parameters, 3 not found, 4 index unavailable or not fresh, 5 internal error.
 
-use crate::index_cmd::{fail, index_dir, open};
-use cerag_api::Api;
+use crate::index_cmd::{fail, open};
+use cerag_api::{Api, Operations};
+use cerag_daemon::client::{self, RemoteApi};
+use cerag_daemon::paths::Layout;
 use cerag_tools::cursor::CursorKey;
 use cerag_tools::{CallContext, Engine, Profile, RepoTarget};
 use serde_json::{Map, Value, json};
@@ -39,6 +41,7 @@ struct Parsed {
     name: Option<String>,
     json: bool,
     worktree: bool,
+    no_daemon: bool,
     profile: Profile,
 }
 
@@ -50,6 +53,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
         name: None,
         json: false,
         worktree: false,
+        no_daemon: std::env::var_os("CERAG_NO_DAEMON").is_some_and(|v| !v.is_empty() && v != "0"),
         profile: Profile::Full,
     };
     let mut it = argv.iter();
@@ -62,6 +66,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
         match *a {
             "--json" => p.json = true,
             "--worktree" => p.worktree = true,
+            "--no-daemon" => p.no_daemon = true,
             "--repo" => p.repo = PathBuf::from(value()?),
             "--name" => p.name = Some(value()?),
             "--profile" => {
@@ -110,20 +115,37 @@ fn api(p: &Parsed) -> Result<Api, String> {
         target.name = n.clone();
     }
     let idx = open()?;
-    let key_path = index_dir()
-        .parent()
-        .map(|d| d.join("keys/cursor.key"))
-        .unwrap_or_else(|| PathBuf::from("cursor.key"));
+    let key_path = Layout::from_env().cursor_key();
     let key = CursorKey::load_or_create(&key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
     let mut engine = Engine::new(idx, key, vec![target]);
     engine.live_only = p.worktree;
     Ok(Api::new(engine, p.profile))
 }
 
+/// The daemon's operations for this repository, when a daemon of this build is already running.
+/// One-shot commands never start a daemon; `cerag mcp` does.
+fn remote(p: &Parsed, program: Option<PathBuf>) -> Option<RemoteApi> {
+    if p.worktree || p.no_daemon {
+        return None;
+    }
+    let root = std::fs::canonicalize(&p.repo).ok()?;
+    Some(RemoteApi {
+        layout: Layout::from_env(),
+        repo: root,
+        name: p.name.clone(),
+        profile: p.profile,
+        program,
+    })
+}
+
 fn execute(p: &Parsed, tool: &str, args: Value) -> ExitCode {
-    let api = match api(p) {
-        Ok(a) => a,
-        Err(e) => return fail(e),
+    let layout = Layout::from_env();
+    let api: Box<dyn Operations> = match remote(p, None).filter(|_| client::running(&layout).is_some()) {
+        Some(r) => Box::new(r),
+        None => match api(p) {
+            Ok(a) => Box::new(a),
+            Err(e) => return fail(e),
+        },
     };
     let r = api.call(tool, &args, &CallContext::default(), None);
     if p.json {
@@ -353,13 +375,29 @@ pub fn list(argv: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `cerag mcp [--repo DIR] [--name REPO] [--profile core|full]`: serve MCP over stdio.
+/// `cerag mcp [--repo DIR] [--name REPO] [--profile core|full] [--no-daemon]`: serve MCP over stdio.
+///
+/// By default this is a thin client of the shared daemon (BP-12), started if none runs, so every agent
+/// on the machine shares one index and one set of caches. `--no-daemon` (or `CERAG_NO_DAEMON=1`)
+/// serves from this process; so does a daemon that cannot start, with a note on standard error.
 pub fn mcp(argv: &[&str]) -> ExitCode {
     let p = match parse(argv, &[]) {
         Ok(p) if p.positional.is_empty() => p,
         Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),
         Err(e) => return fail(e),
     };
+    let program = std::env::current_exe().ok();
+    if let (Some(r), Some(prog)) = (remote(&p, program.clone()), program) {
+        match client::ensure(&r.layout, &prog).and_then(|_| r.watch()) {
+            Ok(()) => {
+                return match cerag_mcp::serve_stdio(r) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => fail(format!("mcp: {e}")),
+                };
+            }
+            Err(e) => eprintln!("cerag: daemon unavailable ({e}); serving from this process"),
+        }
+    }
     let api = match api(&p) {
         Ok(a) => a,
         Err(e) => return fail(e),

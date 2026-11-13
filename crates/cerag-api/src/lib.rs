@@ -5,12 +5,26 @@
 //! transports arrive with the server (BP-22). A call returns both the structured envelope and its compact
 //! text rendering (TOOL-011), and runs inside an `execute_tool` span that continues the caller's trace
 //! (INC-095).
+//!
+//! [`Operations`] is what a transport needs. [`Api`] implements it over an engine in this process; the
+//! local daemon's client implements it by forwarding to the shared daemon (BP-12), so `cerag mcp`
+//! started by each agent serves one shared index.
 
 use cerag_tools::{CallContext, Engine, Envelope, Profile, ToolError, render, tools};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
+
+/// What a transport serves: the tool definitions and a way to run one.
+pub trait Operations: Send + Sync {
+    /// Tool definitions, in their fixed order.
+    fn definitions(&self) -> Vec<tools::ToolDef>;
+    /// Runs one operation. `traceparent` continues the caller's trace.
+    fn call(&self, name: &str, args: &Value, ctx: &CallContext, traceparent: Option<&str>) -> Response;
+}
 
 /// The outcome of one call.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     /// The envelope, or the error, as JSON.
     pub structured: Value,
@@ -26,10 +40,10 @@ pub struct Response {
 }
 
 /// The API over one engine and profile.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Api {
-    /// The engine.
-    pub engine: Engine,
+    /// The engine, shareable between APIs of different profiles.
+    pub engine: Arc<Engine>,
     /// The profile served (TOOL-047).
     pub profile: Profile,
 }
@@ -37,6 +51,11 @@ pub struct Api {
 impl Api {
     /// An API serving `profile`.
     pub fn new(engine: Engine, profile: Profile) -> Self {
+        Self::shared(Arc::new(engine), profile)
+    }
+
+    /// An API over an engine that other APIs also use.
+    pub fn shared(engine: Arc<Engine>, profile: Profile) -> Self {
         Self { engine, profile }
     }
 
@@ -75,6 +94,24 @@ impl Api {
         );
         response
     }
+}
+
+impl Operations for Api {
+    fn definitions(&self) -> Vec<tools::ToolDef> {
+        Api::definitions(self)
+    }
+
+    fn call(&self, name: &str, args: &Value, ctx: &CallContext, traceparent: Option<&str>) -> Response {
+        Api::call(self, name, args, ctx, traceparent)
+    }
+}
+
+/// An error response for failures outside the tools, such as an unreachable daemon.
+pub fn internal_error(message: &str) -> Response {
+    err(ToolError::new(
+        cerag_tools::envelope::ErrorCode::Internal,
+        message,
+    ))
 }
 
 fn ok(env: Envelope) -> Response {

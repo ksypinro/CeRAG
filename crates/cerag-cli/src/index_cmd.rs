@@ -5,7 +5,7 @@
 
 use cerag_catalog::{GcPolicy, Index, IngestOptions};
 use cerag_git::Repo;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -65,11 +65,7 @@ impl Common {
 
 /// The data directory: `$CERAG_HOME/index`, or `~/.cerag/index`.
 pub fn index_dir() -> PathBuf {
-    let home = std::env::var_os("CERAG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cerag")))
-        .unwrap_or_else(|| PathBuf::from(".cerag"));
-    home.join("index")
+    cerag_daemon::paths::index_dir()
 }
 
 pub(crate) fn fail(msg: impl std::fmt::Display) -> ExitCode {
@@ -83,16 +79,7 @@ pub(crate) fn open() -> Result<Index, String> {
 
 /// Parser workers: this binary in worker mode, one per core, sandboxed (SEC-002).
 pub(crate) fn parse_isolation() -> cerag_parse::Isolation {
-    match std::env::current_exe() {
-        Ok(program) => cerag_parse::Isolation::Workers {
-            program,
-            args: vec!["__parse-worker".into()],
-            workers: 0,
-            memory_bytes: 2 << 30,
-            job_timeout: std::time::Duration::from_secs(30),
-        },
-        Err(_) => cerag_parse::Isolation::default(),
-    }
+    cerag_daemon::overlay::isolation()
 }
 
 /// `cerag index [PATH] [--rev REV] [--ref NAME] [--name REPO]`

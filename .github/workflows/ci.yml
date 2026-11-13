@@ -77,3 +77,16 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Build twice in different target directories and compare
         run: scripts/check-reproducible.sh
+
+  install-smoke:
+    name: Install to first result (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p cerag-cli
+      - name: Offline install into an empty home, then the first search
+        run: scripts/install-smoke.sh
