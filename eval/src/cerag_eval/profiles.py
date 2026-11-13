@@ -7,7 +7,14 @@ BP-04 implements two profiles:
 - **B0-LC**: no tools; as much of the repository as fits the context budget is placed in the prompt.
   The long-context control (RET-060).
 
-Higher profiles (B1 and up) are added by the phases that build them; they plug in as extra tool sets.
+BP-13 adds:
+
+- **B1**: CERAG's core read tools (ranked lexical and symbol search, outline, open-range, tree, repo map,
+  history) through `cerag mcp`, instead of shell-style tools (requirement.md Section 11.3). The
+  workspace is indexed first. B1 must beat B0 on context precision and tokens per task, with success no
+  worse (M1 gate).
+
+Higher profiles (B2 and up) are added by the phases that build them; they plug in as extra tool sets.
 """
 
 from __future__ import annotations
@@ -54,12 +61,17 @@ class Profile:
     name: str
     tools: bool                 # whether the agent gets tools
     long_context: bool = False  # whether repository content is placed in the prompt
+    cerag: bool = False         # whether the tools are CERAG's (through `cerag mcp`) instead of shell-style
 
 
 PROFILES = {
     "B0": Profile("B0", tools=True),
     "B0-LC": Profile("B0-LC", tools=False, long_context=True),
+    "B1": Profile("B1", tools=True, cerag=True),
 }
+
+# CERAG's core profile, in its fixed order (docs/tools.md).
+CORE_TOOLS = ("repo_map", "tree", "search", "outline", "open", "symbol", "history")
 
 
 def tool_budget(task: TaskRecord, use_max: bool = False) -> int:

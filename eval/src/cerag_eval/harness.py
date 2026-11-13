@@ -11,7 +11,7 @@ import json
 import time
 from typing import Any
 
-from .executors import LocalReadOnlyExecutor, ToolError
+from .executors import LocalReadOnlyExecutor, ToolError  # noqa: F401  (LocalReadOnlyExecutor: the default)
 from .model import ModelClient, Prices
 from .trace import Trace
 
@@ -51,13 +51,20 @@ def _call(executor: LocalReadOnlyExecutor, name: str, args: dict[str, Any]) -> s
     raise ToolError(f"unknown tool: {name}")
 
 
-def run_loop(client: ModelClient, system: str, prompt: str, executor: LocalReadOnlyExecutor | None,
+def run_loop(client: ModelClient, system: str, prompt: str, executor: Any,
              trace: Trace, max_tool_calls: int, wall_clock_s: int, prices: Prices = Prices(),
              max_turn_tokens: int = 4096) -> str:
-    """Runs the model until it stops calling tools, a budget runs out, or time is up. Returns its answer."""
+    """Runs the model until it stops calling tools, a budget runs out, or time is up. Returns its answer.
+
+    `executor` is a shell-style executor (`executors.py`), or any object with `tool_defs()` and
+    `dispatch(name, args) -> (text, ok)` such as CERAG's (`cerag_tools.CeragExecutor`, profile B1).
+    """
     tools = None
     if executor is not None:
-        tools = READ_TOOLS + (WRITE_TOOLS if executor.writable else [])
+        if hasattr(executor, "tool_defs"):
+            tools = executor.tool_defs()
+        else:
+            tools = READ_TOOLS + (WRITE_TOOLS if executor.writable else [])
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
     deadline = time.time() + wall_clock_s
     calls = 0
@@ -80,8 +87,11 @@ def run_loop(client: ModelClient, system: str, prompt: str, executor: LocalReadO
                 content, ok = f"{budget} budget exhausted; answer now with what you have", False
             else:
                 try:
-                    content, ok = _call(executor, use["name"], use.get("input", {})), True
-                except (ToolError, KeyError, ValueError, OSError) as e:
+                    if hasattr(executor, "dispatch"):
+                        content, ok = executor.dispatch(use["name"], use.get("input", {}))
+                    else:
+                        content, ok = _call(executor, use["name"], use.get("input", {})), True
+                except (ToolError, KeyError, ValueError, OSError, RuntimeError) as e:
                     content, ok = f"error: {e}", False
                 if use["name"] == "run":
                     trace.commands.append(use.get("input", {}).get("command", ""))

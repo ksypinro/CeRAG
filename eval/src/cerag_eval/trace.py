@@ -29,6 +29,11 @@ class ToolEvent:
     def paths_read(self) -> list[str]:
         """Repository paths this call read, when the tool reveals them."""
         a = self.args
+        op = self.name.rsplit("__", 1)[-1].removeprefix("cerag_")
+        if op == "open" and isinstance(a.get("target"), str) and self.ok:
+            # CERAG `open` (profile B1): `path`, `path:A-B`, a citation `path:A-B@sha`, or `path#Symbol`.
+            from .cerag_tools import target_path
+            return [target_path(a["target"])]
         for key in ("path", "file_path", "file"):
             if isinstance(a.get(key), str) and self.name.lower() in ("read", "read_file", "open", "view"):
                 return [a[key]]

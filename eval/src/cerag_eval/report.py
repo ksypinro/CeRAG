@@ -13,6 +13,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any, Iterable
 
+from . import attribution
 from .stats import bootstrap_mean, paired, per_task
 
 
@@ -64,7 +65,7 @@ def cost_quality_svg(points: list[tuple[str, float, float]], width: int = 640, h
 
 
 def build_report(rows: list[dict[str, Any]], baseline: str = "B0", title: str = "Evaluation report",
-                 notes: list[str] | None = None) -> tuple[str, str]:
+                 notes: list[str] | None = None, review_stats: dict[str, Any] | None = None) -> tuple[str, str]:
     """Returns (markdown, svg)."""
     by_cfg: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
@@ -130,6 +131,14 @@ def build_report(rows: list[dict[str, Any]], baseline: str = "B0", title: str = 
                 md.append(f"| {cfg} | {g} | {est.n} | {est.fmt()} |")
         md.append("")
 
+    md += ["## Failure attribution", "",
+           f"Primary cause of each run that scored below {attribution.FAIL_BELOW:.0%} (EVAL-005). Automatic unless "
+           "reviewed; `review.csv` in the run directory overrides reviewed runs.", "",
+           *attribution.table(rows), ""]
+    if review_stats and review_stats.get("reviewed"):
+        md += [f"Reviewed by hand: {review_stats['reviewed']} runs; automatic cause agreed on "
+               f"{review_stats['agreement']:.0%}.", ""]
+
     md += ["## Cost and quality", "", "![Cost against success](cost_quality.svg)", ""]
     flagged = [r for r in rows if r.get("shortcut_flags")]
     if flagged:
@@ -142,6 +151,9 @@ def build_report(rows: list[dict[str, Any]], baseline: str = "B0", title: str = 
 
 def write_report(rows: list[dict[str, Any]], out_dir: Path, **kw: Any) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
+    review = out_dir / "review.csv"
+    if review.exists() and "review_stats" not in kw:
+        kw["review_stats"] = attribution.apply_review(rows, review)
     md, svg = build_report(rows, **kw)
     (out_dir / "cost_quality.svg").write_text(svg)
     path = out_dir / "report.md"

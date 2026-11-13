@@ -6,6 +6,9 @@
     python -m cerag_eval run         --tasks TASKS.jsonl ... --profiles B0,B0-LC --harnesses shell,claude-code \
                                      --model MODEL --seeds 3 --out runs/NAME
     python -m cerag_eval report      --runs runs/NAME
+    python -m cerag_eval toolsel     --harnesses shell,claude-code,codex --model MODEL --repo DIR --out DIR
+    python -m cerag_eval review      --runs runs/NAME        (failure-attribution sample for manual review)
+    python -m cerag_eval gate        --runs runs/NAME --toolsel DIR
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from . import attribution, gate, toolsel
 from . import env as envmod
 from . import miner
 from .adapters import ClaudeCodeAdapter, CodexAdapter, ShellHarnessAdapter
@@ -107,7 +111,8 @@ def cmd_run(a: argparse.Namespace) -> int:
                 print("--model is required for the shell harness", file=sys.stderr)
                 return 2
             adapters[h] = ShellHarnessAdapter(AnthropicClient(a.model), prices=prices,
-                                              long_context_tokens=a.long_context_tokens, docker_image=a.t6_image)
+                                              long_context_tokens=a.long_context_tokens, docker_image=a.t6_image,
+                                              descriptions=_descriptions(a.descriptions))
         elif h == "claude-code":
             adapters[h] = ClaudeCodeAdapter(model=a.cli_model, prices=prices)
         elif h == "codex":
@@ -133,6 +138,65 @@ def cmd_report(a: argparse.Namespace) -> int:
     path = write_report(rows, runs, baseline=a.baseline, title=a.title)
     print(f"report: {path}")
     return 0
+
+
+def _descriptions(path: str | None) -> dict[str, str] | None:
+    """Description variants for tuning: a JSON object of operation name to description."""
+    if not path:
+        return None
+    d = json.loads(Path(path).read_text())
+    if not isinstance(d, dict) or not all(isinstance(v, str) for v in d.values()):
+        raise SystemExit(f"{path}: expected a JSON object of tool name to description")
+    return d
+
+
+def cmd_toolsel(a: argparse.Namespace) -> int:
+    items = toolsel.load_set(a.set, a.profile)
+    selectors = {}
+    for h in a.harnesses.split(","):
+        if h == "shell":
+            if not a.model:
+                print("--model is required for the shell harness", file=sys.stderr)
+                return 2
+            selectors[h] = toolsel.shell_selector(AnthropicClient(a.model), Path(a.manifest), _descriptions(a.descriptions),
+                                                  a.profile)
+        elif h in ("claude-code", "codex"):
+            if not a.repo:
+                print(f"--repo is required for {h}: the CLI reaches CERAG over a real repository", file=sys.stderr)
+                return 2
+            selectors[h] = toolsel.cli_selector(h, Path(a.repo), a.cli_model)
+        else:
+            print(f"unknown harness {h}", file=sys.stderr)
+            return 2
+    choices = toolsel.evaluate(items, selectors, seeds=a.seeds, workers=a.workers,
+                               variant=Path(a.descriptions).name if a.descriptions else None)
+    path = toolsel.write(choices, Path(a.out))
+    for h, r in toolsel.summary(choices).items():
+        print(f"{h}: {r['accuracy']:.1%} [{r['low']:.1%}, {r['high']:.1%}] of {r['n']}")
+    print(f"report: {path}")
+    return 0
+
+
+def cmd_review(a: argparse.Namespace) -> int:
+    rows = list(read_jsonl(Path(a.runs) / "results.jsonl"))
+    path = attribution.review_sample(rows, Path(a.runs), per_config=a.per_config)
+    print(f"review sample: {path}; fill in reviewed_cause ({', '.join(attribution.CAUSES)}), then run report")
+    return 0
+
+
+def cmd_gate(a: argparse.Namespace) -> int:
+    rows = list(read_jsonl(Path(a.runs) / "results.jsonl")) if (Path(a.runs) / "results.jsonl").exists() else []
+    ts = None
+    if a.toolsel:
+        ts = json.loads((Path(a.toolsel) / "toolsel-summary.json").read_text())
+    g = gate.evaluate(rows, ts, baseline=a.baseline, candidate=a.candidate, margin=a.margin, min_tasks=a.min_tasks,
+                      required_harnesses=a.harnesses)
+    path = gate.write(g, Path(a.out or a.runs))
+    print(f"verdict: {g.verdict}")
+    for r in g.reasons:
+        print(f"  - {r}")
+    print(f"record: {path}")
+    return {"GO": 0, "STOP": 3, "INCONCLUSIVE": 4, "not run": 5}.get(g.verdict, 5)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -172,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--limit", type=int)
     s.add_argument("--long-context-tokens", type=int, default=120_000)
     s.add_argument("--t6-image", help="container image for T6 commands in the shell harness")
+    s.add_argument("--descriptions", help="JSON of tool name to description: B1 description variants (shell harness)")
     s.add_argument("--out", required=True)
     s.set_defaults(fn=cmd_run)
 
@@ -180,6 +245,37 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--baseline", default="B0")
     s.add_argument("--title", default="Evaluation report")
     s.set_defaults(fn=cmd_report)
+
+    s = sub.add_parser("toolsel", help="tool-selection accuracy for CERAG's core tools (TOOL-002)")
+    s.add_argument("--set", default="eval/sets/tool-selection.jsonl")
+    s.add_argument("--harnesses", default="shell")
+    s.add_argument("--model", help="model for the shell harness (Anthropic Messages API)")
+    s.add_argument("--cli-model", help="model passed to external CLIs; their default when omitted")
+    s.add_argument("--repo", help="repository the external CLIs reach CERAG over (indexed first)")
+    s.add_argument("--manifest", default="docs/tools/manifest.json", help="pinned tool definitions (shell harness)")
+    s.add_argument("--descriptions", help="JSON of tool name to description: a variant to evaluate (shell harness)")
+    s.add_argument("--profile", default="core", choices=["core", "full"],
+                   help="tool profile offered; items for tools outside it are skipped (the M1 gate uses core)")
+    s.add_argument("--seeds", type=int, default=1)
+    s.add_argument("--workers", type=int, default=4)
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=cmd_toolsel)
+
+    s = sub.add_parser("review", help="write a failure-attribution sample for manual review (EVAL-005)")
+    s.add_argument("--runs", required=True)
+    s.add_argument("--per-config", type=int, default=10)
+    s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("gate", help="evaluate the M1 go-or-stop gate and write the record")
+    s.add_argument("--runs", required=True, help="run directory with B0 and B1 results")
+    s.add_argument("--toolsel", help="toolsel output directory")
+    s.add_argument("--baseline", default="B0")
+    s.add_argument("--candidate", default="B1")
+    s.add_argument("--margin", type=float, default=0.05, help="non-inferiority margin for task success")
+    s.add_argument("--min-tasks", type=int, default=100, help="shared tasks needed per harness")
+    s.add_argument("--harnesses", type=int, default=3, help="harnesses that must pass")
+    s.add_argument("--out", help="where to write gate.md (default: the run directory)")
+    s.set_defaults(fn=cmd_gate)
 
     a = p.parse_args(argv)
     return a.fn(a)
