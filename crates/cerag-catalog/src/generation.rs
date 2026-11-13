@@ -94,6 +94,10 @@ pub struct GenerationRecord {
     pub stats: Stats,
     /// Seconds since the Unix epoch. Not part of the identity.
     pub created_at_unix: u64,
+    /// Index segments by layer, for example `lexical` to its shards (hex keys). Derived from the
+    /// manifest, so not part of the identity.
+    #[serde(default)]
+    pub indexes: BTreeMap<String, Vec<String>>,
     /// BLAKE3 over every other field.
     pub checksum: String,
 }
@@ -168,6 +172,7 @@ impl GenerationRecord {
             model_versions: g.model_versions,
             stats: g.stats,
             created_at_unix: g.created_at_unix,
+            indexes: BTreeMap::new(),
             checksum: String::new(),
         };
         rec.checksum = rec.compute_checksum();
@@ -181,6 +186,31 @@ impl GenerationRecord {
         let mut h = blake3::Hasher::new_derive_key("cerag generation checksum v1");
         h.update(&bytes);
         h.finalize().to_hex().to_string()
+    }
+
+    /// Sets the index segments and the layer states they make ready, recomputing the checksum.
+    pub fn with_indexes(mut self, indexes: BTreeMap<String, Vec<String>>) -> Self {
+        for layer in indexes.keys() {
+            self.layers.insert(layer.clone(), LayerState::Ready);
+        }
+        self.indexes = indexes;
+        // Layer states are part of the identity, so the ID moves with them.
+        let rebuilt = GenerationRecord::new(NewGeneration {
+            repo: self.repo.clone(),
+            commit: self.commit.clone(),
+            parent: self.parent.clone(),
+            kind: self.kind,
+            root_manifest: self.root().expect("valid root"),
+            layers: self.layers.clone(),
+            extractor_set: self.extractor_set.clone(),
+            config_hash: self.config_hash.clone(),
+            model_versions: self.model_versions.clone(),
+            stats: self.stats.clone(),
+            created_at_unix: self.created_at_unix,
+        });
+        self.id = rebuilt.id;
+        self.checksum = self.compute_checksum();
+        self
     }
 
     /// Whether the checksum matches the fields.

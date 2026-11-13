@@ -44,10 +44,18 @@ exited:
       - Manifest-declared vendoring (ING-010)
       - Per-parser time and memory limits arrive with the parsers (BP-08); BP-07 limits the scanner
   - phase: BP-08
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - "Exit criterion not met: full extraction 2.2 to 3.4 MB/s per core (raw tree-sitter parse 6 to 14 MB/s) against a 20 MB/s target; profile and fuse queries, revisit the target"
       - SQL in string literals and template languages (ING-025)
       - Seccomp allowlist instead of the denylist, and a system-call filter outside Linux (ADR 0013, BP-36)
       - 24-hour fuzzing per grammar; the nightly job runs 60 s per target
       - Tree-sitter grammars for the Tier 2 pattern languages (Swift, Scala, Dart, Elixir, Lua, SQL, Protocol Buffers, GraphQL, Thrift)
+  - phase: BP-09
+    merged: pending
+    open_items:
+      - "Symbol search p95 measured at 102.9 ms against 100 ms (class M file count, Apple M1); re-measure on an idle reference machine after the fuzzy-tier change, and on pilot repositories (D12)"
+      - Latency on a real class M repository (D12); the measurement used the cargo registry replicated to 100,000 files
+      - Sparse n-gram index (ING-092, P1)
+      - Quotas and rate limits for server mode (SEC-052, SEC-054; control C-35 covers the local limits)
+      - Recency and inbound-reference ranking signals (BP-14, BP-16)

@@ -8,5 +8,22 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[dependencies]
+cerag-facts.workspace = true
+fst.workspace = true
+globset.workspace = true
+regex.workspace = true
+regex-syntax.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+ignore.workspace = true
+cerag-facts.workspace = true
+globset.workspace = true
+regex.workspace = true
+cerag-parse.workspace = true
+cerag-testkit.workspace = true
+postcard.workspace = true
+
 [lints]
 workspace = true

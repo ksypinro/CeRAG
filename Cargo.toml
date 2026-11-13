@@ -21,11 +21,14 @@ cerag-cas = { path = "crates/cerag-cas" }
 cerag-catalog = { path = "crates/cerag-catalog" }
 cerag-classify = { path = "crates/cerag-classify" }
 cerag-facts = { path = "crates/cerag-facts" }
+cerag-lexical = { path = "crates/cerag-lexical" }
 cerag-parse = { path = "crates/cerag-parse" }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 blake3 = "1"
 globset = "0.4"
 regex = "1"
+regex-syntax = "0.8"
+fst = { version = "0.4", features = ["levenshtein"] }
 rlimit = "0.11"
 seccompiler = "0.5"
 tree-sitter = "0.27"

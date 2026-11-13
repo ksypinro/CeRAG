@@ -2,11 +2,12 @@
 //!
 //! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
 //! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`; BP-08
-//! adds `outline` and the hidden `__parse-worker` mode. Search arrives with BP-11 and BP-12.
+//! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`.
 
 mod config_cmd;
 mod explain_cmd;
 mod index_cmd;
+mod search_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
 use std::process::ExitCode;
@@ -33,6 +34,9 @@ Commands:
                  Print an indexed file with secrets redacted and hidden characters shown
   outline FILE [--repo DIR] [--ref NAME] [--name REPO]
                  Print an indexed file's symbols: kind, name, line, signature
+  search QUERY [--mode literal|regex|ranked|symbol] [-i] [-w] [--path GLOB] [--lang L]
+               [--exclude CLASS] [--kind K] [--limit N] [--repo DIR] [--worktree]
+                 Search an indexed repository, or scan the working tree live
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -88,6 +92,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["show", rest @ ..] => explain_cmd::show(rest),
         ["outline", rest @ ..] => explain_cmd::outline(rest),
+        ["search", rest @ ..] => search_cmd::search(rest),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",

@@ -258,3 +258,51 @@ fn index_parses_with_workers_and_outline_shows_symbols() {
     );
     assert!(out.contains("tier 3"), "{out}");
 }
+
+#[test]
+fn search_modes_and_live_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home) = (tmp.path().join("src"), tmp.path().join("home"));
+    std::fs::create_dir_all(src.join("pkg")).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::fs::write(src.join("pkg/server.py"), "class HttpServer:\n    \"\"\"Serves HTTP.\"\"\"\n\n    def handle_request(self, req):\n        return route(req)\n").unwrap();
+    std::fs::write(
+        src.join("pkg/notes.py"),
+        "# handle_request is called by HttpServer\nx = 1\n",
+    )
+    .unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = src.to_str().unwrap();
+    assert!(cerag(&home, &["index", repo, "--name", "t"], false).0);
+    let s = |args: &[&str]| {
+        let mut v = vec!["search"];
+        v.extend_from_slice(args);
+        v.extend_from_slice(&["--repo", repo, "--name", "t"]);
+        cerag(&home, &v, false)
+    };
+    let (ok, out) = s(&["handle_request"]);
+    assert!(
+        ok && out.contains("pkg/server.py:4-5@") && out.contains(">    4 |"),
+        "{out}"
+    );
+    let (ok, out) = s(&["def \\w+_request", "--mode", "regex"]);
+    assert!(ok && out.contains("pkg/server.py"), "{out}");
+    let (ok, out) = s(&["handle request", "--mode", "ranked"]);
+    let first = out.lines().find(|l| l.contains("pkg/")).unwrap_or_default();
+    assert!(
+        ok && first.starts_with("pkg/server.py"),
+        "definition first: {out}"
+    );
+    let (ok, out) = s(&["hs", "--mode", "symbol"]);
+    assert!(
+        ok && out.contains("class HttpServer") && out.contains("Serves HTTP."),
+        "{out}"
+    );
+    let (ok, out) = s(&["nothing_matches_this"]);
+    assert!(!ok && out.contains("0 results"), "{out}");
+    // Live scan of an uncommitted change, same result shape.
+    std::fs::write(src.join("pkg/new.py"), "def fresh_function():\n    pass\n").unwrap();
+    let (ok, out) = s(&["fresh_function", "--worktree"]);
+    assert!(ok && out.contains("pkg/new.py:1-2@worktree"), "{out}");
+}

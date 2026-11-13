@@ -146,6 +146,146 @@ pub fn mask_secrets(bytes: &mut [u8], ranges: &[(usize, usize)]) {
     }
 }
 
+/// Segment name for a blob's lexical document in [`FileRecord::segments`] (BP-09).
+pub const LEXICAL_SEGMENT: &str = "lexical";
+
+/// Domain for lexical shard keys.
+pub const SHARD_DOMAIN: &str = "cerag lexical shard v1";
+
+/// A file's decoded text with its secret ranges masked, from its stored scan. `None` when the file is
+/// not text or was never scanned.
+pub fn masked_text<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    blob_oid: &str,
+    hard_cap: u64,
+) -> Result<Option<String>> {
+    let Some(scan) = store.get::<BlobScan>(&scan_key(blob_oid))? else {
+        return Ok(None);
+    };
+    if !scan.scan.complete {
+        return Ok(None);
+    }
+    let bytes = repo.read_blob(blob_oid, hard_cap)?;
+    let (_, text) = cerag_classify::decode(&bytes);
+    let Some(text) = text else { return Ok(None) };
+    if text.len() as u64 != scan.scan.text_len {
+        return Ok(None);
+    }
+    let mut b = text.into_owned().into_bytes();
+    mask_secrets(
+        &mut b,
+        &scan
+            .scan
+            .secrets
+            .iter()
+            .map(|s| (s.start as usize, s.end as usize))
+            .collect::<Vec<_>>(),
+    );
+    Ok(Some(String::from_utf8_lossy(&b).into_owned()))
+}
+
+/// Computes (or reuses) each indexable file's lexical document, attaches it to the file, and returns
+/// the shard inputs: every file except ignored ones, with its document when content may be indexed.
+fn lexical_docs<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    files: &mut [(String, FileRecord)],
+    hard_cap: u64,
+) -> Result<Vec<(cerag_lexical::DocMeta, Option<SegmentKey>)>> {
+    use cerag_classify::class::Lexical;
+    let mut out = Vec::with_capacity(files.len());
+    for (path, rec) in files.iter_mut() {
+        let classes = ClassSet(rec.class_flags);
+        let policy = classes.policy();
+        if policy.lexical == Lexical::None {
+            continue;
+        }
+        let facts_key = rec
+            .segments
+            .iter()
+            .find(|(n, _)| n == FACTS_SEGMENT)
+            .map(|(_, k)| *k);
+        let facts: Option<cerag_facts::FactSegment> = match facts_key {
+            Some(k) => store.get(&k)?,
+            None => None,
+        };
+        let meta = cerag_lexical::DocMeta {
+            path: path.clone(),
+            blob: rec.blob_oid.clone(),
+            classes: rec.class_flags,
+            language: rec.language.clone(),
+            tier: facts.as_ref().map(|f| f.tier).unwrap_or(3),
+            lines: facts.as_ref().map(|f| f.line_table.len() as u32).unwrap_or(0),
+        };
+        let content = matches!(policy.lexical, Lexical::Full | Lexical::Outline);
+        if !content {
+            out.push((meta, None)); // path only
+            continue;
+        }
+        let outline_only = policy.lexical == Lexical::Outline;
+        let variant = format!(
+            "{};{};{}",
+            facts_key.map(|k| k.to_hex()).unwrap_or_else(|| "none".into()),
+            cerag_classify::extractor_id(),
+            if outline_only { "outline" } else { "full" }
+        );
+        let key = SegmentKey::derive(
+            &rec.blob_oid,
+            "lexical",
+            LEXICAL_SEGMENT,
+            cerag_lexical::LEX_VERSION,
+            &variant,
+        );
+        if !store.contains(&key)? {
+            let text = if outline_only {
+                Some(String::new())
+            } else {
+                masked_text(repo, store, &rec.blob_oid, hard_cap)?
+            };
+            let Some(text) = text else {
+                out.push((meta, None));
+                continue;
+            };
+            let doc = cerag_lexical::lex_doc(&text, facts.as_ref());
+            store.put(&key, &doc)?;
+        }
+        rec.segments.push((LEXICAL_SEGMENT.to_string(), key));
+        rec.segments.sort();
+        out.push((meta, Some(key)));
+    }
+    Ok(out)
+}
+
+/// Builds the generation's lexical shards and returns their keys (hex).
+fn build_shards<S: SegmentStore>(
+    store: &S,
+    inputs: Vec<(cerag_lexical::DocMeta, Option<SegmentKey>)>,
+) -> Result<Vec<String>> {
+    let mut keys = Vec::new();
+    let mut inputs = inputs;
+    inputs.sort_by(|a, b| a.0.path.cmp(&b.0.path));
+    for chunk in inputs.chunks(cerag_lexical::index::SHARD_DOCS) {
+        let mut b = cerag_lexical::ShardBuilder::default();
+        for (meta, key) in chunk {
+            let doc = match key {
+                Some(k) => store.get::<cerag_lexical::LexDoc>(k)?.ok_or_else(|| {
+                    IndexError::Corrupt(format!("lexical document for {} is missing", meta.path))
+                })?,
+                None => cerag_lexical::lex_doc("", None),
+            };
+            b.add(meta.clone(), doc);
+        }
+        let shard = b.build();
+        let key = SegmentKey::of_content(SHARD_DOMAIN, &cerag_cas::payload(&shard)?);
+        if !store.contains(&key)? {
+            store.put(&key, &shard)?;
+        }
+        keys.push(key.to_hex());
+    }
+    Ok(keys)
+}
+
 /// The scan segment key for a blob under the built-in rules.
 pub fn scan_key(blob_oid: &str) -> SegmentKey {
     SegmentKey::derive(
@@ -397,6 +537,7 @@ pub fn ingest_with<S: SegmentStore>(
         }
     }
     parse.flush(store, &opts.isolation, &mut files, &mut stats, &mut warnings)?;
+    let lexical_inputs = lexical_docs(repo, store, &mut files, hard_cap)?;
     let root = manifest::build(store, files)?;
 
     let mut h = blake3::Hasher::new_derive_key("cerag ingest config hash v1");
@@ -428,6 +569,15 @@ pub fn ingest_with<S: SegmentStore>(
         stats,
         created_at_unix: crate::catalog::now(),
     });
+    // The lexical layer is derived from the manifest: reuse an existing generation's shards, or build.
+    let probe = rec
+        .clone()
+        .with_indexes(BTreeMap::from([("lexical".to_string(), Vec::new())]));
+    let shards = match catalog.generation(&probe.id)? {
+        Some(existing) if existing.indexes.contains_key("lexical") => existing.indexes["lexical"].clone(),
+        _ => build_shards(store, lexical_inputs)?,
+    };
+    let rec = rec.with_indexes(BTreeMap::from([("lexical".to_string(), shards)]));
     let state = catalog.publish_with(
         &rec,
         &opts.ref_name,
