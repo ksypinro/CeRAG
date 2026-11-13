@@ -217,7 +217,10 @@ fn cursors_are_bound_and_signed() {
     .unwrap_err();
     assert_eq!(err.parameter.as_deref(), Some("cursor"));
     assert!(err.message.contains("other arguments"));
-    let forged = format!("{}0", &c[..c.len() - 1]);
+    // Change the last character, whatever it is (the key is random, so it may already be `0`).
+    let last = if c.ends_with('0') { '1' } else { '0' };
+    let forged = format!("{}{last}", &c[..c.len() - 1]);
+    assert_ne!(forged, c);
     let err = call(e, "open", json!({"target": "data/big.txt", "cursor": forged})).unwrap_err();
     assert!(err.message.contains("not valid"));
     // max_tokens may change between pages.
