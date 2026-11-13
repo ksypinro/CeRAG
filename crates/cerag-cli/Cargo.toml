@@ -17,6 +17,7 @@ blake3.workspace = true
 cerag-catalog.workspace = true
 cerag-classify.workspace = true
 cerag-core.workspace = true
+cerag-daemon.workspace = true
 cerag-facts.workspace = true
 cerag-git.workspace = true
 cerag-lexical.workspace = true

@@ -174,3 +174,50 @@ fn file_replaced_by_directory_is_a_removal_and_additions() {
         .is_err()
     );
 }
+
+#[test]
+fn apply_matches_a_full_rebuild() {
+    let mut g = Lcg(11);
+    let store = MemoryStore::new();
+    for round in 0..200 {
+        let n = 1 + g.below(50) as usize;
+        let old = random_tree(&mut g, n);
+        let base = manifest::build(&store, old.clone()).unwrap();
+        let mut new = old.clone();
+        let mut changes: BTreeMap<String, Option<FileRecord>> = BTreeMap::new();
+        for _ in 0..1 + g.below(8) {
+            match g.below(3) {
+                0 => {
+                    let p = format!("src/a/n{}.rs", g.below(20));
+                    new.insert(p.clone(), rec("7"));
+                    changes.insert(p, Some(rec("7")));
+                }
+                1 => {
+                    if let Some(k) = new.keys().nth(g.below(new.len().max(1) as u64) as usize).cloned() {
+                        new.remove(&k);
+                        changes.insert(k, None);
+                    }
+                }
+                _ => {
+                    if let Some(k) = new.keys().nth(g.below(new.len().max(1) as u64) as usize).cloned() {
+                        new.insert(k.clone(), rec("6"));
+                        changes.insert(k, Some(rec("6")));
+                    }
+                }
+            }
+        }
+        let patched = manifest::apply(&store, &base, &changes).unwrap();
+        if new.is_empty() {
+            assert!(
+                manifest::files(&store, &patched).unwrap().is_empty(),
+                "round {round}"
+            );
+            continue;
+        }
+        assert_eq!(
+            patched,
+            manifest::build(&store, new.clone()).unwrap(),
+            "round {round}: apply differs from a rebuild"
+        );
+    }
+}

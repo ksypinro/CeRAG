@@ -52,10 +52,16 @@ exited:
       - 24-hour fuzzing per grammar; the nightly job runs 60 s per target
       - Tree-sitter grammars for the Tier 2 pattern languages (Swift, Scala, Dart, Elixir, Lua, SQL, Protocol Buffers, GraphQL, Thrift)
   - phase: BP-09
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - "Symbol search p95 measured at 102.9 ms against 100 ms (class M file count, Apple M1); re-measure on an idle reference machine after the fuzzy-tier change, and on pilot repositories (D12)"
       - Latency on a real class M repository (D12); the measurement used the cargo registry replicated to 100,000 files
       - Sparse n-gram index (ING-092, P1)
       - Quotas and rate limits for server mode (SEC-052, SEC-054; control C-35 covers the local limits)
       - Recency and inbound-reference ranking signals (BP-14, BP-16)
+  - phase: BP-10
+    merged: pending
+    open_items:
+      - Save-to-searchable at class M and snapshot/restore on the three pilot repositories (D12); measured so far on 20,000 files (overlay p95 583 ms)
+      - Base indexing writes one fsync per segment (20,000 small files took 374 s); batch or pack segment writes
+      - Index the new HEAD in the background after large checkouts instead of processing every changed file on the watch loop

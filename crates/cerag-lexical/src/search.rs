@@ -67,6 +67,8 @@ pub struct Filters {
     pub kinds: Vec<SymbolKind>,
     /// Paths the caller is working on; nearby files rank higher (RET-013).
     pub focus: Vec<String>,
+    /// Documents hidden by an overlay, as `path\0blob` (BP-10): base versions of changed files.
+    pub hidden: std::collections::HashSet<String>,
 }
 
 /// Limits (SEC-050).
@@ -168,6 +170,9 @@ impl std::fmt::Display for SearchError {
 impl std::error::Error for SearchError {}
 
 fn passes(d: &DocMeta, f: &Filters) -> bool {
+    if !f.hidden.is_empty() && f.hidden.contains(&format!("{}\0{}", d.path, d.blob)) {
+        return false;
+    }
     if f.paths.as_ref().is_some_and(|g| !g.is_match(&d.path)) {
         return false;
     }

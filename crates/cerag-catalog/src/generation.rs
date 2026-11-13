@@ -94,6 +94,9 @@ pub struct GenerationRecord {
     pub stats: Stats,
     /// Seconds since the Unix epoch. Not part of the identity.
     pub created_at_unix: u64,
+    /// For overlays: the base generation they sit on (BP-10).
+    #[serde(default)]
+    pub base: Option<String>,
     /// Index segments by layer, for example `lexical` to its shards (hex keys). Derived from the
     /// manifest, so not part of the identity.
     #[serde(default)]
@@ -172,6 +175,7 @@ impl GenerationRecord {
             model_versions: g.model_versions,
             stats: g.stats,
             created_at_unix: g.created_at_unix,
+            base: None,
             indexes: BTreeMap::new(),
             checksum: String::new(),
         };
@@ -209,6 +213,13 @@ impl GenerationRecord {
             created_at_unix: self.created_at_unix,
         });
         self.id = rebuilt.id;
+        self.checksum = self.compute_checksum();
+        self
+    }
+
+    /// Sets the base generation of an overlay, recomputing the checksum.
+    pub fn with_base(mut self, base: String) -> Self {
+        self.base = Some(base);
         self.checksum = self.compute_checksum();
         self
     }

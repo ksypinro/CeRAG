@@ -11,6 +11,7 @@
 //! Reading is done with `git ls-tree` (recursive tree listing with modes and sizes) and a single
 //! long-lived `git cat-file --batch` process per repository for blobs. See ADR 0011.
 
+pub mod worktree;
 use std::ffi::OsStr;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -364,6 +365,25 @@ impl Repo {
                 Err(e)
             }
         }
+    }
+
+    /// Up to `max` commits reachable from `rev`, newest first (including `rev` itself).
+    pub fn ancestors(&self, rev: &str, max: usize) -> Result<Vec<String>> {
+        let commit = self.resolve(rev)?;
+        let out = run(
+            Some(&self.path),
+            "rev-list",
+            [
+                "rev-list",
+                &format!("--max-count={max}"),
+                "--end-of-options",
+                &commit,
+            ],
+        )?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::to_string)
+            .collect())
     }
 
     /// The object format: `sha1` or `sha256`.

@@ -178,6 +178,92 @@ fn walk<S: SegmentStore>(
     Ok(())
 }
 
+/// Applies changes to a manifest: `Some(record)` sets a file, `None` removes it. Only the nodes on
+/// changed paths are rewritten; everything else is shared with the old manifest (BP-10 overlays).
+/// Directories left empty disappear. Returns the new root (an empty directory when nothing is left).
+pub fn apply<S: SegmentStore>(
+    store: &S,
+    root: &SegmentKey,
+    changes: &BTreeMap<String, Option<FileRecord>>,
+) -> Result<SegmentKey, ManifestError> {
+    let node = load(store, root)?;
+    let refs: Vec<(&str, &Option<FileRecord>)> = changes.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    match apply_node(store, Some(node), &refs)? {
+        Some(k) => Ok(k),
+        None => {
+            let empty = DirNode::default();
+            let (key, _) = empty.key()?;
+            store.put(&key, &empty)?;
+            Ok(key)
+        }
+    }
+}
+
+fn apply_node<S: SegmentStore>(
+    store: &S,
+    node: Option<DirNode>,
+    changes: &[(&str, &Option<FileRecord>)],
+) -> Result<Option<SegmentKey>, ManifestError> {
+    let mut entries: BTreeMap<String, Entry> =
+        node.map(|n| n.entries.into_iter().collect()).unwrap_or_default();
+    // Group changes by their first path component.
+    let mut groups: BTreeMap<&str, Vec<(&str, &Option<FileRecord>)>> = BTreeMap::new();
+    for (path, rec) in changes {
+        match path.split_once('/') {
+            Some((head, rest)) => groups.entry(head).or_default().push((rest, rec)),
+            None => groups.entry(path).or_default().push(("", rec)),
+        }
+    }
+    for (name, group) in groups {
+        let here: Vec<&Option<FileRecord>> = group
+            .iter()
+            .filter(|(r, _)| r.is_empty())
+            .map(|(_, v)| *v)
+            .collect();
+        let below: Vec<(&str, &Option<FileRecord>)> =
+            group.iter().filter(|(r, _)| !r.is_empty()).copied().collect();
+        if let Some(rec) = here.last() {
+            match rec {
+                Some(r) => {
+                    entries.insert(name.to_string(), Entry::File(r.clone()));
+                }
+                None => {
+                    if matches!(entries.get(name), Some(Entry::File(_))) {
+                        entries.remove(name);
+                    }
+                }
+            }
+        }
+        if !below.is_empty() {
+            let child = match entries.get(name) {
+                Some(Entry::Dir(k)) => Some(load(store, k)?),
+                _ => None, // a file is replaced by a directory, or a new directory
+            };
+            match apply_node(store, child, &below)? {
+                Some(k) => {
+                    entries.insert(name.to_string(), Entry::Dir(k));
+                }
+                None => {
+                    if matches!(entries.get(name), Some(Entry::Dir(_))) {
+                        entries.remove(name);
+                    }
+                }
+            }
+        }
+    }
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let mut v: Vec<(String, Entry)> = entries.into_iter().collect();
+    v.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let node = DirNode { entries: v };
+    let (key, _) = node.key()?;
+    if !store.contains(&key)? {
+        store.put(&key, &node)?;
+    }
+    Ok(Some(key))
+}
+
 /// One file's record, by path, walking only the nodes on its path.
 pub fn lookup<S: SegmentStore>(
     store: &S,

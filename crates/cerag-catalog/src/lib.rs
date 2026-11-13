@@ -12,12 +12,14 @@ pub mod gc;
 pub mod generation;
 pub mod ingest;
 pub mod manifest;
+pub mod overlay;
 
 pub use catalog::{Catalog, CatalogError, RefMove, RefState};
 pub use gc::{GcPolicy, GcReport, collect};
 pub use generation::{GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats};
 pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest};
 pub use manifest::{Change, FileMode, FileRecord, ManifestError};
+pub use overlay::{OverlayIndex, OverlayOptions, OverlayReport, overlay_ref, update_overlay};
 
 use cerag_cas::{LocalStore, SegmentStore};
 use std::path::{Path, PathBuf};
@@ -189,6 +191,36 @@ impl Index {
             Some((_, key)) => Ok(self.store.get(key)?),
             None => Ok(None),
         }
+    }
+
+    /// What search reads for a generation: its shards and the base documents an overlay hides
+    /// (BP-10). For a base generation the hidden set is empty.
+    pub fn search_view(
+        &self,
+        generation: &str,
+    ) -> Result<(Vec<cerag_lexical::Shard>, std::collections::HashSet<String>)> {
+        let rec = self
+            .catalog
+            .generation(generation)?
+            .ok_or_else(|| IndexError::Corrupt(format!("no generation {generation}")))?;
+        let mut shards = self.shards(generation)?;
+        let mut hidden = std::collections::HashSet::new();
+        for k in rec.indexes.get("overlay").into_iter().flatten() {
+            let key = cerag_cas::SegmentKey::from_hex(k)
+                .ok_or_else(|| IndexError::Corrupt(format!("bad overlay key {k}")))?;
+            let o: OverlayIndex = self
+                .store
+                .get(&key)?
+                .ok_or_else(|| IndexError::Corrupt(format!("overlay {k} is missing")))?;
+            if o.replaces_base {
+                shards.clear();
+                hidden.clear();
+            } else {
+                hidden.extend(o.hidden);
+            }
+            shards.push(o.shard);
+        }
+        Ok((shards, hidden))
     }
 
     /// The lexical shards of a generation (BP-09).
