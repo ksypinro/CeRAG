@@ -202,6 +202,18 @@ impl PathClassifier {
     /// Candidates from the path alone (ranks 0, 1, 2, 4, 5).
     pub fn path_candidates(&self, path: &str) -> Vec<Candidate> {
         let mut out = Vec::new();
+        // Only a clean repository-relative path reaches the matchers: the gitignore matcher asserts that
+        // paths have no root, and `..` or empty components have no meaning in a repository (fuzzing found
+        // a rooted path panicking there).
+        if let Some(why) = invalid_path(path) {
+            out.push(Candidate {
+                bit: class::IGNORED,
+                rank: 0,
+                rule: format!("limit.path-invalid ({why})"),
+                value: true,
+            });
+            return out;
+        }
         let mut push = |bit, rank, rule: String, value| {
             out.push(Candidate {
                 bit,
@@ -442,6 +454,28 @@ fn attr_glob(dir: &str, pattern: &str) -> String {
     } else {
         format!("{dir}**/{p}")
     }
+}
+
+/// Why `path` is not a clean repository-relative path, if it is not: empty, rooted, containing NUL, or
+/// with an empty, `.` or `..` component.
+pub fn invalid_path(path: &str) -> Option<&'static str> {
+    if path.is_empty() {
+        return Some("empty");
+    }
+    if path.starts_with('/') {
+        return Some("absolute");
+    }
+    if path.contains('\0') {
+        return Some("contains NUL");
+    }
+    for part in path.split('/') {
+        match part {
+            "" => return Some("empty component"),
+            "." | ".." => return Some("dot component"),
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]

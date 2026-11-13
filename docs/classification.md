@@ -34,7 +34,9 @@ Classes are bits and are not exclusive. A file can be both `test` and `generated
 
 Each class is decided by its highest-precedence rule, and that rule is stored with the file:
 
-0. limits (path depth 64, path length 4 KiB), `classification.ignore`, `.ceragignore`
+0. limits (path depth 64, path length 4 KiB; a path that is not clean and repository-relative, meaning
+   empty, rooted, with NUL, or with an empty, `.` or `..` component, is ignored before any rule sees it),
+   `classification.ignore`, `.ceragignore`
 1. `.cerag.yaml` `classification.{sensitive,generated,vendored}`
 2. `.gitattributes`: `linguist-generated`, `linguist-vendored`, `linguist-documentation`, `binary`. These
    can also *unset* a class (`-linguist-generated`), which later rules cannot override. Deeper files win;

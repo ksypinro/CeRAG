@@ -105,3 +105,69 @@ fn scans_are_deterministic() {
     body.push_str("x\u{202E}y let p\u{0430}ss = 1;\n");
     cerag_testkit::assert_deterministic("scan", || serde_json::to_vec(&scan(body.as_bytes())).unwrap());
 }
+
+/// The `classify_path` fuzz target's body: a path, `.gitattributes` text and `.ceragignore` text,
+/// separated by NUL. It must not panic, and an ignored path carries no other class.
+fn classify_path_target(data: &[u8]) {
+    use cerag_classify::class;
+    use cerag_classify::{PathClassifier, RepoInputs};
+    let Ok(s) = std::str::from_utf8(data) else { return };
+    let mut parts = s.splitn(3, '\u{0}');
+    let (path, attrs, ignore) = (
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+        parts.next(),
+    );
+    let inputs = RepoInputs {
+        ceragignore: ignore.map(String::from),
+        gitattributes: vec![(String::new(), attrs.to_string())],
+        ..RepoInputs::default()
+    };
+    if let Ok(pc) = PathClassifier::new(&inputs) {
+        let d = pc.classify(path, 10, None);
+        if d.classes.has(class::IGNORED) {
+            assert_eq!(d.classes.0, class::IGNORED);
+        }
+    }
+}
+
+#[test]
+fn rooted_and_malformed_paths_are_ignored_without_panicking() {
+    use cerag_classify::class;
+    use cerag_classify::path::invalid_path;
+    use cerag_classify::{PathClassifier, RepoInputs};
+    // The nightly fuzz crash (fuzz/regressions/classify_path/crash-1b9f5c1c): path `//` with a
+    // `.ceragignore` reached the gitignore matcher, which asserts that paths have no root.
+    classify_path_target(&[0x2f, 0x2f, 0x0, 0x9, 0x2f, 0x2f, 0x0, 0x2d]);
+    let pc = PathClassifier::new(&RepoInputs {
+        ceragignore: Some("*.log\nbuild/\n".into()),
+        ..RepoInputs::default()
+    })
+    .unwrap();
+    for (path, why) in [
+        ("//", "absolute"),
+        ("/etc/passwd", "absolute"),
+        ("//x/y.rs", "absolute"),
+        ("", "empty"),
+        ("a//b.rs", "empty component"),
+        ("src/", "empty component"),
+        ("./a.rs", "dot component"),
+        ("a/../b.rs", "dot component"),
+        ("a\0b.rs", "contains NUL"),
+    ] {
+        assert_eq!(invalid_path(path), Some(why), "{path:?}");
+        let d = pc.classify(path, 10, None);
+        assert_eq!(d.classes.0, class::IGNORED, "{path:?}");
+        assert!(
+            d.reasons.iter().any(|(_, r)| r.contains("limit.path-invalid")),
+            "{path:?}: {:?}",
+            d.reasons
+        );
+    }
+    // Ordinary paths are unaffected.
+    assert_eq!(invalid_path("src/main.rs"), None);
+    assert_eq!(invalid_path(".github/workflows/ci.yml"), None);
+    assert_eq!(invalid_path("a/.hidden/..x"), None);
+    assert!(pc.classify("x.log", 10, None).classes.has(class::IGNORED));
+    assert!(!pc.classify("src/main.rs", 10, None).classes.has(class::IGNORED));
+}
