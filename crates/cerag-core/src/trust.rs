@@ -15,7 +15,7 @@ use std::fmt;
 /// Ordered from most to least trusted: `System > ReviewedRepo > UnreviewedRepo > ThirdParty >
 /// External`. The order among the three untrusted classes only decides which label a mixture
 /// carries; all three are treated as high risk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum TrustClass {
     /// `S`: CERAG's own metadata (paths, symbol kinds, line numbers, scores, status).
     #[serde(rename = "S")]

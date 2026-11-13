@@ -57,6 +57,17 @@
 | B6 | Tenant against tenant | Shared infrastructure | Per-tenant namespaces and keys; query-time permission filters; selection by namespace | BP-22, BP-24 |
 | B7 | CERAG against external model providers | Code leaving the organisation | Model gateway; per-repository external-processing policy; redaction; approved-provider register | BP-29 |
 
+**B2 and B3 from BP-11.** The read tools are the surface where repository text reaches a model and
+where model output becomes a call. Controls in force:
+- Every argument is validated against a pinned schema before a tool runs; failures are tool errors.
+- Tool names are namespaced, and descriptions are fixed per contract version (SEC-043).
+- Repository text is returned only inside trust-labelled data blocks, with CERAG's remarks kept in
+  `notes` (C-02).
+- Results have token caps; cursors are signed and expire.
+- No tool fetches a URL (C-25).
+
+See `docs/tools.md`.
+
 ## 5. Abuse cases
 
 Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (high). Every case maps to controls in `controls.yaml`.

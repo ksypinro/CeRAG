@@ -30,3 +30,4 @@ Every technology choice in `implementation-plan.md` Section 5.3 and every open d
 | [0012](0012-segment-encoding.md) | Segment encoding: versioned header, postcard body, zstd compression | Accepted |
 | [0013](0013-parser-isolation.md) | Parser isolation: worker processes with resource limits and a seccomp denylist | Accepted |
 | [0014](0014-lexical-index.md) | Lexical index: in-house trigram and BM25F shards in the segment store | Accepted |
+| [0015](0015-mcp-sdk.md) | MCP protocol layer: the official Rust SDK (`rmcp`) | Accepted |

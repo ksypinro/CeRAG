@@ -1,0 +1,399 @@
+//! The engine: the index, the repositories it may serve, scope resolution and freshness
+//! (TOOL-006, TOOL-030 to TOOL-033, TOOL-041, INC-050, INC-051).
+//!
+//! The engine keeps no per-client state. Each call names its scope through arguments (`repo`, `ref`) or
+//! falls back to the server's configured repository, and cross-call state travels in signed cursors.
+
+use crate::cursor::CursorKey;
+use crate::envelope::{ErrorCode, Freshness, LayerStatus, Layers, Scope, ServedBy, ToolError};
+use crate::tokens::ModelFamily;
+use crate::view::{Indexed, LiveTree, View};
+use cerag_catalog::{GenerationKind, GenerationRecord, Index, LayerState};
+use cerag_git::Repo;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+/// A repository the engine may serve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoTarget {
+    /// Working-tree root.
+    pub root: PathBuf,
+    /// Catalogue name (`local:<absolute path>` unless configured).
+    pub name: String,
+}
+
+impl RepoTarget {
+    /// A local repository named `local:<absolute path>`.
+    pub fn local(root: impl Into<PathBuf>) -> std::io::Result<Self> {
+        let root = std::fs::canonicalize(root.into())?;
+        Ok(Self {
+            name: format!("local:{}", root.display()),
+            root,
+        })
+    }
+}
+
+/// Freshness thresholds (INC-050). Defaults: lagging above 2 minutes, stale above 15 minutes or above
+/// 20 commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FreshnessPolicy {
+    /// Lagging above this many seconds behind.
+    pub lagging_secs: u64,
+    /// Stale above this many seconds behind.
+    pub stale_secs: u64,
+    /// Stale above this many commits behind.
+    pub stale_commits: u64,
+}
+
+impl Default for FreshnessPolicy {
+    fn default() -> Self {
+        Self {
+            lagging_secs: 120,
+            stale_secs: 900,
+            stale_commits: 20,
+        }
+    }
+}
+
+/// Where time comes from. Fixed in tests, so results are byte-identical (TOOL-007).
+#[derive(Debug, Clone, Copy)]
+pub enum Clock {
+    /// The system clock.
+    System,
+    /// A fixed Unix time.
+    Fixed(u64),
+}
+
+impl Clock {
+    /// Unix seconds.
+    pub fn now(self) -> u64 {
+        match self {
+            Clock::System => cerag_catalog::catalog::now(),
+            Clock::Fixed(t) => t,
+        }
+    }
+}
+
+/// Per-call context that is not a tool argument.
+#[derive(Debug, Clone, Default)]
+pub struct CallContext {
+    /// Tokenizer family for estimates (TOOL-012).
+    pub family: ModelFamily,
+    /// Trace ID received from the caller (INC-095).
+    pub trace_id: Option<String>,
+}
+
+/// The engine.
+pub struct Engine {
+    /// The local index.
+    pub index: Index,
+    /// Signs and checks cursors.
+    pub cursor_key: CursorKey,
+    /// Time source.
+    pub clock: Clock,
+    /// Freshness thresholds.
+    pub policy: FreshnessPolicy,
+    /// Repositories this engine serves; the first is the default.
+    pub repos: Vec<RepoTarget>,
+    /// Always answer from a live scan of the working tree, ignoring the index (CLI `--worktree`).
+    pub live_only: bool,
+    open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
+    heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
+    shards: crate::view::ShardCache,
+}
+
+/// How long a read of `HEAD` is reused. Far below the lagging threshold, so freshness is unaffected,
+/// and it keeps a `git` process off the path of most calls.
+const HEAD_TTL: std::time::Duration = std::time::Duration::from_secs(1);
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").field("repos", &self.repos).finish()
+    }
+}
+
+/// A resolved scope: what to read and the header that describes it.
+pub struct Resolved<'a> {
+    /// What to read.
+    pub view: View<'a>,
+    /// The scope header.
+    pub scope: Scope,
+    /// Notes about the scope (degradation, freshness).
+    pub notes: Vec<String>,
+}
+
+fn layer(g: &GenerationRecord, name: &str) -> LayerStatus {
+    match g.layers.get(name) {
+        Some(LayerState::Ready) => LayerStatus::Ready,
+        Some(LayerState::Pending) => LayerStatus::Pending,
+        _ => LayerStatus::Absent,
+    }
+}
+
+impl Engine {
+    /// An engine over `index` serving `repos` (the first is the default).
+    pub fn new(index: Index, cursor_key: CursorKey, repos: Vec<RepoTarget>) -> Self {
+        Self {
+            index,
+            cursor_key,
+            clock: Clock::System,
+            policy: FreshnessPolicy::default(),
+            repos,
+            live_only: false,
+            open: Mutex::new(BTreeMap::new()),
+            heads: Mutex::new(BTreeMap::new()),
+            shards: Default::default(),
+        }
+    }
+
+    /// The repository a call names: by catalogue name or root path, or the default.
+    pub fn target(&self, repo: Option<&str>) -> Result<&RepoTarget, ToolError> {
+        let names: Vec<String> = self.repos.iter().map(|r| r.name.clone()).collect();
+        let accepted: Vec<&str> = names.iter().map(String::as_str).collect();
+        match repo {
+            None | Some("") => self.repos.first().ok_or_else(|| {
+                ToolError::new(
+                    ErrorCode::Unavailable,
+                    "this server is configured with no repository",
+                )
+            }),
+            Some(r) => self
+                .repos
+                .iter()
+                .find(|t| {
+                    t.name == r
+                        || t.root.as_os_str() == r
+                        || std::fs::canonicalize(r).is_ok_and(|p| p == t.root)
+                })
+                .ok_or_else(|| {
+                    ToolError::param(
+                        "repo",
+                        "this server does not serve that repository; omit `repo` for the default",
+                        &accepted,
+                    )
+                }),
+        }
+    }
+
+    /// The opened Git repository at a root, cached.
+    pub fn git(&self, root: &std::path::Path) -> Option<Arc<Repo>> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(r) = open.get(root) {
+            return Some(r.clone());
+        }
+        let r = Arc::new(Repo::open(root).ok()?);
+        open.insert(root.to_path_buf(), r.clone());
+        Some(r)
+    }
+
+    /// The commit `HEAD` points at, read at most once per [`HEAD_TTL`].
+    fn head(&self, root: &std::path::Path, git: Option<&Repo>) -> Option<String> {
+        let git = git?;
+        let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, h)) = heads.get(root)
+            && at.elapsed() < HEAD_TTL
+        {
+            return h.clone();
+        }
+        let h = cerag_git::worktree::head(git);
+        heads.insert(root.to_path_buf(), (std::time::Instant::now(), h.clone()));
+        h
+    }
+
+    /// Resolves the scope of a call (TOOL-006, TOOL-030, TOOL-031).
+    ///
+    /// Without `ref_name`: the working-tree overlay if one exists, else `HEAD`'s generation, else a live
+    /// scan of the working tree. With `ref_name`: that ref, or an error.
+    pub fn resolve(
+        &self,
+        repo: Option<&str>,
+        ref_name: Option<&str>,
+        require_fresh: bool,
+    ) -> Result<Resolved<'_>, ToolError> {
+        let target = self.target(repo)?;
+        let git = self.git(&target.root);
+        let head = self.head(&target.root, git.as_deref());
+        if self.live_only {
+            return self.live(target, git, head);
+        }
+        let resolve = |r: &str| {
+            self.index
+                .catalog
+                .resolve(&target.name, r)
+                .map_err(ToolError::internal)
+        };
+        let state = match ref_name {
+            Some(r) if !r.is_empty() => Some(resolve(r)?.ok_or_else(|| {
+                ToolError::param(
+                    "ref",
+                    "this repository has no generation for that ref; omit `ref` to use the working tree or HEAD",
+                    &["HEAD", "worktree/default"],
+                )
+            })?),
+            _ => match resolve(&cerag_catalog::overlay_ref("default"))? {
+                Some(s) => Some(s),
+                None => resolve("HEAD")?,
+            },
+        };
+        let Some(state) = state else {
+            return self.live(target, git, head);
+        };
+        let g = self
+            .index
+            .catalog
+            .generation(&state.generation)
+            .map_err(ToolError::internal)?
+            .ok_or_else(|| ToolError::internal(format!("generation {} is missing", state.generation)))?;
+        let Some(git) = git else {
+            return Err(ToolError::new(
+                ErrorCode::Unavailable,
+                "the repository directory is not readable as a Git repository",
+            ));
+        };
+        let mut notes = Vec::new();
+        let (freshness, lag_commits, lag_seconds) = self.freshness(&git, &g, head.as_deref());
+        match freshness {
+            Freshness::Fresh => {}
+            Freshness::Lagging => notes.push(format!(
+                "the index is behind HEAD by {} commits; results may miss recent changes (run `cerag index` or `cerag watch`)",
+                lag_commits.unwrap_or(0)
+            )),
+            Freshness::Stale => notes.push(format!(
+                "warning: the index is stale, behind HEAD by {} commits; run `cerag index` or `cerag watch`",
+                lag_commits.unwrap_or(0)
+            )),
+        }
+        let overlay = g.kind == GenerationKind::Overlay;
+        if overlay {
+            let age = self.clock.now().saturating_sub(g.created_at_unix);
+            notes.push(format!(
+                "answered from the working-tree overlay, updated {age} s ago; edits after that are not included unless `cerag watch` is running"
+            ));
+        }
+        let scope = Scope {
+            repo: target.name.clone(),
+            commit: Some(g.commit.clone()),
+            generation: Some(g.id.clone()),
+            base: g.base.clone(),
+            overlay: overlay.then(|| "default".to_string()),
+            served_by: if overlay {
+                ServedBy::Overlay
+            } else {
+                ServedBy::Generation
+            },
+            freshness,
+            lag_commits,
+            lag_seconds,
+            layers: Layers {
+                lexical: layer(&g, "lexical"),
+                graph: layer(&g, "link"),
+                vector: layer(&g, "vector"),
+                precise: layer(&g, "precise"),
+            },
+        };
+        if require_fresh && freshness != Freshness::Fresh {
+            return Err(ToolError::new(
+                ErrorCode::NotFresh,
+                "the index is not fresh and `require_fresh` was set; run `cerag index`, or call again without `require_fresh`",
+            )
+            .with_scope(scope));
+        }
+        Ok(Resolved {
+            view: View::Indexed(Box::new(Indexed {
+                index: &self.index,
+                cache: &self.shards,
+                repo: git,
+                generation: g,
+            })),
+            scope,
+            notes,
+        })
+    }
+
+    fn live(
+        &self,
+        target: &RepoTarget,
+        git: Option<Arc<Repo>>,
+        head: Option<String>,
+    ) -> Result<Resolved<'_>, ToolError> {
+        let tree = LiveTree::scan(&target.root).map_err(|e| ToolError::new(ErrorCode::Unavailable, e))?;
+        let mut notes = vec![
+            "nothing is indexed for this repository: answered by a live scan of the working tree (run `cerag index` for faster and complete results)".to_string(),
+        ];
+        if tree.truncated {
+            notes.push(format!(
+                "the live scan stopped at {} files; results cover only those",
+                crate::view::LIVE_MAX_FILES
+            ));
+        }
+        Ok(Resolved {
+            scope: Scope {
+                repo: target.name.clone(),
+                commit: head,
+                generation: None,
+                base: None,
+                overlay: None,
+                served_by: ServedBy::LiveScan,
+                freshness: Freshness::Fresh,
+                lag_commits: Some(0),
+                lag_seconds: Some(0),
+                layers: Layers {
+                    lexical: LayerStatus::Ready,
+                    graph: LayerStatus::Absent,
+                    vector: LayerStatus::Absent,
+                    precise: LayerStatus::Absent,
+                },
+            },
+            view: View::Live {
+                tree: Box::new(tree),
+                repo: git,
+                root: target.root.clone(),
+            },
+            notes,
+        })
+    }
+
+    /// Freshness of a generation against the current head (INC-050). Lag in seconds is measured from
+    /// the oldest commit the index is missing.
+    fn freshness(
+        &self,
+        git: &Repo,
+        g: &GenerationRecord,
+        head: Option<&str>,
+    ) -> (Freshness, Option<u64>, Option<u64>) {
+        let Some(head) = head else {
+            return (Freshness::Fresh, Some(0), Some(0));
+        };
+        if head == g.commit {
+            return (Freshness::Fresh, Some(0), Some(0));
+        }
+        let max = self.policy.stale_commits as usize + 1;
+        let ahead = git.commits_between(&g.commit, head, max).unwrap_or_default();
+        if ahead.is_empty() {
+            // HEAD moved to a commit that does not descend from the indexed one (a checkout): the
+            // index describes other content.
+            let behind = git
+                .commits_between(head, &g.commit, max)
+                .unwrap_or_default()
+                .len() as u64;
+            let f = if behind > self.policy.stale_commits {
+                Freshness::Stale
+            } else {
+                Freshness::Lagging
+            };
+            return (f, Some(behind.max(1)), None);
+        }
+        let n = ahead.len() as u64;
+        let oldest = ahead.last().map(|(_, t)| *t).unwrap_or(0);
+        let secs = self.clock.now().saturating_sub(oldest.max(0) as u64);
+        let f = if n > self.policy.stale_commits || secs > self.policy.stale_secs {
+            Freshness::Stale
+        } else if secs > self.policy.lagging_secs {
+            Freshness::Lagging
+        } else {
+            Freshness::Fresh
+        };
+        (f, Some(n), Some(secs))
+    }
+}

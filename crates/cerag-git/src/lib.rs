@@ -395,6 +395,249 @@ impl Repo {
         )?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
+
+    /// Commits reachable from `to` but not from `from`, newest first, with committer times (Unix
+    /// seconds). At most `max`.
+    pub fn commits_between(&self, from: &str, to: &str, max: usize) -> Result<Vec<(String, i64)>> {
+        check_oid(from, "rev-list")?;
+        check_oid(to, "rev-list")?;
+        let out = run(
+            Some(&self.path),
+            "rev-list",
+            [
+                "log",
+                "--format=%H %ct",
+                &format!("--max-count={max}"),
+                "--end-of-options",
+                &format!("{from}..{to}"),
+            ],
+        )?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|l| {
+                let (h, t) = l.split_once(' ')?;
+                Some((h.to_string(), t.trim().parse().ok()?))
+            })
+            .collect())
+    }
+
+    /// Commits from `commit` back that touched `path` (the whole repository when `None`), newest first
+    /// (TOOL-020 `history`, mode `log`). A single file is followed across renames. `since` and `until`
+    /// take anything `git log --since` accepts.
+    pub fn log(&self, commit: &str, query: &LogQuery<'_>) -> Result<Vec<LogEntry>> {
+        check_oid(commit, "log")?;
+        let mut args: Vec<String> = vec![
+            "log".into(),
+            "-z".into(),
+            "--no-color".into(),
+            "--format=%x1e%H%x1f%an%x1f%at%x1f%s".into(),
+            "--name-only".into(),
+            format!("--max-count={}", query.max),
+        ];
+        if query.follow && query.path.is_some() {
+            args.push("--follow".into());
+        }
+        for (flag, v) in [("--since", query.since), ("--until", query.until)] {
+            if let Some(v) = v {
+                if v.contains(['\n', '\0']) || v.starts_with('-') {
+                    return Err(GitError {
+                        action: "log".into(),
+                        message: format!("invalid date `{v}`"),
+                    });
+                }
+                args.push(format!("{flag}={v}"));
+            }
+        }
+        args.push("--end-of-options".into());
+        args.push(commit.into());
+        args.push("--".into());
+        if let Some(p) = query.path {
+            args.push(p.into());
+        }
+        let out = run(Some(&self.path), "log", &args)?;
+        let mut entries = Vec::new();
+        for rec in out.split(|b| *b == 0x1e).filter(|r| !r.is_empty()) {
+            let mut parts = rec.split(|b| *b == 0);
+            let header = String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned();
+            let f: Vec<&str> = header.split('\x1f').collect();
+            let [id, author, time, subject] = f.as_slice() else {
+                continue;
+            };
+            let path = parts
+                .map(|p| String::from_utf8_lossy(p).trim_start_matches('\n').to_string())
+                .find(|p| !p.is_empty())
+                .unwrap_or_default();
+            entries.push(LogEntry {
+                id: id.to_string(),
+                author: author.to_string(),
+                time: time.parse().unwrap_or(0),
+                subject: subject.to_string(),
+                path,
+            });
+        }
+        Ok(entries)
+    }
+
+    /// Who last changed each line of `path` at `commit`, lines `start..=end`, as runs of consecutive
+    /// lines from one commit (TOOL-020 `history`, mode `blame`).
+    pub fn blame(&self, commit: &str, path: &str, start: u32, end: u32) -> Result<Vec<BlameRange>> {
+        check_oid(commit, "blame")?;
+        let out = run(
+            Some(&self.path),
+            "blame",
+            [
+                "blame",
+                "--porcelain",
+                "-L",
+                &format!("{start},{end}"),
+                commit,
+                "--",
+                path,
+            ],
+        )?;
+        struct Meta {
+            author: String,
+            time: i64,
+            summary: String,
+            filename: String,
+        }
+        let mut meta: std::collections::HashMap<String, Meta> = std::collections::HashMap::new();
+        let mut lines: Vec<(u32, String)> = Vec::new();
+        let mut current: Option<String> = None;
+        for line in String::from_utf8_lossy(&out).lines() {
+            if line.starts_with('\t') {
+                continue; // the line's content: never read
+            }
+            let mut words = line.split(' ');
+            let first = words.next().unwrap_or_default();
+            if first.len() >= 40 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let final_line: u32 = words.nth(1).and_then(|w| w.parse().ok()).unwrap_or(0);
+                lines.push((final_line, first.to_string()));
+                meta.entry(first.to_string()).or_insert(Meta {
+                    author: String::new(),
+                    time: 0,
+                    summary: String::new(),
+                    filename: String::new(),
+                });
+                current = Some(first.to_string());
+                continue;
+            }
+            let Some(m) = current.as_ref().and_then(|c| meta.get_mut(c)) else {
+                continue;
+            };
+            let value = line.split_once(' ').map(|(_, v)| v).unwrap_or_default();
+            match first {
+                "author" => m.author = value.to_string(),
+                "author-time" => m.time = value.parse().unwrap_or(0),
+                "summary" => m.summary = value.to_string(),
+                "filename" => m.filename = value.to_string(),
+                _ => {}
+            }
+        }
+        lines.sort();
+        let mut ranges: Vec<BlameRange> = Vec::new();
+        for (n, c) in lines {
+            if let Some(last) = ranges.last_mut()
+                && last.commit == c
+                && last.end_line + 1 == n
+            {
+                last.end_line = n;
+                continue;
+            }
+            let m = &meta[&c];
+            ranges.push(BlameRange {
+                start_line: n,
+                end_line: n,
+                commit: c.clone(),
+                author: m.author.clone(),
+                time: m.time,
+                summary: m.summary.clone(),
+                path: m.filename.clone(),
+            });
+        }
+        Ok(ranges)
+    }
+}
+
+fn check_oid(oid: &str, action: &str) -> Result<()> {
+    if oid.is_empty() || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(GitError {
+            action: action.into(),
+            message: format!("expected a commit ID, got `{oid}`"),
+        });
+    }
+    Ok(())
+}
+
+/// What [`Repo::log`] reads.
+#[derive(Debug, Clone, Copy)]
+pub struct LogQuery<'a> {
+    /// Only commits touching this path.
+    pub path: Option<&'a str>,
+    /// Follow a single file across renames.
+    pub follow: bool,
+    /// At most this many commits.
+    pub max: usize,
+    /// Only commits after this date.
+    pub since: Option<&'a str>,
+    /// Only commits before this date.
+    pub until: Option<&'a str>,
+}
+
+/// One commit from [`Repo::log`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogEntry {
+    /// Commit ID.
+    pub id: String,
+    /// Author name.
+    pub author: String,
+    /// Author time, Unix seconds.
+    pub time: i64,
+    /// First line of the message.
+    pub subject: String,
+    /// The path's name in this commit (it changes across renames).
+    pub path: String,
+}
+
+/// One run of lines from [`Repo::blame`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlameRange {
+    /// First line.
+    pub start_line: u32,
+    /// Last line.
+    pub end_line: u32,
+    /// Commit that last changed the lines.
+    pub commit: String,
+    /// Its author.
+    pub author: String,
+    /// Its author time, Unix seconds.
+    pub time: i64,
+    /// Its subject.
+    pub summary: String,
+    /// The file's name in that commit.
+    pub path: String,
+}
+
+/// A Unix time as an ISO 8601 UTC timestamp, `2026-11-13T05:47:19Z`.
+pub fn iso_utc(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
 }
 
 /// A long-lived `git cat-file --batch` process.
