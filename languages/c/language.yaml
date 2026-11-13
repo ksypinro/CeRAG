@@ -1,0 +1,13 @@
+name: c
+tier: 1
+grammar: c
+extensions: [c, h]
+filenames: []
+shebangs: [tcc]
+modelines: [c]
+identifier_kinds: [identifier, type_identifier, field_identifier]
+string_kinds: [string_literal, char_literal, system_lib_string]
+body_kinds: [compound_statement, field_declaration_list, enumerator_list]
+separator: "::"
+visibility: none
+docstrings: false

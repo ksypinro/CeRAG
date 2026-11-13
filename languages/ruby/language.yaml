@@ -1,0 +1,13 @@
+name: ruby
+tier: 2
+grammar: ruby
+extensions: [rb, rake, gemspec, ru]
+filenames: [Rakefile, Gemfile, Guardfile, Podfile, Vagrantfile, Brewfile]
+shebangs: [ruby, jruby, rake]
+modelines: [ruby]
+identifier_kinds: [identifier, constant, instance_variable, class_variable, global_variable]
+string_kinds: [string, heredoc_body, string_array, symbol_array, regex]
+body_kinds: [body_statement]
+separator: "::"
+visibility: none
+docstrings: false

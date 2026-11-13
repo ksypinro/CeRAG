@@ -1,0 +1,15 @@
+name: thrift
+tier: 2
+extensions: [thrift]
+shebangs: []
+modelines: [thrift]
+separator: "."
+patterns:
+  - {kind: namespace, regex: '^[ \t]*namespace[ \t]+\S+[ \t]+(?P<name>[\w.]+)'}
+  - {kind: struct, regex: '^[ \t]*(?:struct|union|exception)[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: enum, regex: '^[ \t]*enum[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: interface, regex: '^[ \t]*service[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: type_alias, regex: '^[ \t]*typedef[ \t]+\S+[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: constant, regex: '^[ \t]*const[ \t]+\S+[ \t]+(?P<name>[A-Za-z_]\w*)'}
+imports:
+  - '^[ \t]*include[ \t]+"(?P<source>[^"]+)"'

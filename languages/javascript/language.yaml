@@ -1,0 +1,13 @@
+name: javascript
+tier: 1
+grammar: javascript
+extensions: [js, mjs, cjs, jsx]
+filenames: []
+shebangs: [node, nodejs, deno, bun]
+modelines: [javascript, js]
+identifier_kinds: [identifier, property_identifier, shorthand_property_identifier, private_property_identifier, shorthand_property_identifier_pattern]
+string_kinds: [string, template_string, regex]
+body_kinds: [statement_block, class_body]
+separator: "."
+visibility: none
+docstrings: false

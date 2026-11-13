@@ -1,0 +1,13 @@
+name: java
+tier: 1
+grammar: java
+extensions: [java]
+filenames: []
+shebangs: [java]
+modelines: [java]
+identifier_kinds: [identifier, type_identifier]
+string_kinds: [string_literal, character_literal]
+body_kinds: [class_body, interface_body, enum_body, block, constructor_body, annotation_type_body]
+separator: "."
+visibility: modifiers
+docstrings: false

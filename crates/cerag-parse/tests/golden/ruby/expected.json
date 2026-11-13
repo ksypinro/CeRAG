@@ -1,0 +1,37 @@
+{
+  "bytes": 331,
+  "comments": 2,
+  "errors": 0,
+  "file": "billing.rb",
+  "imports": [
+    "L1 call `json`",
+    "L2 call `lib/money`",
+    "L10 call `Comparable`"
+  ],
+  "incomplete": null,
+  "language": "ruby",
+  "lines": 24,
+  "occurrence_roles": {
+    "call": 3,
+    "def": 6,
+    "impl": 1,
+    "import": 4,
+    "none": 8
+  },
+  "outline": [
+    "L5 module Billing :: module Billing // Billing logic.",
+    "L6 constant Billing::RATE :: RATE = 0.2",
+    "L9 class Billing::Invoice :: class Invoice < Base // An invoice.",
+    "L12 method Billing::Invoice::initialize :: def initialize(total)",
+    "L16 method Billing::Invoice::tax :: def tax",
+    "L20 method Billing::Invoice::parse :: def self.parse(text)"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "RATE@L17 -> L6"
+  ],
+  "scopes": 7,
+  "strings": 2,
+  "tier": 2
+}

@@ -1,0 +1,35 @@
+{
+  "bytes": 259,
+  "comments": 0,
+  "errors": 0,
+  "file": "Button.tsx",
+  "imports": [
+    "L1 import_statement `react` names=React"
+  ],
+  "incomplete": null,
+  "language": "tsx",
+  "lines": 12,
+  "occurrence_roles": {
+    "def": 6,
+    "import": 1,
+    "none": 11,
+    "ref": 2
+  },
+  "outline": [
+    "L3 interface Props :: interface Props",
+    "L4 property Props.label :: label: string",
+    "L5 method Props.onClick :: onClick(): void",
+    "L8 function Button :: function Button({ label, onClick }: Props)",
+    "L12 function Icon :: Icon = (props: Props) => <span>{props.label}</span>"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Props@L8 -> L3",
+    "Props@L12 -> L3",
+    "props@L12 -> L12"
+  ],
+  "scopes": 7,
+  "strings": 1,
+  "tier": 1
+}

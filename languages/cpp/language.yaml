@@ -1,0 +1,13 @@
+name: cpp
+tier: 1
+grammar: cpp
+extensions: [cc, cpp, cxx, c++, hpp, hh, hxx, h++, ipp, tpp, inl]
+filenames: []
+shebangs: []
+modelines: [cpp, c++]
+identifier_kinds: [identifier, type_identifier, field_identifier, namespace_identifier]
+string_kinds: [string_literal, raw_string_literal, char_literal, system_lib_string]
+body_kinds: [compound_statement, field_declaration_list, declaration_list, enumerator_list]
+separator: "::"
+visibility: none
+docstrings: false

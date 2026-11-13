@@ -1,0 +1,53 @@
+{
+  "bytes": 789,
+  "comments": 1,
+  "errors": 0,
+  "file": "service.ts",
+  "imports": [
+    "L1 import_statement `@angular/core` names=Injectable",
+    "L2 import_statement `./user` names=User"
+  ],
+  "incomplete": null,
+  "language": "typescript",
+  "lines": 39,
+  "occurrence_roles": {
+    "call": 6,
+    "def": 21,
+    "import": 2,
+    "none": 20,
+    "ref": 5
+  },
+  "outline": [
+    "L4 interface Repository :: interface Repository<T>",
+    "L5 method Repository.find :: find(id: string): Promise<T>",
+    "L6 method Repository.save :: save(item: T): void",
+    "L9 type_alias UserId :: type UserId = string",
+    "L11 enum Role :: enum Role",
+    "L12 enum_member Role.Admin :: Admin = \"admin\"",
+    "L13 enum_member Role.Guest :: Guest",
+    "L18 class UserService :: class UserService implements Repository<User> // Manages users.",
+    "L19 field UserService.cache [private] :: private cache = new Map<UserId, User>()",
+    "L21 constructor UserService.constructor :: constructor(private readonly http: Http)",
+    "L23 method UserService.find [public] :: public async find(id: string): Promise<User>",
+    "L28 method UserService.save [protected] :: protected save(item: User): void",
+    "L33 function createService :: function createService(http: Http): UserService",
+    "L37 namespace Internal :: namespace Internal"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Repository@L18 -> L4",
+    "UserId@L19 -> L9",
+    "id@L24 -> L23",
+    "cached@L25 -> L24",
+    "id@L25 -> L23",
+    "item@L29 -> L28",
+    "item@L29 -> L28",
+    "UserService@L33 -> L18",
+    "UserService@L34 -> L18",
+    "http@L34 -> L33"
+  ],
+  "scopes": 15,
+  "strings": 3,
+  "tier": 1
+}

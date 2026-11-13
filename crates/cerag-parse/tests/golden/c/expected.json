@@ -1,0 +1,51 @@
+{
+  "bytes": 549,
+  "comments": 2,
+  "errors": 0,
+  "file": "buffer.c",
+  "imports": [
+    "L1 preproc_include `stdio.h`",
+    "L2 preproc_include `stdlib.h`",
+    "L3 preproc_include `buffer.h`"
+  ],
+  "incomplete": null,
+  "language": "c",
+  "lines": 32,
+  "occurrence_roles": {
+    "call": 4,
+    "def": 16,
+    "none": 11,
+    "ref": 5
+  },
+  "outline": [
+    "L5 macro BUF_MAX :: #define BUF_MAX 4096",
+    "L6 macro MIN :: #define MIN(a, b) ((a) < (b) ? (a) : (b))",
+    "L9 struct buffer :: struct buffer // A growable buffer.",
+    "L10 field buffer::data :: char *data",
+    "L11 field buffer::len :: size_t len",
+    "L14 type_alias buffer_t :: typedef struct buffer buffer_t",
+    "L16 enum mode :: enum mode",
+    "L16 enum_member mode::MODE_READ :: MODE_READ",
+    "L16 enum_member mode::MODE_WRITE :: MODE_WRITE",
+    "L18 variable counter :: static int counter = 0",
+    "L21 function buffer_new :: buffer_t *buffer_new(size_t cap) // Creates a buffer.",
+    "L27 function buffer_free :: void buffer_free(buffer_t *b)",
+    "L32 function buffer_len :: int buffer_len(const buffer_t *b)"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "buffer@L14 -> L9",
+    "buffer_t@L21 -> L14",
+    "buffer_t@L22 -> L14",
+    "buffer_t@L22 -> L14",
+    "cap@L23 -> L21",
+    "buffer_t@L27 -> L14",
+    "b@L28 -> L27",
+    "b@L29 -> L27",
+    "buffer_t@L32 -> L14"
+  ],
+  "scopes": 14,
+  "strings": 3,
+  "tier": 1
+}

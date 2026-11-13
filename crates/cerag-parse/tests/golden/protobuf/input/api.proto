@@ -1,0 +1,13 @@
+syntax = "proto3";
+package acme.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message User {
+  string id = 1;
+  enum Role { ROLE_UNSPECIFIED = 0; }
+}
+
+service Users {
+  rpc Get(GetRequest) returns (User);
+}

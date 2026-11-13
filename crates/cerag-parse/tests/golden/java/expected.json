@@ -1,0 +1,51 @@
+{
+  "bytes": 729,
+  "comments": 2,
+  "errors": 0,
+  "file": "Account.java",
+  "imports": [
+    "L3 import_declaration `java.util.List`",
+    "L4 import_declaration `java.util` *",
+    "L5 import_declaration `java.lang.Math.max`"
+  ],
+  "incomplete": null,
+  "language": "java",
+  "lines": 35,
+  "occurrence_roles": {
+    "call": 4,
+    "def": 18,
+    "impl": 2,
+    "import": 9,
+    "none": 9,
+    "ref": 8
+  },
+  "outline": [
+    "L1 package com.acme.bank :: package com.acme.bank",
+    "L10 class Account [public] :: public class Account extends Entity implements Comparable<Account>, Serializable // A bank account.",
+    "L11 field Account.serialVersionUID [private] :: private static final long serialVersionUID = 1L",
+    "L12 field Account.owners [protected] :: protected List<String> owners",
+    "L14 constructor Account.Account [public] :: public Account(String owner)",
+    "L19 method Account.balance [public] :: public long balance() // Current balance.",
+    "L24 method Account.compute [private] :: private long compute(List<String> xs)",
+    "L28 enum Account.Kind :: enum Kind",
+    "L28 enum_member Account.Kind.CHECKING :: CHECKING",
+    "L28 enum_member Account.Kind.SAVINGS :: SAVINGS",
+    "L30 interface Account.Listener :: interface Listener",
+    "L31 method Account.Listener.changed :: void changed(Account a)",
+    "L34 class Account.Snapshot :: record Snapshot(long amount)"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Account@L10 -> L10",
+    "owner@L15 -> L14",
+    "compute@L20 -> L24",
+    "owners@L20 -> L12",
+    "total@L21 -> L20",
+    "xs@L25 -> L24",
+    "Account@L31 -> L10"
+  ],
+  "scopes": 14,
+  "strings": 0,
+  "tier": 1
+}

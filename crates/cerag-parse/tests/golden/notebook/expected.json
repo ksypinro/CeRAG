@@ -1,0 +1,33 @@
+{
+  "bytes": 456,
+  "comments": 0,
+  "errors": 0,
+  "file": "analysis.ipynb",
+  "imports": [
+    "L4 import_statement `pandas` as=pd"
+  ],
+  "incomplete": null,
+  "language": "notebook",
+  "lines": 10,
+  "occurrence_roles": {
+    "call": 2,
+    "def": 3,
+    "import": 2,
+    "none": 3
+  },
+  "outline": [
+    "L4 function load [public] :: def load(path): (region 0)",
+    "L5 variable x [public] :: x = load(\"café.csv\") (region 1)"
+  ],
+  "precision": "syntax",
+  "regions": [
+    "notebook-cell python L4",
+    "notebook-cell python L5"
+  ],
+  "resolved_sample": [
+    "path@L4 -> L4"
+  ],
+  "scopes": 5,
+  "strings": 2,
+  "tier": 3
+}

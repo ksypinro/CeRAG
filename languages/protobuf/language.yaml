@@ -1,0 +1,14 @@
+name: protobuf
+tier: 2
+extensions: [proto]
+shebangs: []
+modelines: [proto]
+separator: "."
+patterns:
+  - {kind: package, regex: '^[ \t]*package[ \t]+(?P<name>[\w.]+)[ \t]*;'}
+  - {kind: struct, regex: '^[ \t]*message[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: enum, regex: '^[ \t]*enum[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: interface, regex: '^[ \t]*service[ \t]+(?P<name>[A-Za-z_]\w*)'}
+  - {kind: method, regex: '^[ \t]*rpc[ \t]+(?P<name>[A-Za-z_]\w*)'}
+imports:
+  - '^[ \t]*import[ \t]+(?:public[ \t]+|weak[ \t]+)?"(?P<source>[^"]+)"'

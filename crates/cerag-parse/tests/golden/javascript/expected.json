@@ -1,0 +1,45 @@
+{
+  "bytes": 570,
+  "comments": 2,
+  "errors": 0,
+  "file": "util.js",
+  "imports": [
+    "L1 import_statement `fs` names=fs",
+    "L2 import_statement `path` names=join,resolve",
+    "L3 import_statement `os` as=os *",
+    "L4 export_statement `./helper.js` names=helper reexport",
+    "L5 call_expression `lodash`"
+  ],
+  "incomplete": null,
+  "language": "javascript",
+  "lines": 29,
+  "occurrence_roles": {
+    "call": 5,
+    "def": 12,
+    "impl": 1,
+    "import": 7,
+    "none": 9
+  },
+  "outline": [
+    "L5 variable lodash :: lodash = require(\"lodash\")",
+    "L8 variable PORT :: PORT = 8080 // Default port.",
+    "L13 function loadConfig :: function loadConfig(path) // Loads a config file.",
+    "L18 class Server :: class Server extends EventEmitter",
+    "L19 field Server.#secret :: #secret = 1",
+    "L20 constructor Server.constructor :: constructor(port)",
+    "L24 method Server.start :: start()",
+    "L29 function handler :: handler = (req) => loadConfig(req.path)"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "path@L14 -> L13",
+    "text@L15 -> L14",
+    "port@L22 -> L20",
+    "loadConfig@L29 -> L13",
+    "req@L29 -> L29"
+  ],
+  "scopes": 10,
+  "strings": 6,
+  "tier": 1
+}

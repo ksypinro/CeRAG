@@ -1,0 +1,15 @@
+name: dart
+tier: 2
+extensions: [dart]
+shebangs: [dart]
+modelines: [dart]
+separator: "."
+patterns:
+  - {kind: class, regex: '^[ \t]*(?:(?:abstract|base|final|sealed|interface|mixin)[ \t]+)*class[ \t]+(?P<name>[A-Za-z_$][\w$]*)'}
+  - {kind: trait, regex: '^[ \t]*(?:base[ \t]+)?mixin[ \t]+(?P<name>[A-Za-z_$][\w$]*)'}
+  - {kind: enum, regex: '^[ \t]*enum[ \t]+(?P<name>[A-Za-z_$][\w$]*)'}
+  - {kind: class, regex: '^[ \t]*extension[ \t]+(?P<name>[A-Za-z_$][\w$]*)[ \t]+on\b'}
+  - {kind: type_alias, regex: '^[ \t]*typedef[ \t]+(?P<name>[A-Za-z_$][\w$]*)'}
+  - {kind: function, regex: '^[ \t]*(?:(?:static|external|factory|Future<[^>]*>|Stream<[^>]*>|void|int|double|bool|String|dynamic|[A-Z]\w*(?:<[^>]*>)?\??)[ \t]+)+(?P<name>[a-z_$][\w$]*)[ \t]*\([^;]*$'}
+imports:
+  - '^[ \t]*(?:import|export|part)[ \t]+[''"](?P<source>[^''"]+)[''"]'

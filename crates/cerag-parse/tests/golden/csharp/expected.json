@@ -1,0 +1,58 @@
+{
+  "bytes": 905,
+  "comments": 2,
+  "errors": 0,
+  "file": "Order.cs",
+  "imports": [
+    "L1 using_directive `System`",
+    "L2 using_directive `System.Collections.Generic`",
+    "L3 using_directive `System.Text.Json` as=Json"
+  ],
+  "incomplete": null,
+  "language": "csharp",
+  "lines": 39,
+  "occurrence_roles": {
+    "call": 4,
+    "def": 23,
+    "impl": 1,
+    "import": 8,
+    "none": 18
+  },
+  "outline": [
+    "L5 namespace Acme.Shop :: namespace Acme.Shop",
+    "L8 class Acme.Shop.Order [public] :: public class Order : Entity, IComparable<Order> // <summary>An order.</summary>",
+    "L10 field Acme.Shop.Order._lines [private] :: private readonly List<Line> _lines = new()",
+    "L12 property Acme.Shop.Order.Total [public] :: public decimal Total",
+    "L14 constructor Acme.Shop.Order.Order [public] :: public Order(string id)",
+    "L20 method Acme.Shop.Order.Add [public] :: public void Add(Line line) // <summary>Adds a line.</summary>",
+    "L27 method Acme.Shop.Order.Recalculate [internal] :: internal void Recalculate()",
+    "L29 method Acme.Shop.Order.CompareTo [public] :: public int CompareTo(Order other)",
+    "L32 interface Acme.Shop.IRepository [public] :: public interface IRepository",
+    "L32 method Acme.Shop.IRepository.Find :: Order Find(string id)",
+    "L34 enum Acme.Shop.Status [public] :: public enum Status",
+    "L34 enum_member Acme.Shop.Status.Open :: Open",
+    "L34 enum_member Acme.Shop.Status.Closed :: Closed",
+    "L36 class Acme.Shop.Line [public] :: public record Line(string Sku, int Qty)",
+    "L38 struct Acme.Shop.Money [public] :: public struct Money",
+    "L38 field Acme.Shop.Money.Amount [public] :: public decimal Amount"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Order@L8 -> L8",
+    "Line@L10 -> L36",
+    "id@L16 -> L14",
+    "Line@L20 -> L36",
+    "line@L22 -> L20",
+    "_lines@L23 -> L10",
+    "copy@L23 -> L22",
+    "Recalculate@L24 -> L27",
+    "Total@L27 -> L12",
+    "Order@L29 -> L8",
+    "Total@L29 -> L12",
+    "other@L29 -> L29"
+  ],
+  "scopes": 17,
+  "strings": 0,
+  "tier": 1
+}

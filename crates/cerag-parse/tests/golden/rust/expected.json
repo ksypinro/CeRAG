@@ -1,0 +1,60 @@
+{
+  "bytes": 1083,
+  "comments": 6,
+  "errors": 0,
+  "file": "lib.rs",
+  "imports": [
+    "L3 use_declaration `std::collections::HashMap`",
+    "L4 use_declaration `std::io` names=self,Read,Write",
+    "L5 use_declaration `crate::codec::Codec` as=C",
+    "L6 use_declaration `super::prelude::*` *",
+    "L7 extern_crate_declaration `alloc`"
+  ],
+  "incomplete": null,
+  "language": "rust",
+  "lines": 61,
+  "occurrence_roles": {
+    "call": 6,
+    "def": 21,
+    "impl": 1,
+    "import": 12,
+    "none": 16,
+    "ref": 17
+  },
+  "outline": [
+    "L10 constant MAX_KEY [public] :: pub const MAX_KEY: usize = 1024 // Maximum key size.",
+    "L14 struct Store [public] :: pub struct Store // A key-value store.",
+    "L15 field Store::data [private] :: data: HashMap<String, Vec<u8>>",
+    "L16 field Store::hits [internal] :: pub(crate) hits: u64",
+    "L20 enum Error [public] :: pub enum Error // Errors.",
+    "L22 enum_member Error::Missing :: Missing // Not found.",
+    "L23 enum_member Error::Io :: Io",
+    "L26 trait Backend [public] :: pub trait Backend",
+    "L27 method Backend::get :: fn get(&self, key: &str) -> Option<Vec<u8>>",
+    "L32 method Store::new [public] :: pub fn new() -> Self // Creates a store.",
+    "L36 method Store::lookup [private] :: fn lookup(&mut self, key: &str) -> Option<&Vec<u8>>",
+    "L44 method Store::get [private] :: fn get(&self, key: &str) -> Option<Vec<u8>>",
+    "L49 macro check [private] :: macro_rules! check { ($e:expr) => { assert!($e) }; }",
+    "L53 module tests :: mod tests",
+    "L55 test tests::works [private] :: fn works()",
+    "L61 type_alias Map [private] :: type Map = HashMap<String, String>"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [
+    "Error@L23 -> L20",
+    "Store@L30 -> L14",
+    "key@L37 -> L36",
+    "found@L39 -> L37",
+    "Backend@L43 -> L26",
+    "Store@L43 -> L14",
+    "key@L45 -> L44",
+    "Store@L56 -> L14",
+    "new@L56 -> L32",
+    "check@L57 -> L49",
+    "s@L57 -> L56"
+  ],
+  "scopes": 17,
+  "strings": 0,
+  "tier": 1
+}

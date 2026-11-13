@@ -1,0 +1,28 @@
+{
+  "bytes": 242,
+  "comments": 0,
+  "errors": 0,
+  "file": "Model.swift",
+  "imports": [
+    "L1 pattern `Foundation`"
+  ],
+  "incomplete": null,
+  "language": "swift",
+  "lines": 16,
+  "occurrence_roles": {},
+  "outline": [
+    "L3 interface Shape :: public protocol Shape",
+    "L4 function Shape.area :: func area() -> Double",
+    "L7 struct Circle :: struct Circle: Shape",
+    "L9 function Circle.area :: func area() -> Double { return 3.14 * r * r }",
+    "L12 class Store :: final class Store",
+    "L13 function Store.load :: private func load() {}",
+    "L16 enum Unit :: enum Unit { case cm, mm }"
+  ],
+  "precision": "pattern",
+  "regions": [],
+  "resolved_sample": [],
+  "scopes": 1,
+  "strings": 0,
+  "tier": 2
+}

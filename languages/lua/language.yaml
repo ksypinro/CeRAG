@@ -1,0 +1,11 @@
+name: lua
+tier: 2
+extensions: [lua]
+shebangs: [lua, luajit]
+modelines: [lua]
+separator: "."
+patterns:
+  - {kind: function, regex: '^[ \t]*(?:local[ \t]+)?function[ \t]+(?:[\w.]+[.:])?(?P<name>[A-Za-z_]\w*)[ \t]*\('}
+  - {kind: function, regex: '^[ \t]*(?:local[ \t]+)?(?:[\w.]+\.)?(?P<name>[A-Za-z_]\w*)[ \t]*=[ \t]*function\b'}
+imports:
+  - '\brequire[ \t]*\(?[ \t]*[''"](?P<source>[^''"]+)[''"]'

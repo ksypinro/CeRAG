@@ -11,6 +11,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 cerag-core = { path = "../crates/cerag-core" }
 cerag-classify = { path = "../crates/cerag-classify" }
+cerag-facts = { path = "../crates/cerag-facts" }
+cerag-parse = { path = "../crates/cerag-parse" }
 
 [[bin]]
 name = "flag_name"
@@ -29,6 +31,13 @@ bench = false
 [[bin]]
 name = "classify_path"
 path = "fuzz_targets/classify_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_any"
+path = "fuzz_targets/parse_any.rs"
 test = false
 doc = false
 bench = false

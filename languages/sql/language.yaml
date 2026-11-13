@@ -1,0 +1,14 @@
+name: sql
+tier: 2
+extensions: [sql, ddl, psql, pgsql]
+shebangs: []
+modelines: [sql]
+separator: "."
+patterns:
+  - {kind: table, regex: '(?i)^[ \t]*create[ \t]+(?:or[ \t]+replace[ \t]+)?(?:temp(?:orary)?[ \t]+|unlogged[ \t]+)?table[ \t]+(?:if[ \t]+not[ \t]+exists[ \t]+)?(?P<name>[\w."`\[\]]+)'}
+  - {kind: table, regex: '(?i)^[ \t]*create[ \t]+(?:or[ \t]+replace[ \t]+)?(?:materialized[ \t]+)?view[ \t]+(?:if[ \t]+not[ \t]+exists[ \t]+)?(?P<name>[\w."`\[\]]+)'}
+  - {kind: function, regex: '(?i)^[ \t]*create[ \t]+(?:or[ \t]+replace[ \t]+)?(?:function|procedure)[ \t]+(?P<name>[\w."`\[\]]+)'}
+  - {kind: schema, regex: '(?i)^[ \t]*create[ \t]+schema[ \t]+(?:if[ \t]+not[ \t]+exists[ \t]+)?(?P<name>[\w."`\[\]]+)'}
+  - {kind: type_alias, regex: '(?i)^[ \t]*create[ \t]+type[ \t]+(?P<name>[\w."`\[\]]+)'}
+imports: []
+

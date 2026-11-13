@@ -1,0 +1,35 @@
+{
+  "bytes": 474,
+  "comments": 1,
+  "errors": 0,
+  "file": "User.php",
+  "imports": [
+    "L4 namespace_use_declaration `Illuminate\\Database\\Eloquent\\Model`",
+    "L5 namespace_use_declaration `App\\Support\\Str` as=S"
+  ],
+  "incomplete": null,
+  "language": "php",
+  "lines": 26,
+  "occurrence_roles": {
+    "call": 3,
+    "def": 7,
+    "impl": 2,
+    "import": 8,
+    "none": 10
+  },
+  "outline": [
+    "L2 namespace App\\Models :: namespace App\\Models",
+    "L10 class User :: class User extends Model implements Authenticatable // A user.",
+    "L12 constant User::ROLE :: const ROLE = 'user'",
+    "L13 property User::fillable [protected] :: protected $fillable = ['name']",
+    "L15 constructor User::__construct [public] :: public function __construct(array $attrs = [])",
+    "L20 method User::displayName [public] :: public function displayName(): string",
+    "L26 function helper :: function helper($x)"
+  ],
+  "precision": "syntax",
+  "regions": [],
+  "resolved_sample": [],
+  "scopes": 8,
+  "strings": 2,
+  "tier": 2
+}

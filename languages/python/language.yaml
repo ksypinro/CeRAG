@@ -1,0 +1,13 @@
+name: python
+tier: 1
+grammar: python
+extensions: [py, pyi, pyw]
+filenames: [SConstruct, SConscript]
+shebangs: [python, python2, python3, pypy, pypy3]
+modelines: [python]
+identifier_kinds: [identifier]
+string_kinds: [string]
+body_kinds: [block]
+separator: "."
+visibility: python-underscore
+docstrings: true

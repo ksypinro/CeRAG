@@ -28,3 +28,4 @@ Every technology choice in `implementation-plan.md` Section 5.3 and every open d
 | [0010](0010-mcp-revision.md) | MCP revisions: 2026-07-28 target, 2025-11-25 minimum | Accepted |
 | [0011](0011-git-access.md) | Git access: the hardened `git` binary first, gitoxide later | Accepted |
 | [0012](0012-segment-encoding.md) | Segment encoding: versioned header, postcard body, zstd compression | Accepted |
+| [0013](0013-parser-isolation.md) | Parser isolation: worker processes with resource limits and a seccomp denylist | Accepted |

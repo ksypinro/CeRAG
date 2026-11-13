@@ -81,6 +81,20 @@ pub(crate) fn open() -> Result<Index, String> {
     Index::open(index_dir()).map_err(|e| e.to_string())
 }
 
+/// Parser workers: this binary in worker mode, one per core, sandboxed (SEC-002).
+pub(crate) fn parse_isolation() -> cerag_parse::Isolation {
+    match std::env::current_exe() {
+        Ok(program) => cerag_parse::Isolation::Workers {
+            program,
+            args: vec!["__parse-worker".into()],
+            workers: 0,
+            memory_bytes: 2 << 30,
+            job_timeout: std::time::Duration::from_secs(30),
+        },
+        Err(_) => cerag_parse::Isolation::default(),
+    }
+}
+
 /// `cerag index [PATH] [--rev REV] [--ref NAME] [--name REPO]`
 pub fn index(args: &[&str]) -> ExitCode {
     let c = match parse(args, &["rev", "ref"]) {
@@ -103,6 +117,7 @@ pub fn index(args: &[&str]) -> ExitCode {
         ref_name,
         // `.cerag.yaml` is read from the commit itself; this covers settings outside the repository.
         config_hash: "cli-defaults".into(),
+        isolation: parse_isolation(),
     };
     let result = cerag_catalog::ingest::ingest_with(&repo, &idx.store, &idx.catalog, &opts, |_| {
         // Crash-safety tests kill the process here, inside the publish transaction. Debug builds only.

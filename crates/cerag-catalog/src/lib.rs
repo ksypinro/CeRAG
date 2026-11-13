@@ -157,6 +157,18 @@ impl Index {
         }
     }
 
+    /// A file's facts, if it was parsed (BP-08).
+    pub fn facts(&self, rec: &FileRecord) -> Result<Option<cerag_facts::FactSegment>> {
+        match rec
+            .segments
+            .iter()
+            .find(|(name, _)| name == ingest::FACTS_SEGMENT)
+        {
+            Some((_, key)) => Ok(self.store.get(key)?),
+            None => Ok(None),
+        }
+    }
+
     /// A file's content through [`cerag_classify::ContentView`]: secrets redacted, hazardous Unicode
     /// visible, long lines truncated. This is the only way content leaves the index (C-05, SEC-034).
     /// `lines` selects a 1-based inclusive range.

@@ -1,0 +1,14 @@
+name: elixir
+tier: 2
+extensions: [ex, exs]
+shebangs: [elixir]
+modelines: [elixir]
+separator: "."
+patterns:
+  - {kind: module, regex: '^[ \t]*defmodule[ \t]+(?P<name>[A-Z][\w.]*)'}
+  - {kind: interface, regex: '^[ \t]*defprotocol[ \t]+(?P<name>[A-Z][\w.]*)'}
+  - {kind: function, regex: '^[ \t]*defp?[ \t]+(?P<name>[a-z_][\w]*[?!]?)'}
+  - {kind: macro, regex: '^[ \t]*defmacrop?[ \t]+(?P<name>[a-z_][\w]*[?!]?)'}
+  - {kind: struct, regex: '^[ \t]*defstruct\b(?P<name>)'}
+imports:
+  - '^[ \t]*(?:alias|import|require|use)[ \t]+(?P<source>[A-Z][\w.]*)'

@@ -1,0 +1,13 @@
+name: go
+tier: 1
+grammar: go
+extensions: [go]
+filenames: []
+shebangs: []
+modelines: [go]
+identifier_kinds: [identifier, type_identifier, field_identifier, package_identifier]
+string_kinds: [interpreted_string_literal, raw_string_literal, rune_literal]
+body_kinds: [block, field_declaration_list, interface_type]
+separator: "."
+visibility: go-exported
+docstrings: false

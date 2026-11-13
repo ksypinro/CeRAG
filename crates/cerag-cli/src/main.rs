@@ -1,8 +1,8 @@
 //! The `cerag` command-line binary.
 //!
 //! BP-01 ships `--version`, `--help` and `flags list`; BP-02 adds `config check` and `config schema`;
-//! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`. Search
-//! arrives with BP-11 and BP-12.
+//! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`; BP-08
+//! adds `outline` and the hidden `__parse-worker` mode. Search arrives with BP-11 and BP-12.
 
 mod config_cmd;
 mod explain_cmd;
@@ -31,6 +31,8 @@ Commands:
                  Say what an indexed file is and why: classes, rules, policy, findings
   show FILE [--repo DIR] [--ref NAME] [--name REPO] [--lines A:B]
                  Print an indexed file with secrets redacted and hidden characters shown
+  outline FILE [--repo DIR] [--ref NAME] [--name REPO]
+                 Print an indexed file's symbols: kind, name, line, signature
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -41,6 +43,10 @@ The index is stored in $CERAG_HOME/index (default ~/.cerag/index).
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args == ["__parse-worker"] {
+        // Parser worker: stdout carries frames, so nothing else may start (SEC-002).
+        return cerag_parse::worker_main();
+    }
     let _telemetry = start_telemetry();
     let command = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
     let span = cerag_telemetry::spans::request(&format!("cli {command}"), None, None);
@@ -81,6 +87,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["gc", rest @ ..] => index_cmd::gc(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["show", rest @ ..] => explain_cmd::show(rest),
+        ["outline", rest @ ..] => explain_cmd::outline(rest),
         ["flags", "list"] => {
             println!(
                 "{:<28} {:<6} {:<8} {:<10} {:<6} DESCRIPTION",

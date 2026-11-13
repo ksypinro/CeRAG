@@ -1,0 +1,22 @@
+{
+  "bytes": 252,
+  "comments": 0,
+  "errors": 0,
+  "file": "schema.sql",
+  "imports": [],
+  "incomplete": null,
+  "language": "sql",
+  "lines": 6,
+  "occurrence_roles": {},
+  "outline": [
+    "L1 table users :: CREATE TABLE IF NOT EXISTS users (",
+    "L4 table active_users :: create view active_users as select * from users;",
+    "L5 function touch :: CREATE OR REPLACE FUNCTION touch() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql;"
+  ],
+  "precision": "pattern",
+  "regions": [],
+  "resolved_sample": [],
+  "scopes": 1,
+  "strings": 0,
+  "tier": 2
+}
