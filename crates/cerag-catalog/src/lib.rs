@@ -75,6 +75,28 @@ impl From<CatalogError> for IndexError {
 /// Result type for indexing.
 pub type Result<T> = std::result::Result<T, IndexError>;
 
+/// Reads search candidates from a repository: decoded text with secrets masked, so search can never
+/// find or show a secret (C-05).
+pub struct RepoText<'a, S: SegmentStore> {
+    /// The repository.
+    pub repo: &'a cerag_git::Repo,
+    /// The store holding the scans.
+    pub store: &'a S,
+}
+
+impl<S: SegmentStore> cerag_lexical::TextSource for RepoText<'_, S> {
+    fn text(&self, doc: &cerag_lexical::DocMeta) -> Option<String> {
+        ingest::masked_text(
+            self.repo,
+            self.store,
+            &doc.blob,
+            cerag_classify::Limits::default().hard_cap,
+        )
+        .ok()
+        .flatten()
+    }
+}
+
 /// The result of [`Index::render`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rendered {
@@ -167,6 +189,25 @@ impl Index {
             Some((_, key)) => Ok(self.store.get(key)?),
             None => Ok(None),
         }
+    }
+
+    /// The lexical shards of a generation (BP-09).
+    pub fn shards(&self, generation: &str) -> Result<Vec<cerag_lexical::Shard>> {
+        let rec = self
+            .catalog
+            .generation(generation)?
+            .ok_or_else(|| IndexError::Corrupt(format!("no generation {generation}")))?;
+        let mut out = Vec::new();
+        for k in rec.indexes.get("lexical").into_iter().flatten() {
+            let key = cerag_cas::SegmentKey::from_hex(k)
+                .ok_or_else(|| IndexError::Corrupt(format!("bad shard key {k}")))?;
+            out.push(
+                self.store
+                    .get(&key)?
+                    .ok_or_else(|| IndexError::Corrupt(format!("shard {k} is missing")))?,
+            );
+        }
+        Ok(out)
     }
 
     /// A file's content through [`cerag_classify::ContentView`]: secrets redacted, hazardous Unicode

@@ -58,6 +58,13 @@ pub fn collect<S: SegmentStore>(catalog: &Catalog, store: &S, policy: GcPolicy) 
             .root()
             .ok_or_else(|| IndexError::Corrupt(format!("generation {id} has a malformed root")))?;
         mark(store, &root, &mut live)?;
+        for k in rec.indexes.values().flatten() {
+            live.insert(
+                SegmentKey::from_hex(k).ok_or_else(|| {
+                    IndexError::Corrupt(format!("generation {id} has a malformed index key"))
+                })?,
+            );
+        }
     }
     let cutoff = SystemTime::now()
         .checked_sub(policy.grace)

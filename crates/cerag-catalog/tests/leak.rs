@@ -217,6 +217,47 @@ fn no_seeded_secret_reaches_any_output() {
     assert_eq!(reason(".env", "sensitive").as_deref(), Some("sensitive.env"));
     assert!(reason("src/trojan.js", "unicode-hazard").is_some());
 
+    // Search can neither find nor show a secret: the index is built from masked text.
+    let shards = idx.shards(&generation).unwrap();
+    assert!(!shards.is_empty());
+    let text_source = cerag_catalog::RepoText {
+        repo: &repo,
+        store: &idx.store,
+    };
+    let lit = cerag_lexical::Mode::Literal {
+        case_insensitive: false,
+        whole_word: false,
+    };
+    for (rule, value) in &secrets {
+        let probe = &value[..value.len().min(24)];
+        let r = cerag_lexical::grep(
+            &shards,
+            &text_source,
+            probe,
+            &lit,
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        assert!(r.hits.is_empty(), "{rule}: literal search found a secret");
+        // Ranked search splits a query into subtokens, so look for the secret as an indexed term.
+        assert!(
+            shards.iter().all(|s| s.df(&value.to_lowercase()) == 0),
+            "{rule}: the secret is an indexed term"
+        );
+    }
+    // Ordinary content is searchable.
+    let r = cerag_lexical::grep(
+        &shards,
+        &text_source,
+        "grant",
+        &lit,
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(r.hits[0].path, "src/trojan.js");
+
     // Incremental: a second commit that changes one file scans one blob.
     write(&src, "src/trojan.js", "grant();\n");
     git(&src, &["commit", "-q", "-am", "fix"]);

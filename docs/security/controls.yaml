@@ -269,7 +269,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-09
-    status: planned
+    status: implemented
+    test: crates/cerag-lexical/tests/search.rs::ranked_puts_definitions_above_mentions
     abuse_cases: [AC-19]
 
   - id: C-35
@@ -278,7 +279,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-09
-    status: planned
+    status: implemented
+    test: crates/cerag-lexical/tests/search.rs::catastrophic_patterns_run_in_bounded_time
     abuse_cases: [AC-20]
 
   - id: C-40
