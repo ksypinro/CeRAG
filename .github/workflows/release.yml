@@ -1,7 +1,12 @@
 name: Release
 
-# A tag such as v0.1.0 builds, signs and publishes a release. A manual run does the same
-# but only uploads workflow artefacts, which is how a test release is produced.
+# A tag such as v0.1.0 builds, signs and publishes a release for every supported platform (NFR-071).
+# A manual run does the same but only uploads workflow artefacts, which is how a test release is made.
+#
+# Optional secrets (steps are skipped, with a warning, when absent):
+#   MINISIGN_SECRET_KEY   unencrypted minisign secret key; `cerag update` verifies these signatures (SEC-044)
+#   APPLE_CERTIFICATE_P12, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   macOS code signing and notarisation
 on:
   push:
     tags: ["v*"]
@@ -13,35 +18,127 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: x86_64-linux, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { platform: aarch64-linux, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { platform: aarch64-macos, runner: macos-14, target: aarch64-apple-darwin }
+          - { platform: x86_64-macos, runner: macos-14, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain and target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - name: Build
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=cargo"
+          cargo build --release --locked -p cerag-cli --target ${{ matrix.target }}
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/cerag dist/cerag-${{ matrix.platform }}
+      - name: Check the binary runs (native targets)
+        if: matrix.platform != 'x86_64-macos'
+        run: dist/cerag-${{ matrix.platform }} --version
+      - name: Sign and notarise (macOS)
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::No Apple certificate: the macOS binary is not signed or notarised"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/build.keychain"
+          security create-keychain -p ci "$kc"
+          security unlock-keychain -p ci "$kc"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$kc"
+          security list-keychains -s "$kc"
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" dist/cerag-${{ matrix.platform }}
+          ditto -c -k dist/cerag-${{ matrix.platform }} "$RUNNER_TEMP/notarise.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarise.zip" --apple-id "$APPLE_ID" \
+            --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.platform }}
+          path: dist/
+
+  publish:
+    name: Sign, bundle and publish
+    needs: build
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: dist
+          merge-multiple: true
+      - name: Version
+        id: v
+        run: |
+          ver="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "v$ver" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match the workspace version $ver"; exit 1
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Build release binary
-        run: |
-          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=cargo"
-          cargo build --release --locked -p cerag-cli
-          mkdir -p dist
-          cp target/release/cerag dist/cerag-linux-x86_64
       - name: Generate SBOM (CycloneDX)
         run: |
           cargo install --locked cargo-cyclonedx
           cargo cyclonedx --format json --all --override-filename sbom
           cp crates/cerag-cli/sbom.json dist/cerag-cli.cdx.json
+      - name: Signatures for `cerag update` (minisign)
+        env:
+          KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::No MINISIGN_SECRET_KEY: binaries are not minisign-signed, so \`cerag update\` cannot install them"
+            exit 0
+          fi
+          sudo apt-get install -y -qq minisign
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/minisign.key"
+          cd dist
+          for f in cerag-*-linux cerag-*-macos; do
+            plat="${f#cerag-}"
+            # The trusted comment is signed: `cerag update` checks the version and platform in it.
+            minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$f" -t "cerag ${{ steps.v.outputs.version }} $plat" </dev/null
+          done
+          rm -f "$RUNNER_TEMP/minisign.key"
       - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS
+        run: cd dist && sha256sum cerag-*-linux cerag-*-macos cerag-cli.cdx.json > SHA256SUMS
       - uses: sigstore/cosign-installer@v3
       - name: Sign with Sigstore (keyless)
         run: |
           cd dist
-          for f in cerag-linux-x86_64 cerag-cli.cdx.json SHA256SUMS; do
+          for f in cerag-*-linux cerag-*-macos cerag-cli.cdx.json SHA256SUMS; do
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
           done
+      - name: Air-gapped bundle (NFR-073)
+        run: |
+          b="cerag-${{ steps.v.outputs.version }}-bundle"
+          mkdir -p "$b"
+          cp dist/cerag-* dist/SHA256SUMS* scripts/install.sh docs/install.md "$b/"
+          # Grammars and query packs are compiled into the binary; nothing else is needed offline.
+          tar -czf "dist/$b.tar.gz" "$b"
       - uses: actions/upload-artifact@v4
         with:
           name: cerag-release

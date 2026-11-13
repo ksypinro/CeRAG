@@ -83,6 +83,28 @@ fn publish_is_idempotent_and_compare_and_swap_detects_races() {
 }
 
 #[test]
+fn a_writer_that_loses_to_the_same_generation_adopts_it() {
+    let store = MemoryStore::new();
+    let cat = Catalog::in_memory().unwrap();
+    let g1 = generation(&store, "c1", &[("a", "1")]);
+    // Both writers read "no ref"; the first publishes.
+    let first = cat.publish(&g1, MAIN, None).unwrap();
+    // The second built the same generation: its lost race is adopted, not an error.
+    let lost = cat.publish(&g1, MAIN, None);
+    assert!(matches!(lost, Err(CatalogError::Conflict { .. })));
+    let (state, adopted) = cat.adopt_if_same(lost, REPO, MAIN, &g1.id).unwrap();
+    assert!(adopted);
+    assert_eq!(state, first);
+    // A different generation still loses.
+    let g2 = generation(&store, "c2", &[("a", "2")]);
+    let lost = cat.publish(&g2, MAIN, None);
+    assert!(matches!(
+        cat.adopt_if_same(lost, REPO, MAIN, &g2.id),
+        Err(CatalogError::Conflict { .. })
+    ));
+}
+
+#[test]
 fn generation_ids_ignore_time_and_parent_but_not_content() {
     let store = MemoryStore::new();
     let a = generation(&store, "c1", &[("a", "1")]);

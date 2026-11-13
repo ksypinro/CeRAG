@@ -35,6 +35,9 @@ notify = { version = "8", default-features = false, features = ["macos_fsevent"]
 regex-syntax = "0.8"
 fst = { version = "0.4", features = ["levenshtein"] }
 rlimit = "0.11"
+rustix = { version = "1", features = ["fs", "process", "param"] }
+minisign-verify = "0.2"
+minisign = { version = "0.7", default-features = false }
 seccompiler = "0.5"
 tree-sitter = "0.27"
 tree-sitter-bash = "0.25"

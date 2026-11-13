@@ -13,7 +13,11 @@ $CERAG_HOME/index/            (default ~/.cerag/index)
 ```
 
 A sealed object is `CRSG` + format version + codec + BLAKE3 checksum + length + zstd(postcard). The
-checksum is verified on every read. Objects are written to a temporary file, synced, then renamed.
+checksum is verified on every read. Objects are written to a temporary file in their final directory
+and renamed into place only once synced. From BP-12 the syncs are batched: one `flush` before each
+generation or overlay is published syncs every pending file in parallel, renames them, syncs the
+directories, and on macOS issues one `F_FULLFSYNC`. A crash can lose unpublished writes but never leaves
+a torn object under its key. This cut base indexing of 20,000 small files from 374 s to 35 s.
 
 ## Keys
 

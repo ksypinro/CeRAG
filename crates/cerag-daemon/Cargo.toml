@@ -1,6 +1,6 @@
 [package]
 name = "cerag-daemon"
-description = "Local daemon, file watcher, working-tree overlay and IPC."
+description = "Local daemon: shared engines over a Unix socket, the indexer, resource governance and signed updates."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,9 +9,20 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+blake3.workspace = true
+cerag-api.workspace = true
+cerag-catalog.workspace = true
+cerag-git.workspace = true
+cerag-parse.workspace = true
+cerag-tools.workspace = true
+minisign-verify.workspace = true
 notify.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
+minisign.workspace = true
 tempfile.workspace = true
 
 [lints]

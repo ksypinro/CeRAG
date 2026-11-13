@@ -4,9 +4,12 @@
 //! BP-06 adds `index`, `generations`, `rollback` and `gc`; BP-07 adds `explain file` and `show`; BP-08
 //! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`; BP-10 adds `watch`,
 //! `status`, `snapshot`, `snapshots` and `restore`; BP-11 moves `search` and `outline` onto the tool API
-//! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`.
+//! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`;
+//! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon.
 
 mod config_cmd;
+mod daemon_cmd;
+mod doctor_cmd;
 mod explain_cmd;
 mod index_cmd;
 mod tools_cmd;
@@ -57,10 +60,10 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Any tool with raw JSON arguments
   tools [--profile core|full] [--json]
                  The pinned tool definitions, their version and hash
-  mcp [--profile core|full]
-                 Serve the tools over MCP on stdio
+  mcp [--profile core|full] [--no-daemon]
+                 Serve the tools over MCP on stdio, through the shared daemon (started if needed)
   Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
-  [--require-fresh] [--worktree] [--json]. Exit codes: 0 results, 1 none, 2 invalid parameters,
+  [--require-fresh] [--worktree] [--no-daemon] [--json]. They use the daemon when it is running. Exit codes: 0 results, 1 none, 2 invalid parameters,
   3 not found, 4 index unavailable or not fresh, 5 internal error.
 
   watch [PATH] [--once] [--workspace W]
@@ -72,6 +75,13 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  List snapshots
   restore SNAPSHOT [--repo PATH]
                  Restore the working tree to a snapshot (the current state is snapshotted first)
+  daemon start|stop|status [--json]|run|service
+                 The per-user daemon: one shared index for every agent, an indexer at background
+                 priority that keeps overlays current; `service` prints a launchd or systemd unit
+  doctor [PATH] [--json]
+                 Check permissions, watcher limits, disk space, index health and versions
+  update BINARY [--sig FILE] [--allow-downgrade]
+                 Install a signed release binary (verified against the pinned release key)
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
@@ -85,6 +95,10 @@ fn main() -> ExitCode {
     if args == ["__parse-worker"] {
         // Parser worker: stdout carries frames, so nothing else may start (SEC-002).
         return cerag_parse::worker_main();
+    }
+    if args == ["daemon", "__indexer"] {
+        // The indexer lowers its priority before any thread starts (BP-12).
+        return ExitCode::from(cerag_daemon::indexer::main().clamp(0, 255) as u8);
     }
     let _telemetry = start_telemetry();
     let command = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
@@ -137,6 +151,9 @@ fn run(args: &[&str]) -> ExitCode {
         ["call", rest @ ..] => tools_cmd::call(rest),
         ["tools", rest @ ..] => tools_cmd::list(rest),
         ["mcp", rest @ ..] => tools_cmd::mcp(rest),
+        ["daemon", rest @ ..] => daemon_cmd::daemon(rest),
+        ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
+        ["update", rest @ ..] => daemon_cmd::update_cmd(rest),
         ["watch", rest @ ..] => worktree_cmd::watch(rest),
         ["status", rest @ ..] => worktree_cmd::status(rest),
         ["snapshot", rest @ ..] => worktree_cmd::snapshot(rest),

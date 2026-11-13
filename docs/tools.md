@@ -148,7 +148,8 @@ architecture questions are treated as Concept until the graph and repository map
 
 ## MCP (TOOL-040 to TOOL-047, TOOL-060)
 
-`cerag mcp [--repo DIR] [--profile core|full]` serves stdio.
+`cerag mcp [--repo DIR] [--profile core|full] [--no-daemon]` serves stdio. Since BP-12 it is a thin
+client of the per-user daemon, which every agent shares (`docs/daemon.md`).
 
 - **2026-07-28.** `server/discover` reports both supported versions and the manifest version and hash
   (`_meta["cerag/tools"]`). Every request carries its version and capabilities in `_meta`, and every

@@ -619,17 +619,24 @@ pub fn ingest_with<S: SegmentStore>(
         _ => build_shards(store, lexical_inputs)?,
     };
     let rec = rec.with_indexes(BTreeMap::from([("lexical".to_string(), shards)]));
-    let state = catalog.publish_with(
+    // Everything the generation refers to is durable before the generation is (BP-12: one batched
+    // flush instead of a sync per segment).
+    store.flush()?;
+    let published = catalog.publish_with(
         &rec,
         &opts.ref_name,
         current.as_ref().map(|s| s.version),
         before_commit,
-    )?;
+    );
+    // Another process may have published this same generation meanwhile (BP-12: the daemon's indexer
+    // and `cerag index` both index HEAD).
+    let (state, adopted) = catalog.adopt_if_same(published, &opts.repo_name, &opts.ref_name, &rec.id)?;
     catalog.observe(&opts.repo_name, &opts.ref_name, &commit)?;
-    let moved = current
-        .as_ref()
-        .map(|s| s.generation != state.generation)
-        .unwrap_or(true);
+    let moved = !adopted
+        && current
+            .as_ref()
+            .map(|s| s.generation != state.generation)
+            .unwrap_or(true);
     let generation = catalog
         .generation(&state.generation)?
         .ok_or_else(|| IndexError::Corrupt("published generation vanished".into()))?;

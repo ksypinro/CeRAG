@@ -227,6 +227,17 @@ impl Catalog {
         Ok(None)
     }
 
+    /// SQLite's quick integrity check: `ok`, or the problems found (`cerag doctor`, BP-12).
+    pub fn integrity_check(&self) -> Result<String> {
+        self.with(|c| {
+            let mut stmt = c.prepare("PRAGMA quick_check")?;
+            let rows: Vec<String> = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows.join("; "))
+        })
+    }
+
     /// Every generation ID in the catalogue.
     pub fn all_generation_ids(&self) -> Result<Vec<String>> {
         self.with(|c| {
@@ -305,6 +316,28 @@ impl Catalog {
             tx.commit()?;
             Ok(state)
         })
+    }
+
+    /// Resolves a lost compare-and-swap race. When `result` is a conflict and the ref now points at
+    /// `generation` anyway, another writer (the daemon's indexer, or a concurrent `cerag index`)
+    /// published the same generation first: generation IDs are derived from content, so the work is done.
+    /// Returns the ref state and whether it was adopted from the other writer; any other conflict stays
+    /// an error.
+    pub fn adopt_if_same(
+        &self,
+        result: Result<RefState>,
+        repo: &str,
+        ref_name: &str,
+        generation: &str,
+    ) -> Result<(RefState, bool)> {
+        match result {
+            Ok(s) => Ok((s, false)),
+            Err(conflict @ CatalogError::Conflict { .. }) => match self.resolve(repo, ref_name)? {
+                Some(s) if s.generation == generation => Ok((s, true)),
+                _ => Err(conflict),
+            },
+            Err(e) => Err(e),
+        }
     }
 
     /// Points a ref at an existing generation of the same repository (compare-and-swap).

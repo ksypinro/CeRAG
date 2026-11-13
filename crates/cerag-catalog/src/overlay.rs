@@ -257,7 +257,9 @@ pub fn update_overlay<S: SegmentStore>(
     })
     .with_indexes(indexes)
     .with_base(base.id.clone());
-    let state = catalog.publish(&rec, &ref_name, current.as_ref().map(|s| s.version))?;
+    store.flush()?;
+    let published = catalog.publish(&rec, &ref_name, current.as_ref().map(|s| s.version));
+    let (state, _) = catalog.adopt_if_same(published, &opts.repo_name, &ref_name, &rec.id)?;
     let generation = catalog
         .generation(&state.generation)?
         .ok_or_else(|| IndexError::Corrupt("published overlay vanished".into()))?;

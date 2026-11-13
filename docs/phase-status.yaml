@@ -63,10 +63,10 @@ exited:
     merged: 2026-11-13
     open_items:
       - Save-to-searchable at class M and snapshot/restore on the three pilot repositories (D12); measured so far on 20,000 files (overlay p95 583 ms)
-      - Base indexing writes one fsync per segment (20,000 small files took 374 s); batch or pack segment writes
-      - Index the new HEAD in the background after large checkouts instead of processing every changed file on the watch loop
+      - "Resolved in BP-12: base indexing wrote one fsync per segment (20,000 small files took 374 s); batched durability takes 35 s"
+      - "Index the new HEAD in the background after large checkouts instead of processing every changed file on the watch loop (since BP-12 this runs in the daemon's background indexer, not in the process that answers queries)"
   - phase: BP-11
-    merged: pending
+    merged: 2026-11-13
     open_items:
       - "Tool-selection accuracy of at least 0.90 across three agent harnesses, and the core profile beating B0 on context precision and tokens per task, are measured in BP-13 (labelled set: eval/sets/tool-selection.jsonl)"
       - "Latency p50 slightly over NFR-001 on a loaded M1 (5,728-file corpus): literal search 54.5 ms and regex 66.7 ms against 50, outline 29.7 ms against 15, repo_map 228.8 ms against 200; cache file records and fact segments per generation, re-measure on an idle machine and the pilot repositories (D12)"
@@ -75,3 +75,13 @@ exited:
       - "The router query set was written alongside the rules (0.982); a held-out set from agent traces (EVAL-060) is the real measure"
       - "Batched inputs (TOOL-063), goal-aware pruning (TOOL-065), progressive disclosure (TOOL-062), history modes diff and cochange (BP-16), and opening a citation at a commit other than the scope's"
       - "Trust class R1 needs the code host's review rules (BP-23, BP-24); local mode labels repository content R2"
+  - phase: BP-12
+    merged: pending
+    open_items:
+      - "Release signing key: create the minisign key pair, store the secret key as MINISIGN_SECRET_KEY, and pin the public key in RELEASE_KEYS and scripts/install.sh; until then `cerag update` refuses (SEC-044 verified in code and tests only)"
+      - "macOS code signing and notarisation need an Apple Developer account and its secrets; the workflow skips them with a warning"
+      - "The four-platform release workflow and the air-gapped bundle have not run yet; a manual workflow run is the first test (the ubuntu-22.04-arm runner must be available to the repository)"
+      - "Install-to-first-result measured on macOS (2.4 s) and, from this phase, on Linux in CI; not on a clean WSL 2 machine"
+      - "Idle CPU measured over 10 seconds (0.1%); a day of normal work is not measured. Memory measured on 8.85 million lines and 14,726 files (daemon 437 MB, indexer peak 831 MB); a full class M repository (100,000 files) and the pilot repositories (D12) are not"
+      - "On battery, overlays update at most every 10 seconds, so save-to-searchable exceeds ING-061's 2 seconds there"
+      - "Linux builds target glibc 2.35 (ubuntu-22.04); a static musl build would also cover older distributions"

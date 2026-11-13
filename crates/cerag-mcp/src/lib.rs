@@ -14,7 +14,7 @@
 //! comes from tool arguments and the server's configuration, and pagination state from signed cursors.
 //! It uses no Roots, Sampling or Logging.
 
-use cerag_api::Api;
+use cerag_api::Operations;
 use cerag_tools::CallContext;
 use cerag_tools::tools::{NAMESPACE, TOOLS_VERSION, annotations, manifest_hash, output_schema};
 use rmcp::model::{
@@ -39,10 +39,10 @@ pub fn versions() -> Vec<ProtocolVersion> {
     vec![ProtocolVersion::V_2025_11_25, ProtocolVersion::V_2026_07_28]
 }
 
-/// The MCP server over an [`Api`].
+/// The MCP server over any [`Operations`]: the engine in this process, or the shared local daemon.
 #[derive(Clone)]
 pub struct Server {
-    api: Arc<Api>,
+    api: Arc<dyn Operations>,
     tools: Arc<Vec<Tool>>,
 }
 
@@ -56,7 +56,7 @@ impl std::fmt::Debug for Server {
 
 impl Server {
     /// A server for `api`.
-    pub fn new(api: Api) -> Self {
+    pub fn new(api: impl Operations + 'static) -> Self {
         let tools = api
             .definitions()
             .into_iter()
@@ -179,7 +179,7 @@ impl ServerHandler for Server {
 }
 
 /// Serves MCP over stdio until the client closes the connection (local mode, TOOL-040).
-pub fn serve_stdio(api: Api) -> std::io::Result<()> {
+pub fn serve_stdio(api: impl Operations + 'static) -> std::io::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
         let server = rmcp::serve_server(Server::new(api), rmcp::transport::stdio())
@@ -194,7 +194,7 @@ pub fn serve_stdio(api: Api) -> std::io::Result<()> {
 }
 
 /// Serves MCP over any byte stream pair (tests and embedding).
-pub async fn serve<R, W>(api: Api, read: R, write: W) -> std::io::Result<()>
+pub async fn serve<R, W>(api: impl Operations + 'static, read: R, write: W) -> std::io::Result<()>
 where
     R: tokio::io::AsyncRead + Send + Unpin + 'static,
     W: tokio::io::AsyncWrite + Send + Unpin + 'static,

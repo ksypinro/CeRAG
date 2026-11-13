@@ -197,6 +197,11 @@ pub struct ShardCache(std::sync::Mutex<Vec<(String, ShardView)>>);
 const SHARD_CACHE_GENERATIONS: usize = 4;
 
 impl ShardCache {
+    /// Drops every decoded generation.
+    pub fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     fn get(&self, index: &Index, generation: &str) -> ViewResult<ShardView> {
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pos) = c.iter().position(|(g, _)| g == generation) {

@@ -247,3 +247,40 @@ fn unsafe_paths_are_skipped_and_counted() {
         ["ok.txt"]
     );
 }
+
+#[test]
+fn concurrent_ingests_of_the_same_commit_all_succeed() {
+    // The daemon's indexer and `cerag index` can index HEAD at the same moment (BP-12). Whoever loses
+    // the ref's compare-and-swap finds the same generation published and adopts it.
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    sample_repo(&src);
+    let dir = tmp.path().join("idx");
+    Index::open(&dir).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(6));
+    let results: Vec<_> = (0..6)
+        .map(|_| {
+            let (src, dir, barrier) = (src.clone(), dir.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                let repo = Repo::open(&src).unwrap();
+                let idx = Index::open(&dir).unwrap();
+                barrier.wait();
+                ingest(&repo, &idx.store, &idx.catalog, &opts("main")).map(|r| (r.generation.id, r.moved))
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .collect();
+    let ok: Vec<_> = results
+        .iter()
+        .map(|r| r.as_ref().unwrap_or_else(|e| panic!("{e}")))
+        .collect();
+    assert!(ok.iter().all(|(id, _)| *id == ok[0].0), "one generation");
+    assert_eq!(
+        ok.iter().filter(|(_, moved)| *moved).count(),
+        1,
+        "one writer moved the ref"
+    );
+}
