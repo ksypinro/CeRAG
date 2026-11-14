@@ -1,4 +1,405 @@
-//! Symbol table, module resolvers, link tables and graph traversal.
+//! The link step: symbol table, module resolvers, link tables and graph traversal (BP-14).
 //!
-//! Owned by build phase(s) BP-14 in `implementation-plan.md`. This crate is an
-//! empty placeholder until the owning phase lands.
+//! The link step turns per-file facts (BP-08) into a graph of definitions, references, calls, imports
+//! and type hierarchy, with a precision tier on every edge (GRA-010), and keeps it incremental:
+//!
+//! 1. **Summaries** ([`summary`]): what other files can see of each file, with an interface hash per
+//!    symbol. Cached in the segment store under the facts key.
+//! 2. **Symbol table** ([`symtab`]) over every summary, plus the module resolvers ([`modules`]).
+//! 3. **Hierarchy pass**: each type's declared supertypes, from class headers.
+//! 4. **Resolution** ([`resolve`]), per file. Results are cached with the queries they made and the
+//!    answers they got. A cached result is reused while the file's facts are unchanged and every query
+//!    still has the same answer, so a body-only edit re-resolves only the edited file (INC-011, INC-092).
+//! 5. **Link table** ([`table`]): columnar, per generation, with a reverse index; [`traverse`] walks it.
+
+pub mod model;
+pub mod modules;
+pub mod resolve;
+pub mod summary;
+pub mod symtab;
+pub mod table;
+pub mod traverse;
+
+pub use model::{EdgeKind, Evidence, LINK_VERSION, NodeKind, Tier};
+pub use modules::{Family, ModuleIndex, is_manifest};
+pub use table::{LinkStats, LinkTable};
+
+use cerag_cas::{SegmentKey, SegmentStore};
+use cerag_facts::{FactSegment, ParseStatus, Precision};
+use resolve::{FileLinks, Resolver};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
+use summary::{FileSummary, summarise};
+use symtab::{Ctx, Query, SymbolTable};
+use table::{EdgeRow, Flow, Nodes, Unresolved, node_kind_code};
+
+/// A file to link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileInput {
+    /// Path.
+    pub path: String,
+    /// Key of its facts segment.
+    pub facts: SegmentKey,
+}
+
+/// Errors.
+#[derive(Debug)]
+pub enum LinkError {
+    /// The segment store failed.
+    Store(cerag_cas::CasError),
+    /// A facts segment is missing.
+    MissingFacts(String),
+}
+
+impl std::fmt::Display for LinkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LinkError::Store(e) => write!(f, "segment store: {e}"),
+            LinkError::MissingFacts(p) => write!(f, "facts segment missing for {p}"),
+        }
+    }
+}
+
+impl std::error::Error for LinkError {}
+
+impl From<cerag_cas::CasError> for LinkError {
+    fn from(e: cerag_cas::CasError) -> Self {
+        LinkError::Store(e)
+    }
+}
+
+/// What a link did.
+#[derive(Debug, Clone)]
+pub struct LinkReport {
+    /// The table.
+    pub table: LinkTable,
+    /// Files whose references were resolved (cache misses).
+    pub resolved_files: u32,
+    /// Files whose cached resolution was reused.
+    pub reused_files: u32,
+    /// Summaries built (the rest came from the cache).
+    pub summaries_built: u32,
+    /// The cache segments this link used (summaries and memos): kept alive by the generation so that
+    /// garbage collection does not make the next link a full one.
+    pub cache: Vec<SegmentKey>,
+    /// Time taken.
+    pub elapsed: Duration,
+}
+
+/// A cached file resolution with the queries it depends on.
+#[derive(Debug, Serialize, Deserialize)]
+struct Memo {
+    deps: Vec<(Query, u64)>,
+    links: FileLinks,
+}
+
+fn summary_key(input: &FileInput, pkg: &summary::PackageId) -> SegmentKey {
+    let pkg = format!("{}|{}|{}|{}", pkg.manager, pkg.name, pkg.version, pkg.root);
+    SegmentKey::of_content(
+        "cerag-link summary v1",
+        &[
+            input.path.as_bytes(),
+            b"\0",
+            &input.facts.0,
+            pkg.as_bytes(),
+            &LINK_VERSION.to_le_bytes(),
+        ]
+        .concat(),
+    )
+}
+
+fn memo_key(input: &FileInput, manifest_hash: u64) -> SegmentKey {
+    SegmentKey::of_content(
+        "cerag-link memo v1",
+        &[
+            input.path.as_bytes(),
+            b"\0",
+            &input.facts.0,
+            &manifest_hash.to_le_bytes(),
+            &LINK_VERSION.to_le_bytes(),
+        ]
+        .concat(),
+    )
+}
+
+fn empty_facts(language: &str) -> FactSegment {
+    FactSegment {
+        version: cerag_facts::FACTS_VERSION,
+        language: language.to_string(),
+        tier: 0,
+        extractor: String::new(),
+        precision: Precision::Syntax,
+        outline: Vec::new(),
+        occurrences: Vec::new(),
+        imports: Vec::new(),
+        scopes: Vec::new(),
+        comments: Vec::new(),
+        strings: Vec::new(),
+        regions: Vec::new(),
+        parse_status: ParseStatus::default(),
+        line_table: vec![0],
+    }
+}
+
+fn parallel<T: Send, R: Send>(items: Vec<T>, threads: usize, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let threads = threads.max(1);
+    if threads == 1 || items.len() < 64 {
+        return items.into_iter().map(f).collect();
+    }
+    let chunk = items.len().div_ceil(threads);
+    let mut parts: Vec<Vec<T>> = Vec::new();
+    let mut items = items;
+    while !items.is_empty() {
+        let rest = items.split_off(chunk.min(items.len()));
+        parts.push(items);
+        items = rest;
+    }
+    std::thread::scope(|s| {
+        let handles: Vec<_> = parts
+            .into_iter()
+            .map(|p| {
+                let f = &f;
+                s.spawn(move || p.into_iter().map(f).collect::<Vec<R>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("link worker panicked"))
+            .collect()
+    })
+}
+
+/// Links a generation's files. `manifests` holds the content of manifest files ([`is_manifest`]).
+pub fn link<S: SegmentStore>(
+    store: &S,
+    inputs: &[FileInput],
+    manifests: &BTreeMap<String, Vec<u8>>,
+) -> Result<LinkReport, LinkError> {
+    let started = Instant::now();
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let modules = ModuleIndex::new(inputs.iter().map(|i| i.path.as_str()), manifests);
+    // 1. Summaries.
+    let summaries = parallel(
+        inputs.to_vec(),
+        threads,
+        |input| -> Result<(FileSummary, bool, SegmentKey), LinkError> {
+            // The family needs the language, which needs the facts; the package needs the family. Try the
+            // likely families' keys first, from the extension, to avoid loading facts on a cache hit.
+            let ext_family = match input.path.rsplit('.').next().unwrap_or("") {
+                "py" | "pyi" => Family::Python,
+                "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" => Family::Js,
+                "go" => Family::Go,
+                "rs" => Family::Rust,
+                "java" | "kt" | "kts" => Family::Jvm,
+                "cs" => Family::CSharp,
+                "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => Family::C,
+                _ => Family::Other,
+            };
+            let pkg = modules.package_of(&input.path, ext_family);
+            let key = summary_key(&input, &pkg);
+            if let Some(s) = store.get::<FileSummary>(&key)? {
+                return Ok((s, false, key));
+            }
+            let facts: FactSegment = store
+                .get(&input.facts)?
+                .ok_or_else(|| LinkError::MissingFacts(input.path.clone()))?;
+            let s = summarise(&input.path, &facts, &pkg);
+            store.put(&key, &s)?;
+            Ok((s, true, key))
+        },
+    );
+    let mut files = Vec::with_capacity(summaries.len());
+    let mut summaries_built = 0;
+    let mut cache = Vec::with_capacity(inputs.len() * 2);
+    for r in summaries {
+        let (s, built, key) = r?;
+        summaries_built += built as u32;
+        files.push(s);
+        cache.push(key);
+    }
+    let facts_of: HashMap<String, SegmentKey> = inputs.iter().map(|i| (i.path.clone(), i.facts)).collect();
+    let mut table = SymbolTable::new(files, modules);
+    // 2. Hierarchy pass.
+    let mut supers = HashMap::new();
+    {
+        let ctx = Ctx::new(&table);
+        for fi in 0..table.files.len() as u32 {
+            if table.files[fi as usize].syms.iter().all(|s| s.supers.is_empty()) {
+                continue;
+            }
+            let empty = empty_facts(&table.files[fi as usize].language);
+            let r = Resolver::new(&ctx, fi, &empty);
+            for (ty, sups) in r.supertypes() {
+                supers.insert(ty, sups);
+            }
+        }
+    }
+    table.set_hierarchy(supers);
+    // 3. Nodes: every file and every symbol, known from the summaries before resolution.
+    let mut nodes = Nodes::default();
+    let paths: Vec<String> = table.files.iter().map(|f| f.path.clone()).collect();
+    for (fi, f) in table.files.iter().enumerate() {
+        nodes.key.push(f.key());
+        nodes.kind.push(0);
+        nodes.file.push(fi as u32);
+        nodes
+            .name
+            .push(f.path.rsplit('/').next().unwrap_or(&f.path).to_string());
+        nodes.qualified.push(f.path.clone());
+        nodes.line.push(1);
+    }
+    for (fi, f) in table.files.iter().enumerate() {
+        for s in &f.syms {
+            nodes.key.push(s.key.clone());
+            nodes.kind.push(node_kind_code(NodeKind::Symbol(s.kind)));
+            nodes.file.push(fi as u32);
+            nodes.name.push(s.name.clone());
+            nodes.qualified.push(s.qualified.clone());
+            nodes.line.push(s.at.line);
+        }
+    }
+    let index: HashMap<&str, u32> = nodes
+        .key
+        .iter()
+        .enumerate()
+        .map(|(i, k)| (k.as_str(), i as u32))
+        .collect();
+    // 4. Resolution, memoised with early cutoff. Each worker turns its file's result into compact rows
+    // at once, so per-file results (with their key strings) never accumulate in memory.
+    let manifest_hash = table.modules.manifest_hash;
+    let jobs: Vec<u32> = (0..table.files.len() as u32).collect();
+    let rows = |fi: u32, l: &FileLinks| -> (Vec<EdgeRow>, Vec<Unresolved>, Vec<Flow>) {
+        let ids: Vec<Option<u32>> = l.keys.iter().map(|k| index.get(k.as_str()).copied()).collect();
+        let edges = l
+            .edges
+            .iter()
+            .filter_map(|e| {
+                let (s, d) = (ids[e.src as usize]?, ids[e.dst as usize]?);
+                Some((
+                    s,
+                    d,
+                    e.kind,
+                    e.tier,
+                    fi,
+                    e.at.range.start,
+                    e.at.range.end,
+                    e.at.line,
+                ))
+            })
+            .collect();
+        let unresolved = l
+            .unresolved
+            .iter()
+            .filter_map(|u| {
+                Some(Unresolved {
+                    src: ids[u.src as usize]?,
+                    name: u.name.clone(),
+                    qualifier: u.qualifier.clone(),
+                    reason: u.reason.clone(),
+                    file: fi,
+                    line: u.at.line,
+                })
+            })
+            .collect();
+        let flows = l
+            .flows
+            .iter()
+            .map(|(d, u)| Flow {
+                file: fi,
+                def_line: d.line,
+                def_start: d.range.start,
+                use_line: u.line,
+                use_start: u.range.start,
+            })
+            .collect();
+        (edges, unresolved, flows)
+    };
+    type Out = (
+        Vec<EdgeRow>,
+        Vec<Unresolved>,
+        Vec<Flow>,
+        resolve::ResolveStats,
+        bool,
+        SegmentKey,
+    );
+    let results = parallel(jobs, threads, |fi| -> Result<Out, LinkError> {
+        let path = &table.files[fi as usize].path;
+        let input = FileInput {
+            path: path.clone(),
+            facts: facts_of[path],
+        };
+        let mk = memo_key(&input, manifest_hash);
+        if let Some(m) = store.get::<Memo>(&mk)?
+            && table.still_valid(&m.deps)
+        {
+            let (e, u, f) = rows(fi, &m.links);
+            return Ok((e, u, f, m.links.stats, false, mk));
+        }
+        let facts: FactSegment = store
+            .get(&input.facts)?
+            .ok_or_else(|| LinkError::MissingFacts(path.clone()))?;
+        let ctx = Ctx::new(&table);
+        let links = Resolver::new(&ctx, fi, &facts).run();
+        let memo = Memo {
+            deps: ctx.into_deps(),
+            links,
+        };
+        // A changed answer means a new memo under the same key; the store keeps the first write, so the
+        // memo is replaced by deleting it first.
+        store.delete(&mk)?;
+        store.put(&mk, &memo)?;
+        let (e, u, f) = rows(fi, &memo.links);
+        Ok((e, u, f, memo.links.stats, true, mk))
+    });
+    let (mut resolved_files, mut reused_files) = (0, 0);
+    let mut edges = Vec::new();
+    let mut unresolved = Vec::new();
+    let mut flows = Vec::new();
+    let mut stats = LinkStats {
+        files: table.files.len() as u32,
+        symbols: (nodes.key.len() - table.files.len()) as u32,
+        ..LinkStats::default()
+    };
+    for r in results {
+        let (e, u, f, st, fresh, mk) = r?;
+        cache.push(mk);
+        if fresh {
+            resolved_files += 1;
+        } else {
+            reused_files += 1;
+        }
+        stats.refs += st.refs;
+        stats.refs_resolved += st.resolved;
+        stats.refs_candidate += st.candidate;
+        stats.refs_local += st.local;
+        stats.refs_external += st.external;
+        stats.refs_unresolved += st.unresolved;
+        edges.extend(e);
+        unresolved.extend(u);
+        flows.extend(f);
+    }
+    drop(index);
+    let t = LinkTable::assemble(model::extractor(), paths, nodes, edges, unresolved, flows, stats);
+    Ok(LinkReport {
+        table: t,
+        resolved_files,
+        reused_files,
+        summaries_built,
+        cache,
+        elapsed: started.elapsed(),
+    })
+}
+
+/// Stores a link table and returns its key (content-addressed).
+pub fn store_table<S: SegmentStore>(store: &S, t: &LinkTable) -> Result<SegmentKey, LinkError> {
+    let bytes = cerag_cas::payload(t)?;
+    let key = SegmentKey::of_content("cerag-link table v1", &bytes);
+    store.put(&key, t)?;
+    Ok(key)
+}
+
+/// Loads a link table.
+pub fn load_table<S: SegmentStore>(store: &S, key: &SegmentKey) -> Result<Option<LinkTable>, LinkError> {
+    Ok(store.get::<LinkTable>(key)?.map(LinkTable::with_index))
+}

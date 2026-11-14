@@ -6,13 +6,14 @@
 //! `status`, `snapshot`, `snapshots` and `restore`; BP-11 moves `search` and `outline` onto the tool API
 //! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`;
 //! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon; BP-57
-//! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`.
+//! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`.
 
 mod config_cmd;
 mod daemon_cmd;
 mod debug_cmd;
 mod doctor_cmd;
 mod explain_cmd;
+mod graph_cmd;
 mod index_cmd;
 mod tools_cmd;
 mod worktree_cmd;
@@ -80,6 +81,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
   daemon start|stop|status [--json]|run|service
                  The per-user daemon: one shared index for every agent, an indexer at background
                  priority that keeps overlays current; `service` prints a launchd or systemd unit
+  graph stats|show|refs|callers|callees|supers|subs|path|unresolved|cycles [NAME [NAME]]
+                 [--depth N] [--min-tier resolved|candidate] [--limit N]
+                 Inspect the syntactic graph: definitions, references, calls, imports, hierarchy
   doctor [PATH] [--json]
                  Check permissions, watcher limits, disk space, index health and versions
   update BINARY [--sig FILE] [--allow-downgrade]
@@ -169,6 +173,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["mcp", rest @ ..] => tools_cmd::mcp(rest),
         ["daemon", rest @ ..] => daemon_cmd::daemon(rest),
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
+        ["graph", rest @ ..] => graph_cmd::graph(rest),
         ["replay", rest @ ..] => debug_cmd::replay(rest),
         ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
         ["debug", "info", rest @ ..] => debug_cmd::info(rest),

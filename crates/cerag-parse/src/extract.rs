@@ -266,7 +266,9 @@ pub(crate) fn extract_tree(
 
     // One pass: identifiers, comments, strings, errors.
     // (range, text, in member position: `a.b`, `a->b`, `obj.method()`), never resolved against local scopes.
-    let mut idents: Vec<(Range, String, bool)> = Vec::new();
+    // (range, text, qualifier): the qualifier is `Some` for a name in member position, holding the text
+    // of what it is accessed on (`self`, `os.path`, `Foo`), empty when that is not a simple expression.
+    let mut idents: Vec<(Range, String, Option<String>)> = Vec::new();
     let mut cursor = root.walk();
     let mut depth = 0u32;
     loop {
@@ -290,7 +292,7 @@ pub(crate) fn extract_tree(
                 idents.push((
                     rng(&n, base),
                     text(src, &n).to_string(),
-                    is_member(cursor.field_name(), &n),
+                    member_qualifier(cursor.field_name(), &n, src),
                 ));
                 descend = false;
             }
@@ -591,7 +593,11 @@ pub(crate) fn extract_tree(
                 role.insert(*r, Role::Import);
             }
         }
-        let members: HashSet<Range> = idents.iter().filter(|i| i.2).map(|i| i.0).collect();
+        let members: HashSet<Range> = idents.iter().filter(|i| i.2.is_some()).map(|i| i.0).collect();
+        let qualifiers: HashMap<Range, String> = idents
+            .iter()
+            .filter_map(|(r, _, q)| q.clone().map(|q| (*r, q)))
+            .collect();
         for s in &seg.outline {
             role.insert(s.name_range, Role::Def);
         }
@@ -613,6 +619,7 @@ pub(crate) fn extract_tree(
                 name,
                 enclosing: None,
                 binding: None,
+                qualifier: qualifiers.get(&r).cloned(),
             })
             .collect();
         occ.sort_by_key(|o| o.range);
@@ -625,21 +632,62 @@ pub(crate) fn extract_tree(
     Ok(seg)
 }
 
-/// Whether an identifier is in member position: the field of `a.b`, or the method name of a call with
-/// a receiver. Such names are not looked up in local scopes.
-fn is_member(field: Option<&str>, n: &Node) -> bool {
-    match field {
-        Some("attribute" | "property" | "field") => true,
-        Some("method" | "name") => n.parent().is_some_and(|p| {
-            ["receiver", "object", "expression", "scope", "operand"]
-                .iter()
-                .any(|f| {
-                    p.child_by_field_name(f)
-                        .is_some_and(|c| c.end_byte() <= n.start_byte())
-                })
-        }),
-        _ => false,
+/// Fields that hold what a member is accessed on, across grammars.
+const QUALIFIER_FIELDS: [&str; 9] = [
+    "package",
+    "object",
+    "receiver",
+    "operand",
+    "value",
+    "expression",
+    "scope",
+    "path",
+    "argument",
+];
+
+/// The node before `n` in one of [`QUALIFIER_FIELDS`] of its parent.
+fn qualifier_node<'t>(n: &Node<'t>) -> Option<Node<'t>> {
+    let p = n.parent()?;
+    QUALIFIER_FIELDS
+        .iter()
+        .filter_map(|f| p.child_by_field_name(f))
+        .find(|c| c.end_byte() <= n.start_byte())
+}
+
+/// For an identifier in member position (the field of `a.b`, the method name of a call with a
+/// receiver, the name of `Foo::bar`), the text it is accessed on: `Some("")` when that is not a short
+/// simple expression. `None` when the identifier is not a member. Members are not looked up in local
+/// scopes; the link step resolves them through their qualifier (BP-14).
+fn member_qualifier(field: Option<&str>, n: &Node, src: &[u8]) -> Option<String> {
+    let clean = |q: String| -> String {
+        let simple = q.len() <= 120
+            && q.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '$' | '\\' | '@'));
+        if simple { q } else { String::new() }
+    };
+    // Swift: `a.b` is (navigation_expression a (navigation_suffix b)); Kotlin: (navigation_expression a b).
+    if let Some(p) = n.parent() {
+        let receiver = match p.kind() {
+            "navigation_suffix" => p.prev_named_sibling(),
+            "navigation_expression" => n.prev_named_sibling(),
+            _ => None,
+        };
+        if let Some(q) = receiver {
+            return Some(clean(text(src, &q).split_whitespace().collect::<String>()));
+        }
     }
+    let member = match field {
+        Some("attribute" | "property" | "field") => true,
+        Some("method" | "name") => qualifier_node(n).is_some(),
+        _ => false,
+    };
+    if !member {
+        return None;
+    }
+    let q = qualifier_node(n)
+        .map(|q| text(src, &q).split_whitespace().collect::<String>())
+        .unwrap_or_default();
+    Some(clean(q))
 }
 
 /// The body of a definition: its `body` field, or a child or grandchild of a body kind.

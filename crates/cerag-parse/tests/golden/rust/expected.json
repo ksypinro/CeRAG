@@ -42,15 +42,12 @@
   "precision": "syntax",
   "regions": [],
   "resolved_sample": [
-    "Error@L23 -> L20",
     "Store@L30 -> L14",
     "key@L37 -> L36",
     "found@L39 -> L37",
     "Backend@L43 -> L26",
     "Store@L43 -> L14",
     "key@L45 -> L44",
-    "Store@L56 -> L14",
-    "new@L56 -> L32",
     "check@L57 -> L49",
     "s@L57 -> L56"
   ],

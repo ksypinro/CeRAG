@@ -94,7 +94,7 @@ exited:
       - "On Codex, B1 keeps the read-only shell, which cannot be removed, so B1 there is CERAG plus a shell"
       - "\"Task success no worse\" is tested as not significantly worse and within 5 points; a formal non-inferiority test needs more tasks than the private set will have"
   - phase: BP-57
-    merged: pending
+    merged: 2026-11-14
     open_items:
       - "Recorder overhead: the default ring mode is within noise of the recorder turned off; bundle mode adds about 85 µs per call, which is 8.5% of a 1 ms call on the test fixture and under 1% of the measured tool latencies. The 5% criterion is met in the default mode only"
       - "Decision records cover `search` (route, candidates, fused, page) and the cap of every tool; `symbol` and `repo_map` ranking are not yet explained. Context-pack, citation and verifier records arrive with BP-19, BP-20 and BP-38"
@@ -103,3 +103,12 @@ exited:
       - "`wrong route` is detected from a labelled route or from a near miss on another route, not by trying every route"
       - "The budget guard lives in the evaluation harness, the only place that calls a paid model today; the model gateway (BP-29) must use the same ledger file"
       - "The issue finder is tested on seeded faults; it has not yet read a real failed agent run (first in the BP-58 rehearsal)"
+  - phase: BP-14
+    merged: pending
+    open_items:
+      - "Accuracy is measured on annotated fixtures for all ten Tier 1 languages (precision and recall 1.000 after fixes), but the fixtures were written alongside the resolver; BP-21 measures accuracy on the pilot repositories (D12) with independent labels"
+      - "Types do not flow through variables: `x = Foo(); x.bar()` gives `bar` as a candidate set (at most 8), and calls with more matches are unresolved. On the 1.1-million-line cargo-registry corpus most use edges are candidates; precise indexers (BP-45) and BP-21's measurements decide where that matters"
+      - "Rust `impl Trait for Type` does not yet produce IMPLEMENTS edges (the impl block is not a facts symbol)"
+      - "Per-name import aliases are only partly kept by the facts (TypeScript `B as C`, Rust groups); dynamic calls are unresolved call sites without their string keys"
+      - "Every link reads every file's summary and re-checks every cached file's queries; cost is proportional to the repository, not the change. Measured on corpora up to 14,726 files; a class M repository (100,000 files) is not measured"
+      - "The graph is not yet used by the read tools or ranking: `references`, `callers` and impact arrive with BP-15 and BP-16; `cerag graph` is for inspection"

@@ -13,14 +13,15 @@
   "lines": 39,
   "occurrence_roles": {
     "call": 9,
-    "def": 16,
+    "def": 17,
     "impl": 2,
     "import": 11,
-    "none": 25
+    "none": 24
   },
   "outline": [
     "L1 package com.acme.cart :: package com.acme.cart",
     "L8 class Cart :: class Cart(private val owner: String) : Base(), Countable // A shopping cart.",
+    "L8 property Cart.owner [private] :: private val owner: String // A shopping cart.",
     "L9 property Cart.items [private] :: private val items = mutableListOf<Item>()",
     "L11 method Cart.add :: fun add(item: Item): Boolean",
     "L17 method Cart.total [internal] :: internal fun total(): Int",
@@ -41,14 +42,13 @@
   "resolved_sample": [
     "Countable@L8 -> L24",
     "items@L12 -> L9",
-    "add@L12 -> L11",
     "items@L17 -> L9",
     "Cart@L20 -> L8",
     "Cart@L20 -> L8",
     "Cart@L31 -> L8",
     "Cart@L37 -> L8"
   ],
-  "scopes": 17,
+  "scopes": 18,
   "strings": 2,
   "tier": 1
 }

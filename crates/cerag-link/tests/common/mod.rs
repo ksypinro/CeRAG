@@ -1,0 +1,70 @@
+//! Helpers: parse files into a memory store and link them; read annotated fixtures.
+
+#![allow(dead_code)]
+
+use cerag_cas::{MemoryStore, SegmentKey, SegmentStore};
+use cerag_link::{FileInput, LinkReport, is_manifest, link};
+use cerag_parse::{Job, Overrides, Registry, worker::run_job};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Parses `files` (path, content) into `store` and links them.
+pub fn link_files(store: &MemoryStore, files: &[(String, String)]) -> LinkReport {
+    let reg = Registry::builtin();
+    let mut inputs = Vec::new();
+    let mut manifests = BTreeMap::new();
+    for (path, src) in files {
+        if is_manifest(path) {
+            manifests.insert(path.clone(), src.as_bytes().to_vec());
+            continue;
+        }
+        let Some(lang) = reg.detect(path, Some(src.as_bytes()), &Overrides::default()) else {
+            continue;
+        };
+        let facts = run_job(&Job {
+            path: path.clone(),
+            language: Some(lang.name.clone()),
+            bytes: src.as_bytes().to_vec(),
+            occurrences: true,
+            timeout_ms: 10_000,
+        })
+        .unwrap();
+        let key = SegmentKey::of_content("test facts", format!("{path}\0{src}").as_bytes());
+        store.put(&key, &facts).unwrap();
+        inputs.push(FileInput {
+            path: path.clone(),
+            facts: key,
+        });
+    }
+    link(store, &inputs, &manifests).unwrap()
+}
+
+/// Every file under `dir`, as (relative path, content).
+pub fn read_dir(dir: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let rel = p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+                if rel != "README.md" {
+                    out.push((rel, std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The fixture directory of a language.
+pub fn fixture(lang: &str) -> Vec<(String, String)> {
+    read_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(lang),
+    )
+}

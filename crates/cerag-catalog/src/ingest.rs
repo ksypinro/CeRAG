@@ -122,6 +122,8 @@ pub struct IngestReport {
     pub scanned: u64,
     /// Problems that did not stop the ingest, such as an invalid `.cerag.yaml`.
     pub warnings: Vec<String>,
+    /// The link step, when it ran (not when an identical generation's graph was reused).
+    pub graph: Option<crate::graph::GraphReport>,
 }
 
 /// A blob's scan as stored in the segment store.
@@ -579,6 +581,7 @@ pub fn ingest_with<S: SegmentStore>(
         hard_cap,
     } = process_entries(repo, store, entries, &inputs, &opts.isolation, warnings)?;
     let lexical_inputs = lexical_docs(repo, store, &mut files, hard_cap)?;
+    let link_files = files.clone();
     let root = manifest::build(store, files)?;
 
     let mut h = blake3::Hasher::new_derive_key("cerag ingest config hash v1");
@@ -598,12 +601,14 @@ pub fn ingest_with<S: SegmentStore>(
         layers: {
             let mut l = manifest_only_layers();
             l.insert("facts".into(), crate::generation::LayerState::Ready);
+            l.insert("graph".into(), crate::generation::LayerState::Ready);
             l
         },
         extractor_set: format!(
-            "{};facts/{}",
+            "{};facts/{};link/{}",
             cerag_classify::extractor_id(),
-            cerag_parse::Registry::builtin().hash()
+            cerag_parse::Registry::builtin().hash(),
+            cerag_link::LINK_VERSION
         ),
         config_hash,
         model_versions: BTreeMap::new(),
@@ -614,11 +619,38 @@ pub fn ingest_with<S: SegmentStore>(
     let probe = rec
         .clone()
         .with_indexes(BTreeMap::from([("lexical".to_string(), Vec::new())]));
-    let shards = match catalog.generation(&probe.id)? {
-        Some(existing) if existing.indexes.contains_key("lexical") => existing.indexes["lexical"].clone(),
+    let existing = catalog.generation(&probe.id)?;
+    let shards = match &existing {
+        Some(e) if e.indexes.contains_key("lexical") => e.indexes["lexical"].clone(),
         _ => build_shards(store, lexical_inputs)?,
     };
-    let rec = rec.with_indexes(BTreeMap::from([("lexical".to_string(), shards)]));
+    // The graph layer (BP-14): reused from an identical generation, else linked (incrementally).
+    let mut graph_report = None;
+    let graph: Vec<(String, Vec<String>)> = match &existing {
+        Some(e) if e.indexes.contains_key(crate::graph::GRAPH_INDEX) => {
+            [crate::graph::GRAPH_INDEX, crate::graph::GRAPH_CACHE_INDEX]
+                .iter()
+                .filter_map(|k| e.indexes.get(*k).map(|v| (k.to_string(), v.clone())))
+                .collect()
+        }
+        _ => {
+            let span = cerag_telemetry::spans::internal("index", "link");
+            let _e = span.enter();
+            let g = crate::graph::build(repo, store, &link_files)?;
+            tracing::debug!(
+                files = g.stats.files,
+                edges = g.stats.edges,
+                resolved_files = g.resolved_files,
+                ms = g.elapsed.as_millis() as u64,
+                "linked"
+            );
+            graph_report = Some(g);
+            crate::graph::indexes(&g).to_vec()
+        }
+    };
+    let mut indexes = BTreeMap::from([("lexical".to_string(), shards)]);
+    indexes.extend(graph);
+    let rec = rec.with_indexes(indexes);
     // Everything the generation refers to is durable before the generation is (BP-12: one batched
     // flush instead of a sync per segment).
     store.flush()?;
@@ -655,6 +687,7 @@ pub fn ingest_with<S: SegmentStore>(
         skipped,
         scanned,
         warnings,
+        graph: graph_report,
     })
 }
 

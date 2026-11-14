@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the segment layout or the meaning of a field changes.
-pub const FACTS_VERSION: u32 = 1;
+pub const FACTS_VERSION: u32 = 2;
 
 /// A half-open byte range `[start, end)` into the blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -217,6 +217,9 @@ pub struct Occurrence {
     pub enclosing: Option<u32>,
     /// The binding it resolves to inside this file: (scope, binding index).
     pub binding: Option<(u32, u32)>,
+    /// For a name in member position (`a.b`, `recv.m()`, `Foo::bar`), the text it is accessed on;
+    /// empty when that is not a simple expression. `None` for other names (version 2).
+    pub qualifier: Option<String>,
 }
 
 /// An import or export statement.

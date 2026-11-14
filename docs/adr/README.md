@@ -32,3 +32,4 @@ Every technology choice in `implementation-plan.md` Section 5.3 and every open d
 | [0014](0014-lexical-index.md) | Lexical index: in-house trigram and BM25F shards in the segment store | Accepted |
 | [0015](0015-mcp-sdk.md) | MCP protocol layer: the official Rust SDK (`rmcp`) | Accepted |
 | [0016](0016-local-daemon.md) | Local daemon: one per user over a Unix socket, a separate background indexer, minisign updates | Accepted |
+| [0017](0017-link-step.md) | The link step: syntactic resolution with tiers, memoised queries with early cutoff | Accepted |

@@ -21,6 +21,7 @@ cerag-classify.workspace = true
 cerag-core.workspace = true
 cerag-daemon.workspace = true
 cerag-git.workspace = true
+cerag-link.workspace = true
 cerag-mcp.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true

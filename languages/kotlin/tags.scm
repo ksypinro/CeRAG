@@ -10,6 +10,8 @@
 (function_declaration name: (identifier) @name) @definition.function
 (secondary_constructor "constructor" @name) @definition.constructor
 (class_body (property_declaration (variable_declaration (identifier) @name)) @definition.property)
+; Primary-constructor properties: `class User(val name: String)` (BP-14).
+(class_parameter ["val" "var"] (identifier) @name) @definition.property
 (source_file (property_declaration (variable_declaration (identifier) @name)) @definition.property)
 (type_alias type: (identifier) @name) @definition.type_alias
 

@@ -1,0 +1,1 @@
+[{"directory": "/build/shop", "file": "/build/shop/src/main.c", "arguments": ["cc", "-I/build/shop/include", "-c", "src/main.c"]}]
