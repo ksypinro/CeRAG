@@ -242,13 +242,21 @@ pub fn update_overlay<S: SegmentStore>(
         base.indexes.get("lexical").cloned().unwrap_or_default(),
     );
     indexes.insert("overlay".to_string(), vec![overlay_key.to_hex()]);
+    // The working tree's graph: the link step over the overlay manifest. Only changed files and their
+    // dependents are re-resolved; the rest comes from the link cache (BP-14).
+    let graph = crate::graph::build_for_root(repo, store, &root)?;
+    indexes.extend(crate::graph::indexes(&graph));
     let rec = GenerationRecord::new(NewGeneration {
         repo: opts.repo_name.clone(),
         commit: head_commit,
         parent: current.as_ref().map(|s| s.generation.clone()),
         kind: GenerationKind::Overlay,
         root_manifest: root,
-        layers: base.layers.clone(),
+        layers: {
+            let mut l = base.layers.clone();
+            l.insert("graph".into(), crate::generation::LayerState::Ready);
+            l
+        },
         extractor_set: base.extractor_set.clone(),
         config_hash: base.config_hash.clone(),
         model_versions: base.model_versions.clone(),

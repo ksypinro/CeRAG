@@ -1,0 +1,327 @@
+//! The per-generation link table (GRA-003, GRA-005): columnar nodes and edges, edges sorted by source
+//! with a reverse index by destination.
+
+use crate::model::{EdgeKind, NodeKind, Tier};
+use cerag_facts::SymbolKind;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Counts for a link.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStats {
+    /// Files linked.
+    pub files: u32,
+    /// Symbols.
+    pub symbols: u32,
+    /// Edges.
+    pub edges: u32,
+    /// Edges by tier: resolved, candidate.
+    pub resolved_edges: u32,
+    /// Candidate edges.
+    pub candidate_edges: u32,
+    /// References and calls considered.
+    pub refs: u32,
+    /// Resolved to one target.
+    pub refs_resolved: u32,
+    /// Resolved to a candidate set.
+    pub refs_candidate: u32,
+    /// Bound to a local or parameter.
+    pub refs_local: u32,
+    /// To an external module.
+    pub refs_external: u32,
+    /// Not resolved.
+    pub refs_unresolved: u32,
+    /// Import cycles found (GRA-030).
+    pub import_cycles: u32,
+}
+
+/// Columnar nodes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nodes {
+    /// Stable keys.
+    pub key: Vec<String>,
+    /// 0 for files, else 1 + the symbol kind's position in `SymbolKind::ALL`.
+    pub kind: Vec<u8>,
+    /// File index.
+    pub file: Vec<u32>,
+    /// Name.
+    pub name: Vec<String>,
+    /// Qualified name.
+    pub qualified: Vec<String>,
+    /// 1-based line of the name.
+    pub line: Vec<u32>,
+}
+
+/// Columnar edges, sorted by (source, kind, destination).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edges {
+    /// Source node.
+    pub src: Vec<u32>,
+    /// Destination node.
+    pub dst: Vec<u32>,
+    /// Kind, as its position in `EdgeKind::ALL`.
+    pub kind: Vec<u8>,
+    /// Tier (0 inferred, 1 candidate, 2 resolved, 3 exact).
+    pub tier: Vec<u8>,
+    /// Evidence file.
+    pub file: Vec<u32>,
+    /// Evidence byte start.
+    pub start: Vec<u32>,
+    /// Evidence byte end.
+    pub end: Vec<u32>,
+    /// Evidence line.
+    pub line: Vec<u32>,
+}
+
+/// An unresolved call site (GRA-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unresolved {
+    /// Calling node.
+    pub src: u32,
+    /// Called name.
+    pub name: String,
+    /// Its qualifier.
+    pub qualifier: String,
+    /// Why.
+    pub reason: String,
+    /// File.
+    pub file: u32,
+    /// Line.
+    pub line: u32,
+}
+
+/// A definition-use pair for a local or parameter (GRA-034).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flow {
+    /// File.
+    pub file: u32,
+    /// Definition line.
+    pub def_line: u32,
+    /// Definition byte start.
+    pub def_start: u32,
+    /// Use line.
+    pub use_line: u32,
+    /// Use byte start.
+    pub use_start: u32,
+}
+
+/// The link table of one generation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkTable {
+    /// Format version.
+    pub version: u32,
+    /// Extractor recorded on every edge (GRA-003).
+    pub extractor: String,
+    /// File paths; node `i < files.len()` is file `i`.
+    pub files: Vec<String>,
+    /// Nodes.
+    pub nodes: Nodes,
+    /// Edges.
+    pub edges: Edges,
+    /// `out[n]..out[n + 1]` are node `n`'s outgoing edges.
+    pub out: Vec<u32>,
+    /// Edge indices sorted by (destination, kind, source).
+    pub rev: Vec<u32>,
+    /// `inc[n]..inc[n + 1]` index `rev` for node `n`'s incoming edges.
+    pub inc: Vec<u32>,
+    /// Unresolved call sites.
+    pub unresolved: Vec<Unresolved>,
+    /// Definition-use pairs.
+    pub flows: Vec<Flow>,
+    /// Import cycles: each a list of file indices (GRA-030).
+    pub cycles: Vec<Vec<u32>>,
+    /// Counts.
+    pub stats: LinkStats,
+    #[serde(skip)]
+    index: HashMap<String, u32>,
+}
+
+/// One edge, read from the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EdgeView {
+    /// Edge index.
+    pub id: u32,
+    /// Source node.
+    pub src: u32,
+    /// Destination node.
+    pub dst: u32,
+    /// Kind.
+    pub kind: EdgeKind,
+    /// Tier.
+    pub tier: Tier,
+    /// Evidence file index.
+    pub file: u32,
+    /// Evidence line.
+    pub line: u32,
+    /// Evidence byte range start.
+    pub start: u32,
+    /// Evidence byte range end.
+    pub end: u32,
+}
+
+/// An edge before assembly: (source, destination, kind, tier, file, start, end, line).
+pub(crate) type EdgeRow = (u32, u32, EdgeKind, Tier, u32, u32, u32, u32);
+
+fn tier_code(t: Tier) -> u8 {
+    t as u8
+}
+
+fn tier_of(c: u8) -> Tier {
+    [Tier::Inferred, Tier::Candidate, Tier::Resolved, Tier::Exact][c.min(3) as usize]
+}
+
+/// Encodes a node kind.
+pub fn node_kind_code(k: NodeKind) -> u8 {
+    match k {
+        NodeKind::File => 0,
+        NodeKind::Symbol(s) => 1 + SymbolKind::ALL.iter().position(|(x, _)| *x == s).unwrap_or(0) as u8,
+    }
+}
+
+impl LinkTable {
+    /// Builds the indexes that are not stored (call after decoding).
+    pub fn with_index(mut self) -> Self {
+        self.index = self
+            .nodes
+            .key
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.clone(), i as u32))
+            .collect();
+        self
+    }
+
+    /// Number of nodes.
+    pub fn len(&self) -> usize {
+        self.nodes.key.len()
+    }
+
+    /// Whether the table has no nodes.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.key.is_empty()
+    }
+
+    /// A node by key.
+    pub fn find(&self, key: &str) -> Option<u32> {
+        self.index.get(key).copied()
+    }
+
+    /// Nodes whose name or qualified name equals `name`.
+    pub fn find_name(&self, name: &str) -> Vec<u32> {
+        (0..self.len() as u32)
+            .filter(|&i| self.nodes.name[i as usize] == name || self.nodes.qualified[i as usize] == name)
+            .collect()
+    }
+
+    /// A node's kind.
+    pub fn node_kind(&self, n: u32) -> NodeKind {
+        match self.nodes.kind[n as usize] {
+            0 => NodeKind::File,
+            k => NodeKind::Symbol(SymbolKind::ALL[(k - 1) as usize].0),
+        }
+    }
+
+    /// A node's path.
+    pub fn node_path(&self, n: u32) -> &str {
+        &self.files[self.nodes.file[n as usize] as usize]
+    }
+
+    /// One edge.
+    pub fn edge(&self, e: u32) -> EdgeView {
+        let i = e as usize;
+        EdgeView {
+            id: e,
+            src: self.edges.src[i],
+            dst: self.edges.dst[i],
+            kind: EdgeKind::ALL[self.edges.kind[i] as usize],
+            tier: tier_of(self.edges.tier[i]),
+            file: self.edges.file[i],
+            line: self.edges.line[i],
+            start: self.edges.start[i],
+            end: self.edges.end[i],
+        }
+    }
+
+    /// A node's outgoing edges.
+    pub fn out_edges(&self, n: u32) -> impl Iterator<Item = EdgeView> + '_ {
+        let (a, b) = (self.out[n as usize], self.out[n as usize + 1]);
+        (a..b).map(move |e| self.edge(e))
+    }
+
+    /// A node's incoming edges.
+    pub fn in_edges(&self, n: u32) -> impl Iterator<Item = EdgeView> + '_ {
+        let (a, b) = (self.inc[n as usize], self.inc[n as usize + 1]);
+        (a..b).map(move |i| self.edge(self.rev[i as usize]))
+    }
+
+    /// Assembles a table from nodes and unsorted edges.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn assemble(
+        extractor: String,
+        files: Vec<String>,
+        nodes: Nodes,
+        mut edges: Vec<EdgeRow>,
+        unresolved: Vec<Unresolved>,
+        flows: Vec<Flow>,
+        mut stats: LinkStats,
+    ) -> Self {
+        edges.sort_by_key(|e| (e.0, e.2, e.1, e.4, e.5));
+        edges.dedup_by_key(|e| (e.0, e.1, e.2, e.4, e.5));
+        let n = nodes.key.len();
+        let mut cols = Edges::default();
+        let mut out = vec![0u32; n + 1];
+        for e in &edges {
+            out[e.0 as usize + 1] += 1;
+            cols.src.push(e.0);
+            cols.dst.push(e.1);
+            cols.kind
+                .push(EdgeKind::ALL.iter().position(|k| *k == e.2).unwrap_or(0) as u8);
+            cols.tier.push(tier_code(e.3));
+            cols.file.push(e.4);
+            cols.start.push(e.5);
+            cols.end.push(e.6);
+            cols.line.push(e.7);
+        }
+        for i in 0..n {
+            out[i + 1] += out[i];
+        }
+        let mut rev: Vec<u32> = (0..edges.len() as u32).collect();
+        rev.sort_by_key(|&e| (cols.dst[e as usize], cols.kind[e as usize], cols.src[e as usize]));
+        let mut inc = vec![0u32; n + 1];
+        for &e in &rev {
+            inc[cols.dst[e as usize] as usize + 1] += 1;
+        }
+        for i in 0..n {
+            inc[i + 1] += inc[i];
+        }
+        stats.edges = edges.len() as u32;
+        stats.resolved_edges = cols
+            .tier
+            .iter()
+            .filter(|&&t| t == tier_code(Tier::Resolved))
+            .count() as u32;
+        stats.candidate_edges = cols
+            .tier
+            .iter()
+            .filter(|&&t| t == tier_code(Tier::Candidate))
+            .count() as u32;
+        let mut t = LinkTable {
+            version: crate::model::LINK_VERSION,
+            extractor,
+            files,
+            nodes,
+            edges: cols,
+            out,
+            rev,
+            inc,
+            unresolved,
+            flows,
+            cycles: Vec::new(),
+            stats,
+            index: HashMap::new(),
+        };
+        t.cycles = crate::traverse::import_cycles(&t);
+        t.stats.import_cycles = t.cycles.len() as u32;
+        t.with_index()
+    }
+}

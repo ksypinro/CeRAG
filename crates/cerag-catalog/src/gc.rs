@@ -58,12 +58,19 @@ pub fn collect<S: SegmentStore>(catalog: &Catalog, store: &S, policy: GcPolicy) 
             .root()
             .ok_or_else(|| IndexError::Corrupt(format!("generation {id} has a malformed root")))?;
         mark(store, &root, &mut live)?;
-        for k in rec.indexes.values().flatten() {
-            live.insert(
-                SegmentKey::from_hex(k).ok_or_else(|| {
+        for (name, keys) in &rec.indexes {
+            for k in keys {
+                let key = SegmentKey::from_hex(k).ok_or_else(|| {
                     IndexError::Corrupt(format!("generation {id} has a malformed index key"))
-                })?,
-            );
+                })?;
+                live.insert(key);
+                // The link step's cache list: keep its contents too, so the next link stays incremental.
+                if name == crate::graph::GRAPH_CACHE_INDEX
+                    && let Some(list) = store.get::<Vec<SegmentKey>>(&key)?
+                {
+                    live.extend(list);
+                }
+            }
         }
     }
     let cutoff = SystemTime::now()

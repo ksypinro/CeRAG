@@ -3,6 +3,13 @@
 (function_definition declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function
 (translation_unit (declaration declarator: (function_declarator declarator: (identifier) @name)) @definition.function)
 (translation_unit (declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function)
+; Prototypes inside include guards and conditional blocks (BP-14).
+(preproc_ifdef (declaration declarator: (function_declarator declarator: (identifier) @name)) @definition.function)
+(preproc_if (declaration declarator: (function_declarator declarator: (identifier) @name)) @definition.function)
+(preproc_else (declaration declarator: (function_declarator declarator: (identifier) @name)) @definition.function)
+(preproc_ifdef (declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function)
+(preproc_if (declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function)
+(preproc_else (declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function)
 (struct_specifier name: (type_identifier) @name body: (_)) @definition.struct
 (union_specifier name: (type_identifier) @name body: (_)) @definition.struct
 (enum_specifier name: (type_identifier) @name body: (_)) @definition.enum

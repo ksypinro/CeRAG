@@ -140,6 +140,17 @@ pub fn index(args: &[&str]) -> ExitCode {
                     String::new()
                 },
             );
+            if let Some(gr) = &r.graph {
+                println!(
+                    "graph: {} files linked, {} re-resolved, {} edges ({} resolved, {} candidate) in {} ms",
+                    gr.stats.files,
+                    gr.resolved_files,
+                    gr.stats.edges,
+                    gr.stats.resolved_edges,
+                    gr.stats.candidate_edges,
+                    gr.elapsed.as_millis()
+                );
+            }
             let s = &g.stats;
             let classes: Vec<String> = s.classes.iter().map(|(k, v)| format!("{v} {k}")).collect();
             if !classes.is_empty() {

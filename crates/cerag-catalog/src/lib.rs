@@ -10,6 +10,7 @@
 pub mod catalog;
 pub mod gc;
 pub mod generation;
+pub mod graph;
 pub mod ingest;
 pub mod manifest;
 pub mod overlay;
