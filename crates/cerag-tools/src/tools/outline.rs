@@ -25,9 +25,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "outline",
         title: "Outline a file or directory",
-        description: "Lists a file's symbols (classes, functions, methods) with signatures, line ranges and \
-ids, nested by depth; for a directory, each file's top-level symbols. Use it before reading a file, then \
-open a symbol by id. Use search to find code elsewhere. Example: {\"path\": \"src/app.py\"}",
+        description: "Lists the symbols of a file with signatures, line ranges and ids; for a directory, each file's top-level symbols. Use it before reading a file, then open a symbol by id. Example: {\"path\": \"src/app.py\"}",
         input: object(props, &["path"]),
         core: true,
     }
@@ -115,6 +113,7 @@ pub(super) fn symbol_item(
             depth: depth_of(f, s),
             language: Some(f.language.clone()),
             tier: f.tier,
+            uses: None,
         },
         score: None,
         reason: None,

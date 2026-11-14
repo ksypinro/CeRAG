@@ -109,8 +109,8 @@ files whose queries it changed.
 - a neighbourhood summary.
 
 Every operation takes a depth, a node count, a time limit and a minimum tier (GRA-011), and reports
-when it was truncated. `cerag graph` exposes them for inspection. The agent tools (`references` and
-the rest) arrive with BP-15.
+when it was truncated. The `references`, `graph` and `dependencies` tools (BP-15, `docs/tools.md`) are
+built on them. `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself.
 
 ## Evidence
 

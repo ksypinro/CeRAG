@@ -1,7 +1,7 @@
 //! The per-generation link table (GRA-003, GRA-005): columnar nodes and edges, edges sorted by source
 //! with a reverse index by destination.
 
-use crate::model::{EdgeKind, NodeKind, Tier};
+use crate::model::{EdgeKind, NodeKind, Rule, Tier};
 use cerag_facts::SymbolKind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -71,6 +71,19 @@ pub struct Edges {
     pub end: Vec<u32>,
     /// Evidence line.
     pub line: Vec<u32>,
+    /// The rule that produced the edge, as its position in `Rule::ALL` (GRA-082).
+    pub rule: Vec<u8>,
+}
+
+/// An import of a module outside the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct External {
+    /// Importing file.
+    pub file: u32,
+    /// The module specifier as written.
+    pub specifier: String,
+    /// Line of the import.
+    pub line: u32,
 }
 
 /// An unresolved call site (GRA-031).
@@ -130,6 +143,12 @@ pub struct LinkTable {
     pub flows: Vec<Flow>,
     /// Import cycles: each a list of file indices (GRA-030).
     pub cycles: Vec<Vec<u32>>,
+    /// Imports of modules outside the repository.
+    pub externals: Vec<External>,
+    /// Manifest packages (`<manager> <name>`); index 0 is "none".
+    pub packages: Vec<String>,
+    /// The package of each file, an index into `packages`.
+    pub file_package: Vec<u32>,
     /// Counts.
     pub stats: LinkStats,
     #[serde(skip)]
@@ -157,10 +176,12 @@ pub struct EdgeView {
     pub start: u32,
     /// Evidence byte range end.
     pub end: u32,
+    /// The rule that produced it.
+    pub rule: Rule,
 }
 
-/// An edge before assembly: (source, destination, kind, tier, file, start, end, line).
-pub(crate) type EdgeRow = (u32, u32, EdgeKind, Tier, u32, u32, u32, u32);
+/// An edge before assembly: (source, destination, kind, tier, file, start, end, line, rule).
+pub(crate) type EdgeRow = (u32, u32, EdgeKind, Tier, u32, u32, u32, u32, Rule);
 
 fn tier_code(t: Tier) -> u8 {
     t as u8
@@ -226,6 +247,15 @@ impl LinkTable {
         &self.files[self.nodes.file[n as usize] as usize]
     }
 
+    /// The manifest package of a file (`<manager> <name>`), or empty.
+    pub fn file_project(&self, file: u32) -> &str {
+        self.file_package
+            .get(file as usize)
+            .and_then(|&p| self.packages.get(p as usize))
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
     /// One edge.
     pub fn edge(&self, e: u32) -> EdgeView {
         let i = e as usize;
@@ -239,6 +269,7 @@ impl LinkTable {
             line: self.edges.line[i],
             start: self.edges.start[i],
             end: self.edges.end[i],
+            rule: Rule::from_code(self.edges.rule.get(i).copied().unwrap_or(0)),
         }
     }
 
@@ -263,6 +294,8 @@ impl LinkTable {
         mut edges: Vec<EdgeRow>,
         unresolved: Vec<Unresolved>,
         flows: Vec<Flow>,
+        externals: Vec<External>,
+        projects: Vec<String>,
         mut stats: LinkStats,
     ) -> Self {
         edges.sort_by_key(|e| (e.0, e.2, e.1, e.4, e.5));
@@ -281,6 +314,7 @@ impl LinkTable {
             cols.start.push(e.5);
             cols.end.push(e.6);
             cols.line.push(e.7);
+            cols.rule.push(e.8.code());
         }
         for i in 0..n {
             out[i + 1] += out[i];
@@ -317,9 +351,23 @@ impl LinkTable {
             unresolved,
             flows,
             cycles: Vec::new(),
+            externals,
+            packages: Vec::new(),
+            file_package: Vec::new(),
             stats,
             index: HashMap::new(),
         };
+        let mut packages = vec![String::new()];
+        for p in &projects {
+            if !packages.contains(p) {
+                packages.push(p.clone());
+            }
+        }
+        t.file_package = projects
+            .iter()
+            .map(|p| packages.iter().position(|x| x == p).unwrap_or(0) as u32)
+            .collect();
+        t.packages = packages;
         t.cycles = crate::traverse::import_cycles(&t);
         t.stats.import_cycles = t.cycles.len() as u32;
         t.with_index()

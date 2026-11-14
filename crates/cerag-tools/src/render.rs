@@ -114,13 +114,33 @@ pub fn item(out: &mut String, it: &Item) {
             doc,
             depth,
             tier,
+            uses,
             ..
         } => {
             let indent = "  ".repeat(*depth as usize);
+            let counts = uses
+                .map(|u| {
+                    format!(
+                        " · {} use{}, {} caller{}{}",
+                        u.references,
+                        if u.references == 1 { "" } else { "s" },
+                        u.callers,
+                        if u.callers == 1 { "" } else { "s" },
+                        if u.candidates > 0 {
+                            format!(", {} candidate", u.candidates)
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+                .unwrap_or_default();
             let _ = writeln!(
                 out,
                 "{}",
-                header(it, &format!("{indent}{symbol_kind} {qualified} · tier {tier}"))
+                header(
+                    it,
+                    &format!("{indent}{symbol_kind} {qualified} · tier {tier}{counts}")
+                )
             );
             if !signature.is_empty() {
                 let _ = writeln!(out, "    {signature}");
@@ -203,6 +223,72 @@ pub fn item(out: &mut String, it: &Item) {
                 for (k, v) in o {
                     let _ = writeln!(out, "    {k}: {}", serde_json::to_string(v).unwrap_or_default());
                 }
+            }
+        }
+        Data::References {
+            group_by,
+            count,
+            uses,
+            ..
+        } => {
+            let n = if *count == 1 {
+                "1 use".to_string()
+            } else {
+                format!("{count} uses")
+            };
+            let _ = writeln!(out, "{}", header(it, &format!("{n} · by {group_by}")));
+            for u in uses {
+                let from = u.from.as_deref().map(|f| format!(" in {f}")).unwrap_or_default();
+                let _ = writeln!(out, "    {}:{} {} [{}]{from}", u.path, u.line, u.role, u.tier);
+                if let Some(t) = &u.text {
+                    let _ = writeln!(out, ">{:>5} | {t}", u.line);
+                }
+            }
+        }
+        Data::GraphNode {
+            id,
+            node_kind,
+            depth,
+            relation,
+            tier,
+            evidence,
+            ..
+        } => {
+            let indent = "  ".repeat(depth.saturating_sub(1) as usize);
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("{indent}{relation} {node_kind} · depth {depth} · {tier}")
+                )
+            );
+            let _ = writeln!(out, "    {id} · via {evidence}");
+        }
+        Data::Dependency {
+            target,
+            dependency_kind,
+            direction,
+            imports,
+            depth,
+            via,
+            package,
+        } => {
+            let pkg = package.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!(
+                        "{direction} {dependency_kind} · {imports} import{} · depth {depth}{pkg}",
+                        if *imports == 1 { "" } else { "s" }
+                    )
+                )
+            );
+            let _ = writeln!(out, "    {target}");
+            if !via.is_empty() {
+                let _ = writeln!(out, "    via {}", via.join(", "));
             }
         }
     }

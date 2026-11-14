@@ -28,9 +28,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "repo_map",
         title: "Map the repository",
-        description: "Summarises the repository: projects, languages, entry points, and the key files with \
-their main signatures, fitted to a budget. Call it first in unfamiliar code. Use tree for one directory, \
-outline for one file. Example: {\"focus\": \"src\"}",
+        description: "Summarises the repository: projects, languages, entry points and key files with signatures, fitted to a budget. Call it first in unfamiliar code; tree lists a single directory. Example: {\"focus\": \"src\"}",
         input: object(props, &[]),
         core: true,
     }

@@ -1,14 +1,15 @@
-# Read tools, the MCP server and the CLI (BP-11)
+# Read tools, the MCP server and the CLI (BP-11, BP-15)
 
-What every agent sees: eight read-only tools behind one result envelope. They are served over MCP and
-from the shell with the same operations and schemas.
+What every agent sees: eleven read-only tools behind one result envelope, eight of them in the `core`
+profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
+the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
 
 | Crate | Role |
 |---|---|
 | `cerag-tools` | Tools, envelope, scope and freshness, router v0, cursors, the pinned manifest |
 | `cerag-api` | The operation API both transports use: profiles, structured and text output, exit codes, spans |
 | `cerag-mcp` | MCP server on the official Rust SDK ([ADR 0015](adr/0015-mcp-sdk.md)), revisions 2026-07-28 and 2025-11-25 ([ADR 0010](adr/0010-mcp-revision.md)) |
-| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools`, `mcp` |
+| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `repo-map`, `index-status`, `explain`, `call`, `tools`, `mcp` |
 
 ## Tools
 
@@ -19,15 +20,18 @@ from the shell with the same operations and schemas.
 | `search` | ● | Find code or text; `auto` routes by the query's shape | `query`, `mode`, `paths`, `languages`, `exclude`, `kinds`, `ignore_case`, `limit`, `detail` |
 | `outline` | ● | Symbols of a file, or top-level symbols of a directory | `path`, `depth`, `kinds`, `detail` |
 | `open` | ● | Line-numbered content of a path, range, citation or symbol id | `target`, `context_lines`, `elide`, `detail` |
-| `symbol` | ● | A symbol's definition, signature and documentation, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
+| `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
+| `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
 | `history` | ● | Commits that changed a target (`log`, following renames), or `blame` | `target`, `mode`, `since`, `until`, `limit` |
+| `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `limit` |
+| `dependencies` |  | Files and external modules a file or directory imports, or what imports it | `target`, `direction`, `transitive`, `external`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
 the repository comes from the server's configuration (TOOL-041).
 
-- **Profiles** (TOOL-001, TOOL-047). `core` has seven tools; `references` joins it in BP-15. `full` adds
-  `index_status`.
+- **Profiles** (TOOL-001, TOOL-047). `core` has eight tools and is ~3,000 tokens under the conservative
+  estimator, exactly the budget (see below). `full` adds `graph`, `dependencies` and `index_status`.
 - **Names** are namespaced on the protocol as `cerag_<tool>` (SEC-043). Both forms are accepted.
 - **Annotations.** Every tool is read-only, non-destructive, idempotent and closed-world (TOOL-013,
   TOOL-042).
@@ -52,12 +56,13 @@ the repository comes from the server's configuration (TOOL-041).
 }
 ```
 
-Full schema: `docs/tools/envelope.schema.json`. Each tool declares a compact output schema listing the
-required envelope fields, which keeps the core profile within its token budget.
+Full schema: `docs/tools/envelope.schema.json`. From tools 1.1.0 each tool declares the output schema
+`{"type": "object"}` and the envelope's required fields are published only in that file. Repeating them on
+every tool cost ~230 tokens of the core profile's 3,000, which `references` needed.
 
 **Data blocks** (TOOL-008, C-02). Repository-derived values appear only in `results` and `near`. Each
 item carries a trust class and a typed `data` payload: `location`, `snippet`, `withheld`, `entry`,
-`symbol`, `commit`, `blame`, `project`, `map_file` or `status`.
+`symbol`, `commit`, `blame`, `project`, `map_file`, `status`, `references`, `graph_node` or `dependency`.
 - `notes` are CERAG's own remarks and never contain repository text.
 - File content comes only through `ContentView`: secrets redacted, invisible and bidirectional
   characters shown as `⟦U+XXXX⟧`.
@@ -166,6 +171,52 @@ client of the per-user daemon, which every agent shares (`docs/daemon.md`).
 
 Streamable HTTP for server mode comes with BP-22.
 
+## Graph tools (BP-15)
+
+They read the generation's link table (BP-14, `docs/graph.md`). A live scan has none, so they return an
+`unavailable` error that says to run `cerag index`; `symbol` then omits its counts and says why.
+
+- **`references`.** The incoming uses of a symbol, or of a file (its imports and module references):
+  - **Roles:** `call`, `reference`, `import`, `instantiate`, `inherit`, `override`.
+  - **Grouping** (`group_by`): by file (default), by enclosing symbol, or by package (`project`, from
+    the manifest that names the file's package).
+  - **Each use** carries its role, its tier, the enclosing symbol's id, and its line through
+    `ContentView` (redacted, display-safe, rendered as a gutter line).
+  - **Tiers** (GRA-011): `resolved` uses by default. Candidate uses (name matches, dynamic dispatch)
+    are counted in a note. With `min_tier=candidate` they come back in their own groups after the
+    resolved ones.
+  - **Paging** is by group; a group shows at most 30 uses and says how many there are.
+- **`graph`.** Bounded breadth-first traversal (GRA-036, SEC-054):
+  - **Limits:** depth 1 to 5, at most 2,000 nodes, 500 ms.
+  - **Each node** carries the edge followed, the weakest tier on its path, and the evidence line.
+  - **Notes** say when the traversal was truncated, and how many more nodes candidate edges would
+    reach.
+  - **`implementations`** gives the overriding methods of a method, or the subtypes of a type.
+  - **`imports` and `imported_by`** work between files; a symbol stands for its file.
+- **`dependencies`.** Over file imports, outward or inward, optionally transitive (depth 5):
+  - **Files outside the target** come with counts, the files that import them, and their package.
+  - **External modules** are the imports that resolved to nothing in the repository, at the depth of
+    the file that imports them plus one.
+  - **Versions, licences and declaring manifests** are not covered yet: they need BP-17's manifest
+    parsers.
+- **`symbol`.** Use counts from the graph: resolved uses, distinct resolved callers, and candidate uses.
+  They count only edges the index can see; with permissions (BP-24) they will count only readable code.
+
+## Explain (TOOL-021, GRA-082)
+
+`explain` is for people and evaluation tooling and is not in any profile. It is
+`cerag_tools::explain` in code and `cerag explain` on the command line:
+
+| Command | Answers |
+|---|---|
+| `cerag explain edge FROM TO` | Every edge between two symbols: kind, tier, the resolution rule and what it means, the evidence line, the extractor. Without a direct edge, the shortest path |
+| `cerag explain rank QUERY PATH [--mode M]` | Why a search result ranked where it did, from the search's own decision records: the route, the file's rank and score in each retrieval path, its fused rank, and whether the page cut it |
+| `cerag explain absent PATH` | Why a file is not in an answer: in the generation but withheld or ignored (with the classification rules), or not in it (untracked, ignored by Git, newer than the index) |
+
+Edges record the rule that produced them (link format 2): `import`, `local_scope`, `same_file`,
+`visible_scope`, `global_name`, `self_member`, `dispatch`, `type_member`, `any_member` and the rest; see
+`cerag_link::Rule`.
+
 ## CLI (TOOL-023)
 
 ```
@@ -175,13 +226,21 @@ cerag open TARGET [--context N] [--elide]
 cerag tree [PATH] [--depth N] [--class C]...
 cerag outline PATH [--depth N] [--kind K]...
 cerag symbol NAME|ID [--kind K]... [--path GLOB]
+cerag references ID|NAME|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
 cerag history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N]
+cerag graph ID|NAME|PATH --relation REL [--depth N] [--min-tier T]
+cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
 cerag repo-map [FOCUS] [--budget TOKENS]
 cerag index-status
+cerag explain edge FROM TO | explain rank QUERY PATH | explain absent PATH
 cerag call TOOL [JSON]          # raw arguments, exactly as an MCP client sends them
 cerag tools [--profile P] [--json]
 ```
 
+- **Ids, names and paths.** For `references` and `graph`, an argument with `#` or `/` is a symbol id or
+  a path (`./setup.py` for a root file); anything else is a name. `--name` is the repository's
+  catalogue name, as everywhere.
+- **Inspection.** `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself (BP-14).
 - **Common flags.** Every read tool takes `--repo DIR`, `--name REPO`, `--ref NAME`,
   `--max-tokens N`, `--cursor C`, `--require-fresh`, `--worktree` (force a live scan) and `--json`.
 - **Output.** Text by default; `--json` prints the envelope. `cerag search … --json` and
@@ -212,6 +271,12 @@ cerag tools [--profile P] [--json]
 | Freshness states, `require_fresh`, live-scan fallback | `tools.rs` `freshness_degradation_and_live_scan` |
 | MCP conformance, both revisions, over the wire format | `crates/cerag-mcp/tests/conformance.rs` |
 | CLI parity, exit codes, `cerag mcp` over stdio | `crates/cerag-cli/tests/tools.rs` |
+| `references`: roles, tiers, grouping by file, symbol and package, source lines, paging; candidates in their own groups | `crates/cerag-tools/tests/graph_tools.rs` |
+| `graph`: callers to depth 2, supertypes, implementations, overrides, imported_by, truncation notes | same |
+| `dependencies`: external modules, transitive file dependencies with depths, inbound | same |
+| `symbol` use and caller counts; errors with near ids; a live scan says it has no graph | same |
+| The graph tools in the determinism, caps and injection suites | `contract.rs` (calls list) |
+| Tool-selection set covers every tool with at least 3 labelled queries | `definitions.rs` |
 
 ## Latency
 

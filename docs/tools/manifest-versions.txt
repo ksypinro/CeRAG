@@ -1,3 +1,4 @@
 # Tool contract versions and the BLAKE3 hash of their manifest (TOOL-066, INC-073).
 # One line per released version: <TOOLS_VERSION> <hash>. A changed manifest needs a new version.
 1.0.0 507ab1078a84787b083da23a47c8dcf183d812d9e0777089008d128cb2d7a50d
+1.1.0 e9ff458dac3dfb103c221855c299d28ad184f2e354f35a83a4e51e9e4453fea0

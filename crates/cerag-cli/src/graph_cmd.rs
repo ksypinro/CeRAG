@@ -1,5 +1,5 @@
-//! `cerag graph`: inspect the syntactic graph of a generation (BP-14). Agent-facing graph tools
-//! (`references` and the rest) arrive with BP-15; this command is for people and tests.
+//! `cerag graph stats|show|path|unresolved|cycles`: inspect the syntactic graph of a generation (BP-14).
+//! `cerag graph SYMBOL --relation R` is the `graph` tool (BP-15), routed to the tool commands.
 
 use crate::index_cmd::{fail, open};
 use cerag_catalog::{graph, overlay_ref};
@@ -8,8 +8,8 @@ use cerag_link::{LinkTable, Tier};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cerag graph stats|show|refs|callers|callees|supers|subs|path|unresolved|cycles \
-[NAME [NAME]] [--repo DIR] [--name REPO] [--ref REF] [--depth N] [--min-tier resolved|candidate] [--limit N]";
+const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles [--repo DIR] [--name REPO] \
+[--ref REF] [--depth N] [--limit N]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
 
 struct Args {
     op: String,
@@ -209,38 +209,13 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                     at(&t, n),
                     t.nodes.key[n as usize]
                 );
-                let tr = match op {
-                    "show" => {
-                        let nb = traverse::neighbourhood(&t, n);
-                        println!("    out {:?}", nb.out);
-                        println!("    in  {:?}", nb.inc);
-                        continue;
-                    }
-                    "refs" => traverse::reverse_references(&t, n, lim),
-                    "callers" => traverse::callers(&t, n, lim),
-                    "callees" => traverse::callees(&t, n, lim),
-                    "supers" => traverse::hierarchy(&t, n, true, lim),
-                    "subs" => traverse::hierarchy(&t, n, false, lim),
-                    _ => {
-                        eprintln!("cerag: unknown operation `{op}`\n{USAGE}");
-                        return ExitCode::from(2);
-                    }
-                };
-                for r in &tr.reached {
-                    let e = t.edge(r.via);
-                    println!(
-                        "    {}{} [{} {}]  {}:{}",
-                        "  ".repeat(r.depth.saturating_sub(1) as usize),
-                        t.nodes.qualified[r.node as usize],
-                        e.kind.name(),
-                        r.tier.name(),
-                        t.files[e.file as usize],
-                        e.line
-                    );
+                if op != "show" {
+                    eprintln!("cerag: unknown operation `{op}`\n{USAGE}");
+                    return ExitCode::from(2);
                 }
-                if let Some(why) = tr.truncated {
-                    println!("    … truncated ({why}); raise --depth or --limit");
-                }
+                let nb = traverse::neighbourhood(&t, n);
+                println!("    out {:?}", nb.out);
+                println!("    in  {:?}", nb.inc);
             }
         }
     }

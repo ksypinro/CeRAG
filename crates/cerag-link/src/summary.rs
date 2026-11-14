@@ -75,6 +75,8 @@ pub struct FileSummary {
     pub language: String,
     /// The package or namespace declared in the file (Java, Kotlin, Go, C# namespaces), if any.
     pub package: Option<String>,
+    /// The manifest package the file belongs to, `<manager> <name>`, or empty (GRA-004).
+    pub project: String,
     /// Symbols.
     pub syms: Vec<SymSummary>,
     /// Imports.
@@ -243,6 +245,11 @@ pub fn summarise(path: &str, facts: &FactSegment, pkg: &PackageId) -> FileSummar
         path: path.to_string(),
         language: facts.language.clone(),
         package,
+        project: if pkg.manager.is_empty() {
+            String::new()
+        } else {
+            format!("{} {}", pkg.manager, pkg.name)
+        },
         interface: hash64(&refs),
         syms,
         imports,

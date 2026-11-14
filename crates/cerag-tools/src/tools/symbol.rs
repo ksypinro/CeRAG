@@ -27,9 +27,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "symbol",
         title: "Inspect a symbol",
-        description: "Returns a symbol's definition citation, signature, documentation, kind, visibility and \
-tier, by id or by exact, prefix or fuzzy name. Use it to learn what a name is before reading it; use search \
-for text that mentions a name. Example: {\"name\": \"HttpServer\"}",
+        description: "Returns a symbol's definition, signature, documentation, kind, and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
         input: object(props, &[]),
         core: true,
     }
@@ -59,7 +57,20 @@ fn ten() -> usize {
     10
 }
 
-const GRAPH_NOTE: &str = "reference and caller counts need the graph layer, which is not built yet; use `search` for textual mentions";
+const GRAPH_NOTE: &str = "reference and caller counts need the graph, which this answer does not have (a live scan, or an index from before BP-14); run `cerag index`";
+
+/// Fills in the use counts of symbol items from the graph (BP-15).
+fn with_uses(t: Option<&cerag_link::LinkTable>, it: &mut crate::envelope::Item) {
+    let (Some(t), Some(id)) = (t, it.id.clone()) else {
+        return;
+    };
+    if let Ok(nodes) = super::graph_common::nodes(t, Some(&id), None)
+        && let Some(&n) = nodes.first()
+        && let Data::Symbol { uses, .. } = &mut it.data
+    {
+        *uses = Some(super::graph_common::uses_of(t, n));
+    }
+}
 
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
@@ -90,14 +101,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             .facts(&t.file.path)
             .map_err(ToolError::internal)?
             .ok_or_else(|| ToolError::internal("facts vanished"))?;
-        page.push(symbol_item(
-            &r.view,
-            &t.file,
-            &f,
-            &f.outline[index as usize],
-            a.detail,
-        ));
-        notes.push(GRAPH_NOTE.into());
+        let graph = r.view.graph().map_err(ToolError::internal)?;
+        let mut it = symbol_item(&r.view, &t.file, &f, &f.outline[index as usize], a.detail);
+        with_uses(graph.as_deref(), &mut it);
+        page.push(it);
+        if graph.is_none() {
+            notes.push(GRAPH_NOTE.into());
+        }
         return Ok(finish(
             engine,
             ctx,
@@ -109,6 +119,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let Some(name) = a.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return Err(ToolError::param("symbol", "pass `symbol` (an id) or `name`", &[]).with_scope(r.scope));
     };
+    let graph = r.view.graph().map_err(ToolError::internal)?;
+    if graph.is_none() {
+        notes.push(GRAPH_NOTE.into());
+    }
     let mut filters = cerag_lexical::Filters {
         kinds,
         ..Default::default()
@@ -177,6 +191,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                         depth: 0,
                         language: h.language.clone(),
                         tier: h.tier,
+                        uses: None,
                     },
                     sym.line,
                     sym.end_line,
@@ -187,6 +202,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 it
             }
         };
+        with_uses(graph.as_deref(), &mut it);
         it.score = Some(round_score(h.score));
         it.reason = Some(visible(&h.reason));
         if !page.push(it) {

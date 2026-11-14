@@ -48,7 +48,7 @@ pub fn object(props: Vec<(&str, Value)>, required: &[&str]) -> Value {
 /// only `index_status` takes `repo`.
 pub fn common(paginated: bool) -> Vec<(&'static str, Value)> {
     let mut v = vec![
-        ("ref", string("Git ref.")),
+        ("ref", json!({ "type": "string" })),
         ("require_fresh", json!({ "type": "boolean" })),
         (
             "max_tokens",

@@ -1,10 +1,14 @@
 //! The read tools, their pinned definitions, and dispatch (TOOL-001, TOOL-002, TOOL-020, TOOL-042,
 //! TOOL-066).
 
+mod dependencies;
+pub(crate) mod graph_common;
+mod graph_tool;
 mod history;
 mod index_status;
 mod open;
 mod outline;
+mod references;
 mod repo_map;
 mod search;
 mod symbol;
@@ -18,7 +22,7 @@ use serde_json::{Value, json};
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.0.0";
+pub const TOOLS_VERSION: &str = "1.1.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -76,7 +80,10 @@ fn table() -> Vec<(ToolDef, Run)> {
         (outline::def(), outline::run as Run),
         (open::def(), open::run as Run),
         (symbol::def(), symbol::run as Run),
+        (references::def(), references::run as Run),
         (history::def(), history::run as Run),
+        (graph_tool::def(), graph_tool::run as Run),
+        (dependencies::def(), dependencies::run as Run),
         (index_status::def(), index_status::run as Run),
     ]
 }
@@ -90,13 +97,11 @@ pub fn definitions(profile: Profile) -> Vec<ToolDef> {
         .collect()
 }
 
-/// The compact output schema every tool declares (TOOL-011, TOOL-043). The full envelope schema is
-/// published in `docs/tools/envelope.schema.json`.
+/// The output schema every tool declares (TOOL-011, TOOL-043): an object. The full envelope schema is
+/// published in `docs/tools/envelope.schema.json`. From tools 1.1.0 the required field names are not
+/// repeated on every tool, which keeps the core profile within its 3,000 tokens with `references`.
 pub fn output_schema() -> Value {
-    json!({
-        "type": "object",
-        "required": ["scope", "results", "near", "omitted", "next_cursor", "tokens", "notes"]
-    })
+    json!({ "type": "object" })
 }
 
 /// Annotations of every read tool (TOOL-013, TOOL-042).

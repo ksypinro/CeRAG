@@ -101,6 +101,7 @@ pub struct Engine {
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
     shards: crate::view::ShardCache,
+    graphs: crate::view::GraphCache,
 }
 
 /// How long a read of `HEAD` is reused. Far below the lagging threshold, so freshness is unaffected,
@@ -144,6 +145,7 @@ impl Engine {
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),
             shards: Default::default(),
+            graphs: Default::default(),
         }
     }
 
@@ -151,6 +153,7 @@ impl Engine {
     /// when it is over its memory cap (BP-12, NFR-004).
     pub fn clear_caches(&self) {
         self.shards.clear();
+        self.graphs.clear();
         self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.heads.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -311,6 +314,7 @@ impl Engine {
             view: View::Indexed(Box::new(Indexed {
                 index: &self.index,
                 cache: &self.shards,
+                graphs: &self.graphs,
                 repo: git,
                 generation: g,
             })),

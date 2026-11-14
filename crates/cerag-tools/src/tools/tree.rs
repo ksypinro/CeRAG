@@ -25,9 +25,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "tree",
         title: "List a directory",
-        description: "Lists files and directories under a path with sizes, file counts, languages and classes \
-(source, test, generated, vendored, docs, config). Use it to see a directory's layout. Use search to find \
-code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
+        description: "Lists files and directories under a path with sizes, file counts, languages and classes. Use it to see a layout; use search to find code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
         input: object(props, &[]),
         core: true,
     }
