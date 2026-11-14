@@ -99,7 +99,6 @@ pub fn provider(cfg: &TelemetryConfig) -> Result<SdkTracerProvider, TelemetryErr
     let resource = Resource::builder()
         .with_service_name(cfg.service_name.clone())
         .build();
-    #[allow(unused_mut)]
     let mut builder = SdkTracerProvider::builder().with_resource(resource);
     if let Some(endpoint) = &cfg.otlp_endpoint {
         #[cfg(feature = "otlp")]
@@ -117,6 +116,8 @@ pub fn provider(cfg: &TelemetryConfig) -> Result<SdkTracerProvider, TelemetryErr
             "an OTLP endpoint ({endpoint}) is configured but this build has no `otlp` feature"
         )));
     }
+    // Spans also go to the run bundle when the flight recorder writes one (BP-57).
+    builder = builder.with_simple_exporter(crate::span_file::BundleSpanExporter);
     Ok(builder.build())
 }
 

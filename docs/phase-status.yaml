@@ -93,3 +93,13 @@ exited:
       - "Failure attribution has not been reviewed by a person; automatic attribution has no measured agreement yet"
       - "On Codex, B1 keeps the read-only shell, which cannot be removed, so B1 there is CERAG plus a shell"
       - "\"Task success no worse\" is tested as not significantly worse and within 5 points; a formal non-inferiority test needs more tasks than the private set will have"
+  - phase: BP-57
+    merged: pending
+    open_items:
+      - "Recorder overhead: the default ring mode is within noise of the recorder turned off; bundle mode adds about 85 µs per call, which is 8.5% of a 1 ms call on the test fixture and under 1% of the measured tool latencies. The 5% criterion is met in the default mode only"
+      - "Decision records cover `search` (route, candidates, fused, page) and the cap of every tool; `symbol` and `repo_map` ranking are not yet explained. Context-pack, citation and verifier records arrive with BP-19, BP-20 and BP-38"
+      - "Metrics cover the tool path. Queue depth, overlay size and parser failures by language (indexer side) are not recorded yet; `metrics.json` has no time series, and per-call timings are in `events.jsonl`"
+      - "Model replay works for the in-house shell harness only; external CLIs call their own model"
+      - "`wrong route` is detected from a labelled route or from a near miss on another route, not by trying every route"
+      - "The budget guard lives in the evaluation harness, the only place that calls a paid model today; the model gateway (BP-29) must use the same ledger file"
+      - "The issue finder is tested on seeded faults; it has not yet read a real failed agent run (first in the BP-58 rehearsal)"

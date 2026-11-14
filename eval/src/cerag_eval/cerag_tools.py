@@ -70,8 +70,24 @@ def server_command(workspace: Path, cerag: str | None = None, profile: str = "co
     return [resolve(cerag), "mcp", "--no-daemon", "--profile", profile, "--repo", str(workspace)]
 
 
-def server_env(home: Path) -> dict[str, str]:
-    return {"CERAG_HOME": str(home), "CERAG_NO_DAEMON": "1"}
+def server_env(home: Path, record: Path | None = None, tag: str | None = None) -> dict[str, str]:
+    """The server's environment. With `record`, the server writes its tool events, decision records, spans,
+    metrics and tool cassette into that run bundle (BP-57)."""
+    env = {"CERAG_HOME": str(home), "CERAG_NO_DAEMON": "1"}
+    if record is not None:
+        env["CERAG_RECORD"] = str(Path(record).resolve())
+        if tag:
+            env["CERAG_RECORD_TAG"] = tag
+    return env
+
+
+def build_info(cerag: str | None = None) -> dict[str, Any]:
+    """What identifies the `cerag` build: version, tools version and tool-manifest hash."""
+    try:
+        p = subprocess.run([resolve(cerag), "debug", "info", "--json"], capture_output=True, text=True, timeout=30)
+        return json.loads(p.stdout) if p.returncode == 0 else {}
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return {}
 
 
 class McpSession:
@@ -151,9 +167,9 @@ class CeragExecutor:
     writable = False
 
     def __init__(self, workspace: Path, home: Path, cerag: str | None = None,
-                 descriptions: dict[str, str] | None = None):
+                 descriptions: dict[str, str] | None = None, record: Path | None = None, tag: str | None = None):
         self.root = workspace.resolve()
-        self.session = McpSession(server_command(self.root, cerag), server_env(home), cwd=self.root)
+        self.session = McpSession(server_command(self.root, cerag), server_env(home, record, tag), cwd=self.root)
         self._defs = anthropic_tools(self.session.tools(), descriptions)
 
     def tool_defs(self) -> list[dict[str, Any]]:
@@ -175,16 +191,16 @@ def target_path(target: str) -> str:
     return t
 
 
-def mcp_config(workspace: Path, home: Path, cerag: str | None = None) -> dict[str, Any]:
+def mcp_config(workspace: Path, home: Path, cerag: str | None = None, record: Path | None = None) -> dict[str, Any]:
     """An MCP client configuration with CERAG as its only server (Claude Code's `--mcp-config`)."""
     cmd = server_command(workspace, cerag)
-    return {"mcpServers": {"cerag": {"command": cmd[0], "args": cmd[1:], "env": server_env(home)}}}
+    return {"mcpServers": {"cerag": {"command": cmd[0], "args": cmd[1:], "env": server_env(home, record)}}}
 
 
-def codex_overrides(workspace: Path, home: Path, cerag: str | None = None) -> list[str]:
+def codex_overrides(workspace: Path, home: Path, cerag: str | None = None, record: Path | None = None) -> list[str]:
     """`codex exec -c` overrides that add CERAG as an MCP server."""
     cmd = server_command(workspace, cerag)
-    env = ", ".join(f"{k} = {json.dumps(v)}" for k, v in server_env(home).items())
+    env = ", ".join(f"{k} = {json.dumps(v)}" for k, v in server_env(home, record).items())
     return ["-c", f"mcp_servers.cerag.command={json.dumps(cmd[0])}",
             "-c", f"mcp_servers.cerag.args={json.dumps(cmd[1:])}",
             "-c", f"mcp_servers.cerag.env={{{env}}}"]

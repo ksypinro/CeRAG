@@ -58,6 +58,12 @@ impl Layout {
         self.home.join("keys/cursor.key")
     }
 
+    /// Where flight-recorder dumps go (BP-57): `cerag debug bundle`, and the ring after an internal
+    /// error.
+    pub fn debug_dir(&self) -> PathBuf {
+        self.home.join("debug")
+    }
+
     /// The daemon log.
     pub fn log_file(&self) -> PathBuf {
         self.home.join("logs/daemon.log")

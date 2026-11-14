@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | Document | `implementation-plan.md` |
-| Version | 1.0 — draft for review |
-| Date | 2026-11-11 |
+| Version | 1.1 — revised for a $20 development budget |
+| Date | 2026-11-14 |
 | Implements | `requirement.md` version 0.2 (672 numbered requirements) |
 | Companion | `requirement-book.html`, which explains why each design decision was made |
-| Status | Proposed. All estimates are planning estimates until the team is staffed and stage M0 is complete. |
+| Status | Proposed. All estimates are planning estimates until the team is staffed and stage M0 is complete. Revision 1.1 caps development spend at $20, turns every stage gate into an offline gate, and moves all live model testing into one run at the end (Section 1.5). |
 
 ---
 
@@ -34,7 +34,7 @@
 
 | Term | Meaning |
 |---|---|
-| Stage | A group of phases that ends at a gate. Stages M0 to M9 match the milestones in `requirement.md` Section 20. A tenth group, "Beyond GA", holds work outside the scope of general availability. |
+| Stage | A group of phases that ends at a gate. Stages M0 to M9 match the milestones in `requirement.md` Section 20. Stage LV (diagnostics and live validation) was added in revision 1.1 and has no milestone in `requirement.md`. A further group, "Beyond GA", holds work outside the scope of general availability. |
 | Build phase | A small, self-contained unit of work with an ID of the form `BP-nn`. Each one produces something that can be demonstrated and tested on its own. |
 | Track | A stream of related phases with one owning group, for example Index or Verification. |
 | Engineer-week (ew) | One engineer working on the phase for one week. Phase effort excludes meetings, support, reviews and on-call. Section 4.3 shows how much team capacity remains for those. |
@@ -65,7 +65,7 @@ Every phase in Section 6 is written as a card with the same parts.
 
 1. **One boundary per phase.** Each phase owns one crate, service, or document set from Section 5.1, and talks to other phases only through the interfaces in Section 5.2. A phase can be re-planned, outsourced or replaced without reopening the others.
 2. **Overlap on frozen interfaces.** A phase may start before a dependency finishes once that dependency's interface is frozen and published. It cannot finish before its dependencies finish.
-3. **Every phase ends in evidence.** A demo, tests in CI, and, where the phase changes retrieval or agent behaviour, an evaluation result against B0.
+3. **Every phase ends in evidence.** A demo, tests in CI, and, where the phase changes retrieval or agent behaviour, an offline evaluation result (Section 1.5). Results that need a live model are collected once, in BP-58.
 4. **Frontier work is off by default.** Anything that comes from version 0.2's frontier extensions runs behind a feature flag and the ablation gate (`RET-040`) unless it is a protocol, safety or measurement requirement.
 5. **Security travels with the work.** Any phase that adds a trust boundary updates the threat model and adds a red-team scenario before it exits.
 
@@ -76,15 +76,67 @@ Every phase in Section 6 is written as a card with the same parts.
 - Money figures are **illustrative planning ranges**. They are labelled as such and are meant to be replaced with your own rates and supplier quotes.
 - Estimates are recalibrated at every stage gate using actual effort.
 
+### 1.5 Budget cap and deferred live evaluation (revision 1.1)
+
+Revision 1.1 changes how the plan is paid for and how it is proved. Where this section conflicts with a phase card, a stage gate or Section 7, this section wins.
+
+**The cap.** Total cash spend during development MUST NOT exceed **$20**. The cap covers model and API usage, cloud infrastructure and paid services. The dollar ranges in the phase cards and in Sections 7.2 to 7.7 describe a funded team. They are kept for reference and are not authorised spend. Section 7.9 gives the budget that applies.
+
+**Five rules follow from the cap.**
+
+1. **No paid model call before BP-58.** Every phase is built and proved without a paid model. The whole live budget is spent once, after everything is built, in the live evaluation ([BP-58](#bp-58)).
+2. **Every stage gate is an offline gate.** A stage exits on evidence that costs nothing to produce: tests, benchmarks, replays and retrieval-only evaluation. Each gate also names the live checks it defers to BP-58 (Sections 3.1 and 8.2).
+3. **Record everything, pay once.** From M2 onward every component writes logs, metrics, traces and decision records into the flight recorder ([BP-57](#bp-57)). One live run then answers the deferred questions of every stage, and every failure in it can be explained without running it again.
+4. **Fix by replay, confirm by sample.** An issue found in the live run is reproduced, fixed and verified by replaying the recorded run, at no cost. Only fixes that change what the model would have seen are confirmed on a few live tasks, from a reserved part of the budget.
+5. **Local infrastructure only.** Servers, queues, databases and sandboxes run on the development machine or within free allowances. Work that cannot be done that way is listed as post-development and needs its own budget decision.
+
+**What stands in for a live model before BP-58.**
+
+| Need | Zero-cost substitute | What it cannot show |
+|---|---|---|
+| Agent loop, orchestrator, harness adapters | A scripted model: a deterministic stand-in that plays a fixed sequence of tool calls and answers | How a real model behaves |
+| Retrieval quality | A retrieval-only benchmark: queries taken from mined tasks (issue title and body), graded against gold files and symbols | Whether an agent uses what was retrieved |
+| Embeddings and reranking | Open-weight models run on the development machine | How hosted models compare |
+| Judges, reviewers, generated tests | The scripted model for the pipeline, and hand-labelled examples for the grading logic | Judge precision |
+| Re-running after a fix | Replay of recorded tool calls and model exchanges (BP-57) | Anything after the point where the fix changes the model's input; the replay reports that point |
+| Private pilot repositories | Three public repositories pinned by commit, plus CERAG's own repository | Behaviour on unseen code: public code may be in a model's training data, and the paired comparison in BP-58 only limits the effect |
+
+**What each affected phase does now, later, and after development.** Phases not listed need no live model and no paid service.
+
+| Phase | Offline now, at no cost | Deferred to BP-58 | Post-development, outside the cap |
+|---|---|---|---|
+| BP-04 | Harness, miner, graders and statistics proved on the scripted model; the retrieval-only benchmark; at least 100 tasks mined from the pinned repositories | Baseline for B0 and B0-LC | — |
+| BP-12 | Release signing with minisign and Sigstore | — | Apple code signing and notarisation |
+| BP-13 | The offline M1 gate: retrieval-only benchmark against a ripgrep keyword baseline, a held-out router set, a lint of tool definitions | B1 against B0 with agents; tool-selection accuracy; tuning of tool descriptions | — |
+| BP-21 | Graph accuracy against ground truth; context recall and precision against gold context | Answer quality on T2 and T3 for B2 with and without context packs | — |
+| BP-22 to BP-27 | The server on a local stack in containers; a freshness soak with replayed webhook events; the permission parity suite | — | Hosted staging, the two-week soak, fleet scale |
+| BP-29 to BP-31 | The model gateway with record and replay; local open-weight embedding and reranking models; ablations of B3 to B5 on retrieval-only metrics | An end-to-end check of the chosen profile | A bake-off of hosted models |
+| BP-32 | Deterministic trials (pruning, progressive disclosure, late interaction with local models); escape tests for the code-mode sandbox | Quality of the `locate` subagent; the context-rot test | — |
+| BP-33 | Shadow replay on historical pull requests: recall of the files the developer went on to change, citation validity, latency | — | Capture from real developer sessions |
+| BP-34 | Compaction packs, poisoning tests for memory notes and the context-file policy, on fixtures | The comparison of an agent with and without CERAG tools, which is BP-58's main run | The four-week pilot with developers |
+| BP-38 to BP-40 | Deterministic gates on seeded defects; attestations; judge pipelines on the scripted model | Judge precision on a small labelled sample | — |
+| BP-41 | The verifier replayed over merged pull requests of the pinned repositories, with every block labelled | — | A non-blocking check on live pilot repositories |
+| BP-43 to BP-45 | Orchestrator, write tools, proposer and policy engine on scripted blueprints and recorded cassettes | The reference agent against shell tools only, on a small change-task sample | — |
+| BP-48 | Hybrid mode; the trace dataset format; the ranker training pipeline on synthetic traces | — | A ranker trained on BP-58 traces and later ones; online interleaving |
+| BP-49 | Every red-team scenario as a containment test with scripted attacker payloads | A small adaptive sample, if budget remains | The adaptive campaign by people and automated search |
+| BP-50 | Drills on the local stack | — | The external penetration test; load tests at fleet scale |
+| BP-51 | Review workflow, runbooks and the outcome-metrics pipeline on synthetic data | — | The write pilot and general availability |
+
+**What the cap costs.**
+
+- **Late discovery.** A problem that only a live model reveals, such as tools an agent does not choose, is found after every stage is built. The offline gates and the flight recorder reduce this risk and do not remove it (Section 8.1, risk 15).
+- **Directional results.** $20 buys tens of tasks, not hundreds. BP-58 reports direction, effect size and interval for each deferred check. A result is called significant only when its interval excludes zero (risk 16).
+- **Unproven at scale.** Hosted models, fleet-scale operation, pilots with developers and the external penetration test are not covered. Development ends at "development complete" after BP-58, not at general availability.
+
 ---
 
 ## 2. Executive summary
 
-This plan builds CodebaseEngineeringRAG (CERAG) in 51 build phases grouped into ten stages, plus 5 phases beyond general availability. The order is chosen so that every stage ends with something a team can use:
+This plan builds CodebaseEngineeringRAG (CERAG) in 53 build phases grouped into eleven stages, plus 5 phases beyond general availability. The order is chosen so that every stage ends with something a team can use:
 
 | Stage | What exists at the end |
 |---|---|
-| M0 | A measured baseline of today's agents on your repositories, a signed contract and a threat model |
+| M0 | An evaluation harness and task set that measure offline, a signed contract and a threat model (the live baseline of today's agents is measured in BP-58) |
 | M1 | A local MCP server for any coding agent, with fast lexical and symbol search over committed and uncommitted code |
 | M2 | A code graph, impact analysis, a repository map, and budgeted context packs with verified citations |
 | M3 | A shared, permission-aware team server that stays current from webhooks and can roll back in minutes |
@@ -94,19 +146,20 @@ This plan builds CodebaseEngineeringRAG (CERAG) in 51 build phases grouped into 
 | M7 | A change agent that produces verified draft pull requests |
 | M8 | Compiler-accurate navigation where it matters, runtime evidence, and rankers trained on your own traces |
 | M9 | A red-team report, a penetration test, operational drills, a write pilot, and general availability |
+| LV | A flight recorder with replay (built before M2), and one live evaluation of the finished system with a ranked, attributed issue list |
 
 **Key numbers.**
 
-- **51 build phases to general availability**, plus 5 beyond it, in 10 stages.
-- **406 engineer-weeks** of phase effort to general availability, and 52 beyond it (42 of which is scheduled into spare capacity before GA).
-- **60 weeks** from approval to general availability, about 14 months. The read-only pilot starts in week 37.
+- **53 build phases to general availability**, plus 5 beyond it, in 11 stages.
+- **415 engineer-weeks** of phase effort to general availability, and 52 beyond it (42 of which is scheduled into spare capacity before GA).
+- **63 weeks** of build on the original staffing assumptions, ending with the live evaluation (BP-58). Under the cap, pilots with developers and general availability follow development and are funded separately.
 - **Team:** up to 14 engineers plus a product and programme manager. Staffed capacity to GA is 692 engineer person-weeks and 44 PM person-weeks.
-- **Illustrative cost to GA:** $4.0 million to $4.6 million including a 20% contingency, of which people are $2.9 million at an illustrative $4,000 per engineer-week (Section 7).
+- **Cash budget:** a hard cap of **$20** on all development spend, kept for one live run at the end (Sections 1.5 and 7.9). The funded-team estimate of $4.0 million to $4.6 million in Sections 7.2 to 7.7 is reference only.
 - **Coverage:** all 672 requirements in `requirement.md` version 0.2 are assigned to at least one phase (Section 9).
 
 **Five things that shape the plan.**
 
-1. **Measure first.** The evaluation harness and baseline are built in the first four weeks (BP-04). Every stage gate is an evaluation result, not a feature list.
+1. **Measure first, pay once.** The evaluation harness is built in the first four weeks (BP-04). Every stage gate is an offline evaluation result, not a feature list. Model behaviour is measured once, on the finished system, with everything recorded (BP-57, BP-58).
 2. **Read before write.** The read path reaches real developers at M5. Write actions are opened only at M9, after the verifier has run on hundreds of human pull requests and the sandbox has been attacked.
 3. **Decide storage once.** Content-addressed segments and immutable generations are built in BP-06 and shape every later phase. Incremental updates, branch overlays, isolation and rollback all follow from that one decision.
 4. **Build safety early.** The threat model is written in M0. The local sandbox exists by week 28, long before any agent edits code. The verifier is built before the change agent.
@@ -124,19 +177,22 @@ This plan builds CodebaseEngineeringRAG (CERAG) in 51 build phases grouped into 
 
 | Stage | Name | Weeks | Phases | Effort (ew) | Goal | Gate |
 |---|---|---|---|---|---|---|
-| M0 | Foundations | 1–4 | 5 | 21 | Make every later decision measurable and settle the decisions that are expensive to change. | B0 measured on at least 100 private tasks with two agent harnesses. Contract and threat model signed. |
-| M1 | Local engine | 5–14 | 8 | 64 | Ship a local MCP server whose lexical and symbol tools beat shell search. | B1 beats B0 on context precision and tokens per task with task success no worse. Tool selection at least 0.90. |
-| M2 | Graph and context | 15–26 | 8 | 59 | Add the syntactic code graph and budgeted, cited context packs. | Graph accuracy targets met for six Tier 1 languages. Context recall at least 0.85 and precision at least 0.50 at 16k tokens. |
-| M3 | Server and production | 17–37 | 6 | 51 | Run the same index as a shared, permission-aware, event-driven service. | Freshness objectives held for two weeks in staging. Permission parity suite shows zero leaks. Rollback drill passed. |
-| M4 | Semantic layer | 25–40 | 5 | 42 | Add dense retrieval, fusion, and reranking, and keep only what passes the ablation gate. | Ablation decisions recorded for B3, B4, B5. A self-hosted embedding model qualified. |
-| M5 | Read-only release | 35–42 | 2 | 15 | Put the read path in front of real developers and measure it. | Release-stage gates 1 to 2 and 2 to 3 in requirement.md Section 17.3. |
-| M6 | Sandbox and verification | 23–44 | 7 | 62 | Build the sandbox and the independent verifier before any agent writes code. | At least 90% of seeded defects caught, tamper detection at least 0.95, false blocks at most 2% on human pull requests, zero sandbox escapes. |
-| M7 | Change agent | 40–49 | 4 | 36 | Let agents produce verified draft pull requests inside the sandbox. | Exit criteria in requirement.md Section 13.13. |
-| M8 | Precision and federation | 43–52 | 3 | 30 | Add compiler-accurate navigation, runtime evidence, and rankers trained on traces. | Precise layer attaches for at least 90% of projects with a validated build in the chosen languages. |
-| M9 | Certification and general availability | 49–60 | 3 | 26 | Prove the controls under attack and under load, then open write actions. | Release-stage gates 3 to 4 and 4 to 5 in requirement.md Section 17.3. |
+| M0 | Foundations | 1–4 | 5 | 21 | Make every later decision measurable and settle the decisions that are expensive to change. | Offline: harness proved end to end on the scripted model; at least 100 tasks mined; contract and threat model signed. Live check at BP-58: the B0 baseline. |
+| M1 | Local engine | 5–14 | 8 | 64 | Ship a local MCP server whose lexical and symbol tools beat shell search. | Offline: on the retrieval-only benchmark, lexical and symbol search beats a ripgrep keyword baseline on gold-file recall at 10 and on tokens returned; router accuracy at least 0.90 on a held-out set. Live check at BP-58: B1 against B0 with agents; tool selection at least 0.90. |
+| M2 | Graph and context | 15–26 | 8 | 59 | Add the syntactic code graph and budgeted, cited context packs. | Offline: graph accuracy targets met for six Tier 1 languages; context recall at least 0.85 and precision at least 0.50 at 16k tokens against gold context. Live check at BP-58: answer quality on T2 and T3. |
+| M3 | Server and production | 17–37 | 6 | 51 | Run the same index as a shared, permission-aware, event-driven service. | Offline: freshness objectives held through a 48-hour soak on the local stack with replayed events; permission parity suite shows zero leaks; rollback drill passed. Post-development: two weeks in hosted staging. |
+| M4 | Semantic layer | 25–40 | 5 | 42 | Add dense retrieval, fusion, and reranking, and keep only what passes the ablation gate. | Offline: ablation decisions recorded for B3, B4, B5 on retrieval-only metrics; a self-hosted embedding model qualified. Live check at BP-58: an end-to-end check of the chosen profile. |
+| M5 | Read-only release | 35–42 | 2 | 15 | Put the read path in front of real developers and measure it. | Offline: shadow replay on historical pull requests meets the recall target with 100% citation validity. Post-development: release-stage gates 1 to 2 and 2 to 3 in requirement.md Section 17.3, with real developers. |
+| M6 | Sandbox and verification | 23–44 | 7 | 62 | Build the sandbox and the independent verifier before any agent writes code. | Offline: at least 90% of seeded defects caught, tamper detection at least 0.95, false blocks at most 2% on merged human pull requests, zero sandbox escapes. Live check at BP-58: precision of the model-based judges. |
+| M7 | Change agent | 40–49 | 4 | 36 | Let agents produce verified draft pull requests inside the sandbox. | Offline: orchestrator, write tools, proposer and policy engine pass on scripted blueprints and recorded cassettes. Live check at BP-58: the exit criteria in requirement.md Section 13.13, on a small change-task sample. |
+| M8 | Precision and federation | 43–52 | 3 | 30 | Add compiler-accurate navigation, runtime evidence, and rankers trained on traces. | Offline: precise layer attaches for at least 90% of projects with a validated build in the chosen languages. Ranker training waits for BP-58 traces. |
+| M9 | Certification and general availability | 49–60 | 3 | 26 | Prove the controls under attack and under load, then open write actions. | Offline: every red-team scenario passes as a containment test; drills pass on the local stack. Post-development: penetration test, write pilot, and release-stage gates 3 to 4 and 4 to 5 in requirement.md Section 17.3. |
+| LV | Diagnostics and live validation | 15–17, 61–63 | 2 | 9 | Make every run explainable and replayable, then test the finished system once with a live model. | Total spend at most $20. Every failed live run has an attributed cause. Every fix is verified by replay. |
 | Beyond GA | Beyond general availability | 49–66 | 5 | 52 | Deliver P2 and long-horizon items outside the GA scope. Three phases start before GA, behind flags, when capacity frees up. | Each item is ablation-gated or security-reviewed on its own. |
 
 Stages overlap. The read path (M1, M2, M4, M5) and the platform (M3) run in parallel, and the execution and verification work (M6) starts while the read path is still being finished, because the sandbox is needed early by the code-mode library (BP-32) and the build-environment work (BP-35).
+
+Stage LV is split in time. The flight recorder (BP-57) is built first, before M2, so that every later phase writes into it. The live evaluation (BP-58) runs last, after the offline gates of M1 to M9 have passed.
 
 ### 3.2 Tracks
 
@@ -144,8 +200,8 @@ Stages overlap. The read path (M1, M2, M4, M5) and the platform (M3) run in para
 |---|---|---|---|
 | Foundation | TL | [BP-01](#bp-01), [BP-02](#bp-02) | 8 |
 | Security | SEC | [BP-03](#bp-03), [BP-24](#bp-24), [BP-45](#bp-45), [BP-49](#bp-49) | 32 |
-| Evaluation | EVL | [BP-04](#bp-04), [BP-13](#bp-13), [BP-21](#bp-21), [BP-31](#bp-31) | 24 |
-| Platform | PLT | [BP-05](#bp-05), [BP-12](#bp-12), [BP-22](#bp-22), [BP-23](#bp-23), [BP-25](#bp-25), [BP-26](#bp-26), [BP-27](#bp-27), [BP-55](#bp-55) | 47 |
+| Evaluation | EVL | [BP-04](#bp-04), [BP-13](#bp-13), [BP-21](#bp-21), [BP-31](#bp-31), [BP-58](#bp-58) | 27 |
+| Platform | PLT | [BP-05](#bp-05), [BP-12](#bp-12), [BP-22](#bp-22), [BP-23](#bp-23), [BP-25](#bp-25), [BP-26](#bp-26), [BP-27](#bp-27), [BP-55](#bp-55), [BP-57](#bp-57) | 53 |
 | Index | IDX | [BP-06](#bp-06), [BP-07](#bp-07), [BP-08](#bp-08), [BP-10](#bp-10), [BP-14](#bp-14), [BP-16](#bp-16), [BP-17](#bp-17), [BP-46](#bp-46), [BP-47](#bp-47), [BP-54](#bp-54) | 85 |
 | Retrieval | RET | [BP-09](#bp-09), [BP-18](#bp-18), [BP-28](#bp-28), [BP-29](#bp-29), [BP-30](#bp-30), [BP-32](#bp-32), [BP-48](#bp-48), [BP-56](#bp-56) | 60 |
 | Interface | TL | [BP-11](#bp-11), [BP-15](#bp-15) | 15 |
@@ -241,6 +297,10 @@ gantt
   BP-56 Advanced research :bp56, 2028-01-03, 42d
   BP-55 XL scale and reach :bp55, 2028-01-31, 56d
   BP-52 Background agents :bp52, 2028-02-28, 42d
+  section LV Diagnostics and live validation
+  BP-57 Flight recorder and replay :bp57, 2027-04-12, 21d
+  BP-58 Live evaluation and issue sweep :bp58, 2028-02-28, 21d
+  Development complete :milestone, lvgate, 2028-03-20, 0d
 ```
 
 ### 3.4 Critical paths
@@ -258,6 +318,8 @@ flowchart LR
 ```
 
 **Slack.** The platform track (M3) has about four weeks of slack between freshness monitoring (BP-25) and shadow mode (BP-33), which is the first phase that needs a production-like server. The semantic layer (M4) is off the critical path by design: if BP-31 decides that dense retrieval does not pay, the read-only pilot proceeds with profile B2 plus context packs. Precision work (M8) is off both critical paths and can slip without moving GA.
+
+**The recorder is on both paths.** BP-57 must finish before M2 phases exit, because each of them emits decision records into it. BP-58 depends on every offline gate, so a slip anywhere moves the live evaluation and nothing else.
 
 **Protecting the critical paths.** The tech lead reviews interface freezes for BP-06, BP-08, BP-14 and BP-19 in person. The security engineers own BP-36, BP-37 and BP-45 and are not assigned to other phases at the same time.
 
@@ -321,7 +383,9 @@ flowchart LR
 | [BP-54](#bp-54) | Advanced graph inference | Beyond GA | Index | 51–56 | 10 | IDX ×2 | [BP-46](#bp-46), [BP-47](#bp-47) | — |
 | [BP-55](#bp-55) | XL scale and platform reach | Beyond GA | Platform | 57–64 | 14 | PLT ×2, IDX | [BP-26](#bp-26), [BP-51](#bp-51) | — |
 | [BP-56](#bp-56) | Advanced retrieval and verification research | Beyond GA | Retrieval | 53–58 | 10 | RET, ML, AGT | [BP-40](#bp-40), [BP-48](#bp-48) | — |
-| | **Total to GA** | | | 1–60 | **406** | | | |
+| [BP-57](#bp-57) | Flight recorder, diagnostics and replay | LV | Platform | 15–17 | 6 | PLT, EVL | [BP-05](#bp-05), [BP-11](#bp-11) | [BP-58](#bp-58), and every phase from M2 onward |
+| [BP-58](#bp-58) | Live evaluation and issue sweep | LV | Evaluation | 61–63 | 3 | EVL, with all tracks | [BP-57](#bp-57), and the offline gates of M1 to M9 | Post-development release |
+| | **Total to GA** | | | 1–63 | **415** | | | |
 | | **Beyond GA** | | | | **52** | | | |
 
 ### 3.6 Alignment with the release stages
@@ -336,6 +400,8 @@ flowchart LR
 | 3. Verification shadow | BP-40 | BP-41 | BP-41 |
 | 4. Write pilot | BP-49, BP-50 | BP-51 | BP-51 |
 | 5. General availability | Write pilot gate | BP-51 | BP-51 |
+
+Under the cap in Section 1.5, development covers release stage 0 only. Stages 1 and 3 are rehearsed offline by replay on historical pull requests (BP-33, BP-41). Stages 1 to 5 with real developers start after BP-58 and are post-development.
 
 ---
 
@@ -587,14 +653,17 @@ pub trait PolicyEngine: Send + Sync {
 | Pilot production | Read-only pilot, then write pilot | BP-33 | Opted-in repositories |
 | Production | General availability | BP-51 | All onboarded repositories |
 
+Under the cap in Section 1.5, only the developer laptop and CI (within the code host's free allowance) are used during development. The evaluation cluster, staging and the sandbox fleet are replaced by containers on the development machine. Pilot production and production are post-development.
+
 ### 5.5 CI and delivery pipeline
 
 | Cadence | What runs | Budget |
 |---|---|---|
 | Every change | Format, lint, unit tests, golden extractor tests, contract tests for touched tools, determinism tests, licence and advisory checks on dependencies | Under 15 minutes |
-| Every change to retrieval, context, tools or agent code | Fast evaluation subset: 100 tasks, one seed, current profile against B0 | Under 30 minutes |
-| Nightly | Fuzzing (time-boxed), benchmarks with regression alarms, standard evaluation (300 tasks), red-team scenarios implemented so far | Overnight |
-| Weekly | Full private evaluation set, three seeds, all active profiles; public benchmark regression set | One day |
+| Every change to retrieval, context, tools or agent code | Offline evaluation: the retrieval-only benchmark on mined tasks, and replay of stored run bundles against the new build (BP-57). No model call | Under 30 minutes |
+| Nightly | Fuzzing (time-boxed), benchmarks with regression alarms, the full retrieval-only benchmark, red-team containment scenarios implemented so far | Overnight |
+| Weekly | Full offline benchmark for all active profiles on the scripted model; the issue finder over the week's run bundles | One day |
+| Once, at BP-58 | The live evaluation: rehearsal, smoke run, main run and confirmation run, inside the $20 ledger | Three weeks |
 | Release | Signed binaries and images, SBOM, release notes, staged rollout with automatic rollback on canary failure | Per release train, every two weeks from M1 |
 
 ### 5.6 Testing strategy
@@ -606,7 +675,8 @@ pub trait PolicyEngine: Send + Sync {
 - **Fuzzing** of parsers, classifiers, the regex planner, manifest decoding and the MCP protocol layer.
 - **Benchmarks** for latency and throughput targets in `requirement.md` Sections 8.13 and 19.1, with regression alarms.
 - **Fault injection** for the server: killed workers, dropped events, corrupted segments, slow object storage.
-- **Evaluation** through the harness, with confidence intervals.
+- **Evaluation** through the harness, with confidence intervals. Before BP-58 it is offline: the scripted model and the retrieval-only benchmark (Section 1.5).
+- **Replay tests** from BP-57: stored run bundles are replayed against each new build, and any change in a tool result is a reported difference that must be explained.
 - **Red-team scenarios** from `requirement.md` Section 16.6, added by the phase that introduces the relevant boundary.
 
 ### 5.7 Decision records and feature flags
@@ -622,10 +692,11 @@ A task is done when:
 1. The code is merged with review by an owner of the touched crate.
 2. Unit, golden and contract tests are in CI and passing.
 3. Determinism and budget invariants still hold.
-4. Telemetry spans and cost events exist for new operations.
+4. Telemetry spans, metrics, cost events and decision records exist for new operations, and they appear in the run bundle (BP-57).
 5. Content-producing paths go through the redaction and trust-labelling functions.
 6. Documentation for any new tool, configuration key or operational procedure is written.
-7. If the task changes retrieval or agent behaviour, the fast evaluation subset shows no regression beyond tolerance.
+7. If the task changes retrieval or agent behaviour, the offline evaluation and the replay of stored bundles show no regression beyond tolerance.
+8. The task spent nothing: no paid model call and no paid service (Section 1.5).
 
 ### 5.9 Phase exit checklist
 
@@ -646,11 +717,11 @@ A phase exits when:
 
 **Weeks 1 to 4 · 5 phases · 21 engineer-weeks.** Make every later decision measurable and settle the decisions that are expensive to change.
 
-*Usable result:* Signed contract, threat model, decision records, and a baseline report for profile B0. *Gate:* B0 measured on at least 100 private tasks with two agent harnesses. Contract and threat model signed.
+*Usable result:* Signed contract, threat model, decision records, a mined task set, and an evaluation harness proved offline. The baseline report for profile B0 comes from BP-58. *Gate:* Offline: harness proved end to end on the scripted model; at least 100 tasks mined; contract and threat model signed. Live check at BP-58: the B0 baseline.
 
 Stage M0 builds nothing a user sees. It builds the instruments: a contract that defines success, a threat model that defines the boundaries, and an evaluation harness that measures today's agents on your own repositories. Everything after M0 is judged against what M0 measures.
 
-**Go or stop.** If fewer than 100 usable tasks can be mined from the pilot repositories, extend BP-04 by two weeks and add owner-written questions before starting M1. Do not start M1 without a baseline.
+**Go or stop.** If fewer than 100 usable tasks can be mined from the pilot repositories, extend BP-04 by two weeks and add owner-written questions. Later stages may start without the live baseline, which is measured in BP-58 against the finished system. They may not start without the mined task set, because every offline gate from M1 onward is graded against it.
 
 <a id="bp-01"></a>
 
@@ -669,7 +740,7 @@ Stage M0 builds nothing a user sees. It builds the instruments: a contract that 
 
 **What it costs.**
 - **Effort:** 4 engineer-weeks over weeks 1 to 2 (PLT, IDX).
-- **Run cost:** CI runners and caches, illustratively $500 to $1,500 per month at this stage.
+- **Run cost:** CI runners and caches, illustratively $500 to $1,500 per month at this stage. **Under the cap (Section 1.5):** none; CI stays inside the code host's free allowance, and `make check` runs the same checks locally.
 - **Ongoing cost:** About 0.2 of an engineer to keep CI fast and dependencies current.
 - **Trade-offs:** A Rust-first codebase narrows the hiring pool and lengthens onboarding for engineers from other languages.
 - **Main risk:** Spending weeks on tooling. **Fallback:** Keep to the minimum listed here and add tooling when a phase needs it.
@@ -772,7 +843,7 @@ Stage M0 builds nothing a user sees. It builds the instruments: a contract that 
 
 **What it costs.**
 - **Effort:** 8 engineer-weeks over weeks 1 to 4 (EVL, RET).
-- **Run cost:** Model usage for baseline runs, illustratively $2,000 to $6,000 for this phase, plus container compute for task environments.
+- **Run cost:** None under the cap: the phase runs on the scripted model and on containers on the development machine. Baseline runs move to BP-58. (Funded-team figure: $2,000 to $6,000 of model usage.)
 - **Ongoing cost:** About one engineer-week per month to refresh tasks and keep environments building.
 - **Trade-offs:** The visible product starts four weeks later.
 - **Main risk:** Too few merged pull requests with linked issues and tests. **Fallback:** Add owner-written questions for T1 to T3 and synthetic tasks (BP-35) later.
@@ -785,7 +856,8 @@ Stage M0 builds nothing a user sees. It builds the instruments: a contract that 
 - Metrics, paired bootstrap confidence intervals, per-slice reports, a cost-quality plot.
 - Profiles B0 and B0-LC.
 - Validity review template and shortcut detector v0.
-- Baseline report: B0 and B0-LC on 100 tasks with two harnesses.
+- A scripted model and a retrieval-only benchmark (Section 1.5), so that the harness and every later offline gate run without a paid model.
+- The baseline report for B0 and B0-LC is produced in BP-58, not here.
 
 **Design details.**
 - *Task mining.* From each pilot repository, select merged pull requests after the newest model training cutoff that link an issue and change at least one test file. Run tests at the base and merge commits in the task container to split fail-to-pass from pass-to-pass. Gold context is the set of changed files and symbols, with a human-verified sample.
@@ -803,11 +875,11 @@ Stage M0 builds nothing a user sees. It builds the instruments: a contract that 
 | 04.2 | Runner and adapters for two agent harnesses plus a shell-only harness | 2 |
 | 04.3 | Graders and metrics, including context precision and recall | 1.5 |
 | 04.4 | Statistics, reports, cost-quality plot, validity template, shortcut detector | 1 |
-| 04.5 | Baseline runs for B0 and B0-LC and the baseline report | 1 |
+| 04.5 | Scripted model, retrieval-only benchmark, and an end-to-end run of the harness on both (baseline runs move to BP-58) | 1 |
 
-**Tests and evidence.** Re-running the baseline reproduces results within confidence intervals. Graders are tested on hand-labelled examples.
+**Tests and evidence.** Re-running the retrieval-only benchmark reproduces its results exactly. The harness completes an end-to-end run on the scripted model for each adapter. Graders are tested on hand-labelled examples.
 
-**Exit criteria.** B0 report on at least 100 tasks with two harnesses and confidence intervals. Validity review recorded for the gating set. The fast subset runs in CI in under 30 minutes.
+**Exit criteria.** At least 100 tasks mined and validated. The harness runs end to end on the scripted model with two harness adapters. Validity review recorded for the gating set. The offline evaluation runs in CI in under 30 minutes. Deferred to BP-58: the B0 report with confidence intervals.
 
 **Requirements covered.** EVAL-001 to EVAL-005, EVAL-010 to EVAL-016, EVAL-020 to EVAL-023, EVAL-025, EVAL-026, EVAL-070, EVAL-071, RET-001 to RET-003, RET-050 to RET-053, RET-060.
 
@@ -910,11 +982,11 @@ Stage M0 builds nothing a user sees. It builds the instruments: a contract that 
 
 **Weeks 5 to 14 · 8 phases · 64 engineer-weeks.** Ship a local MCP server whose lexical and symbol tools beat shell search.
 
-*Usable result:* One binary that indexes a repository, including uncommitted edits, and serves the core tools. *Gate:* B1 beats B0 on context precision and tokens per task with task success no worse. Tool selection at least 0.90.
+*Usable result:* One binary that indexes a repository, including uncommitted edits, and serves the core tools. *Gate:* Offline: on the retrieval-only benchmark, lexical and symbol search beats a ripgrep keyword baseline on gold-file recall at 10 and on tokens returned; router accuracy at least 0.90 on a held-out set. Live check at BP-58: B1 against B0 with agents; tool selection at least 0.90.
 
 Stage M1 builds the local engine: hardened Git access, content-addressed storage, classification, parsing for ten Tier 1 languages, lexical and symbol search, the working-tree overlay, and an MCP server with the core tools, packaged as one binary. It ends with the first comparison against the baseline.
 
-**Go or stop.** If B1 does not beat B0 on context precision and tokens per task at equal task success, stop before M2. Investigate tool presentation, ranking and output size with failure attribution, and fix them before adding the graph.
+**Go or stop.** If lexical and symbol search does not beat the ripgrep keyword baseline on the retrieval-only benchmark, stop before M2. Investigate ranking, query routing and output size with the decision records, and fix them before adding the graph. The agent comparison of B1 against B0 is deferred to BP-58. If it fails there, the same rule applies before any post-development release.
 
 <a id="bp-06"></a>
 
@@ -1311,31 +1383,31 @@ FactSegment v1
 |---|---|---|---|---|---|---|
 | M1 | Evaluation | 13–14 | 4 ew | EVL, with all tracks | [BP-04](#bp-04), [BP-12](#bp-12) | — |
 
-**What this phase is for.** Prove that the local engine beats shell search before building anything on top of it.
+**What this phase is for.** Prove offline that the local engine retrieves better than shell search before building anything on top of it, and prepare the agent comparison so that BP-58 can run it without further work.
 
 **What it fixes.** The risk of building a graph and a semantic layer on a baseline that does not help.
 
 **What it costs.**
 - **Effort:** 4 engineer-weeks over weeks 13 to 14 (EVL, with all tracks).
-- **Run cost:** Model usage, illustratively $3,000 to $8,000.
+- **Run cost:** None under the cap. The agent runs move to BP-58. (Funded-team figure: $3,000 to $8,000 of model usage.)
 - **Ongoing cost:** None beyond the regular evaluation cadence.
 - **Trade-offs:** Two weeks of the team's attention on measurement.
-- **Main risk:** A null result. **Fallback:** The go-or-stop rule for M1.
+- **Main risk:** A null result, or an offline pass that the live comparison later contradicts. **Fallback:** The go-or-stop rule for M1, applied again at BP-58.
 
-**Deliverables.** B0 versus B1 report on T1 to T3 across three harnesses; tool-selection accuracy report; failure attribution; tuned tool descriptions; a go-or-stop record.
+**Deliverables.** The retrieval-only benchmark report: CERAG search against a ripgrep keyword baseline on gold-file recall, rank and tokens returned; a held-out router query set and its accuracy; a lint of tool definitions (names, descriptions, schema size against the token budget); automatic failure attribution; the gate tooling for B0 against B1, ready for BP-58; a go-or-stop record. Deferred to BP-58: the B0 versus B1 report with agents, tool-selection accuracy, and tuned tool descriptions.
 
 **Work breakdown.**
 
 | Task | Work | Estimate (ew) |
 |---|---|---|
-| 13.1 | Run B0 and B1 on the private set across three harnesses | 1.5 |
-| 13.2 | Tool-selection evaluation and description tuning | 1 |
+| 13.1 | Retrieval-only benchmark against the ripgrep keyword baseline on the mined task set | 1.5 |
+| 13.2 | Held-out router set, tool-definition lint, and the tool-selection tooling for BP-58 | 1 |
 | 13.3 | Failure attribution and report | 1 |
 | 13.4 | Gate review | 0.5 |
 
-**Tests and evidence.** Paired comparisons with confidence intervals.
+**Tests and evidence.** Paired comparisons by task with confidence intervals. The benchmark is deterministic and runs in CI.
 
-**Exit criteria.** B1 beats B0 on context precision and on tokens per task, with task success no worse. Tool selection at least 0.90 across three harnesses.
+**Exit criteria.** On the retrieval-only benchmark, CERAG search beats the ripgrep keyword baseline on gold-file recall at 10 and returns fewer tokens at equal recall. Router accuracy at least 0.90 on the held-out set. Deferred to BP-58: B1 beats B0 on context precision and on tokens per task, with task success no worse; tool selection at least 0.90.
 
 **Requirements covered.** RET-002, EVAL-005, TOOL-002.
 
@@ -1344,7 +1416,7 @@ FactSegment v1
 
 **Weeks 15 to 26 · 8 phases · 59 engineer-weeks.** Add the syntactic code graph and budgeted, cited context packs.
 
-*Usable result:* References, call graph, tests, owners, history, impact, repo map, and context_pack. *Gate:* Graph accuracy targets met for six Tier 1 languages. Context recall at least 0.85 and precision at least 0.50 at 16k tokens.
+*Usable result:* References, call graph, tests, owners, history, impact, repo map, and context_pack. *Gate:* Offline: graph accuracy targets met for six Tier 1 languages; context recall at least 0.85 and precision at least 0.50 at 16k tokens against gold context. Live check at BP-58: answer quality on T2 and T3.
 
 Stage M2 adds structure. It resolves references across files into a graph whose every edge says how certain it is, links tests, owners and history, derives projects from manifests, ranks the repository, and assembles budgeted context packs with citations that can be checked by a program.
 
@@ -1669,7 +1741,7 @@ hub_threshold_percentile: 99.5
 
 **What it costs.**
 - **Effort:** 6 engineer-weeks over weeks 23 to 26 (EVL, IDX).
-- **Run cost:** Compute for running language servers or SCIP indexers on sample repositories; model usage for T2 and T3 runs, illustratively $3,000 to $8,000.
+- **Run cost:** Compute for running language servers or SCIP indexers on sample repositories; model usage for T2 and T3 runs, illustratively $3,000 to $8,000. **Under the cap (Section 1.5):** none in this phase; work that needs a live model moves to BP-58.
 - **Ongoing cost:** Accuracy regression runs nightly on a small sample.
 - **Trade-offs:** Ground truth requires buildable sample repositories, which biases the sample toward well-maintained code.
 - **Main risk:** Ground-truth tooling fails to build some samples. **Fallback:** Use public repositories with known-good builds for the measurement.
@@ -1739,7 +1811,7 @@ hub_threshold_percentile: 99.5
 
 **Weeks 17 to 37 · 6 phases · 51 engineer-weeks.** Run the same index as a shared, permission-aware, event-driven service.
 
-*Usable result:* A team server with webhooks, pull-request overlays, permission mirroring, rollback, and dashboards. *Gate:* Freshness objectives held for two weeks in staging. Permission parity suite shows zero leaks. Rollback drill passed.
+*Usable result:* A team server with webhooks, pull-request overlays, permission mirroring, rollback, and dashboards. *Gate:* Offline: freshness objectives held through a 48-hour soak on the local stack with replayed events; permission parity suite shows zero leaks; rollback drill passed. Post-development: two weeks in hosted staging.
 
 Stage M3 runs the same formats as a shared service. It adds a server catalogue and object storage, connectors and an event pipeline that keep indexes fresh, permission mirroring and tenancy, freshness monitoring and rollback, fleet scale, and production observability. It runs in parallel with M2 and M4 on a separate team.
 
@@ -1762,7 +1834,7 @@ Stage M3 runs the same formats as a shared service. It adds a server catalogue a
 
 **What it costs.**
 - **Effort:** 8 engineer-weeks over weeks 17 to 20 (PLT ×2).
-- **Run cost:** A managed Postgres instance, object storage, and a small Kubernetes cluster for staging, illustratively $2,000 to $6,000 per month.
+- **Run cost:** A managed Postgres instance, object storage, and a small Kubernetes cluster for staging, illustratively $2,000 to $6,000 per month. **Under the cap (Section 1.5):** none; this runs in containers on the development machine, and hosted capacity is post-development.
 - **Ongoing cost:** Database operations, backups and upgrades.
 - **Trade-offs:** Two catalogue backends (SQLite locally, Postgres on servers) behind one interface.
 - **Main risk:** Object-storage latency on cold reads. **Fallback:** A local NVMe cache on query nodes, and the cold tier in BP-26.
@@ -1984,7 +2056,7 @@ CREATE TABLE gc_root     (generation_id TEXT PRIMARY KEY REFERENCES generation, 
 
 **What it costs.**
 - **Effort:** 12 engineer-weeks over weeks 30 to 37 (PLT, IDX).
-- **Run cost:** Query nodes with local NVMe and object storage, illustratively an extra $3,000 to $10,000 per month at pilot scale.
+- **Run cost:** Query nodes with local NVMe and object storage, illustratively an extra $3,000 to $10,000 per month at pilot scale. **Under the cap (Section 1.5):** none; this runs in containers on the development machine, and hosted capacity is post-development.
 - **Ongoing cost:** Capacity planning.
 - **Trade-offs:** Slower first queries on cold repositories.
 - **Main risk:** Fan-out latency across many shards. **Fallback:** Time-bounded fan-out with partial results flagged.
@@ -2031,7 +2103,7 @@ CREATE TABLE gc_root     (generation_id TEXT PRIMARY KEY REFERENCES generation, 
 
 **What it costs.**
 - **Effort:** 5 engineer-weeks over weeks 31 to 35 (PLT).
-- **Run cost:** An observability backend, illustratively $500 to $3,000 per month.
+- **Run cost:** An observability backend, illustratively $500 to $3,000 per month. **Under the cap (Section 1.5):** none; the run bundles of BP-57 and a local collector replace a hosted backend during development.
 - **Ongoing cost:** Dashboard and alert upkeep.
 - **Trade-offs:** Telemetry volume must be sampled at scale.
 - **Main risk:** Alert fatigue. **Fallback:** Alerts on error-budget burn rate, not on single thresholds.
@@ -2062,7 +2134,7 @@ CREATE TABLE gc_root     (generation_id TEXT PRIMARY KEY REFERENCES generation, 
 
 **Weeks 25 to 40 · 5 phases · 42 engineer-weeks.** Add dense retrieval, fusion, and reranking, and keep only what passes the ablation gate.
 
-*Usable result:* A written decision, with data, on profiles B3 to B5 and on each frontier trial. *Gate:* Ablation decisions recorded for B3, B4, B5. A self-hosted embedding model qualified.
+*Usable result:* A written decision, with data, on profiles B3 to B5 and on each frontier trial. *Gate:* Offline: ablation decisions recorded for B3, B4, B5 on retrieval-only metrics; a self-hosted embedding model qualified. Live check at BP-58: an end-to-end check of the chosen profile.
 
 Stage M4 adds semantic retrieval and keeps only what earns its place. It builds chunking, a model gateway, dense retrieval, fusion, reranking and the full query router, then runs the ablation gate. In parallel it trials the frontier ideas from `requirement.md` version 0.2 behind flags.
 
@@ -2139,7 +2211,7 @@ chunk(node, target=400, max=800, min=50):            # token counts
 
 **What it costs.**
 - **Effort:** 8 engineer-weeks over weeks 25 to 29 (ML, PLT).
-- **Run cost:** Either provider fees (embedding a 100-million-line codebase is roughly a billion tokens, a modest one-off cost at current embedding prices) or a GPU node for self-hosted models, illustratively $1,500 to $4,000 per month per GPU.
+- **Run cost:** Either provider fees (embedding a 100-million-line codebase is roughly a billion tokens, a modest one-off cost at current embedding prices) or a GPU node for self-hosted models, illustratively $1,500 to $4,000 per month per GPU. **Under the cap (Section 1.5):** none; an open-weight model runs on the development machine, and no provider is called before BP-58.
 - **Ongoing cost:** Provider adapters as APIs change.
 - **Trade-offs:** A gateway hop on every model call.
 - **Main risk:** Licence terms on open-weight models. **Fallback:** The provider register (BP-02) records licences, and non-commercial weights are never defaults.
@@ -2235,7 +2307,7 @@ chunk(node, target=400, max=800, min=50):            # token counts
 
 **What it costs.**
 - **Effort:** 6 engineer-weeks over weeks 32 to 35 (EVL, RET).
-- **Run cost:** Embedding several candidate models over the pilot repositories, and evaluation runs, illustratively $5,000 to $15,000.
+- **Run cost:** Embedding several candidate models over the pilot repositories, and evaluation runs, illustratively $5,000 to $15,000. **Under the cap (Section 1.5):** none; ablations use local open-weight models and retrieval-only metrics, and the bake-off of hosted models is post-development.
 - **Ongoing cost:** Re-running the bake-off when strong new models appear, about twice a year.
 - **Trade-offs:** Some layers may be switched off after being built.
 - **Main risk:** Differences too small to detect. **Fallback:** Report the minimum detectable effect, and keep the simpler configuration when results are inconclusive.
@@ -2278,7 +2350,7 @@ chunk(node, target=400, max=800, min=50):            # token counts
 
 **What it costs.**
 - **Effort:** 14 engineer-weeks over weeks 33 to 40 (RET, ML, TL).
-- **Run cost:** Model usage for the subagent and pruner trials, and a GPU for the pruner, illustratively $5,000 to $12,000 in total.
+- **Run cost:** Model usage for the subagent and pruner trials, and a GPU for the pruner, illustratively $5,000 to $12,000 in total. **Under the cap (Section 1.5):** none in this phase; work that needs a live model moves to BP-58.
 - **Ongoing cost:** Only for trials that pass; each one that ships becomes a maintained feature.
 - **Trade-offs:** Some trials will produce nothing shippable.
 - **Main risk:** Vendor results do not reproduce. **Fallback:** Record the negative result and move on.
@@ -2316,7 +2388,7 @@ chunk(node, target=400, max=800, min=50):            # token counts
 
 **Weeks 35 to 42 · 2 phases · 15 engineer-weeks.** Put the read path in front of real developers and measure it.
 
-*Usable result:* Shadow results and a four-week read-only pilot with at least 20 developers. *Gate:* Release-stage gates 1 to 2 and 2 to 3 in requirement.md Section 17.3.
+*Usable result:* Shadow results and a four-week read-only pilot with at least 20 developers. *Gate:* Offline: shadow replay on historical pull requests meets the recall target with 100% citation validity. Post-development: release-stage gates 1 to 2 and 2 to 3 in requirement.md Section 17.3, with real developers.
 
 Stage M5 puts the read path in front of real developers. Shadow mode measures CERAG against what developers actually did. The read-only pilot measures it with them. The context ablations decide whether memory notes and repository context files earn their place.
 
@@ -2376,7 +2448,7 @@ Stage M5 puts the read path in front of real developers. Shadow mode measures CE
 
 **What it costs.**
 - **Effort:** 10 engineer-weeks over weeks 37 to 42 (PM, EVL, RET).
-- **Run cost:** Pilot infrastructure, and model usage for controlled comparisons, illustratively $5,000 to $15,000.
+- **Run cost:** Pilot infrastructure, and model usage for controlled comparisons, illustratively $5,000 to $15,000. **Under the cap (Section 1.5):** none; the controlled comparison is BP-58's main run, and the pilot is post-development.
 - **Ongoing cost:** Pilot support, which becomes the start of production support.
 - **Trade-offs:** Pilot developers spend time on feedback.
 - **Main risk:** Low engagement. **Fallback:** Embed one engineer with each pilot team for the first week.
@@ -2411,7 +2483,7 @@ Stage M5 puts the read path in front of real developers. Shadow mode measures CE
 
 **Weeks 23 to 44 · 7 phases · 62 engineer-weeks.** Build the sandbox and the independent verifier before any agent writes code.
 
-*Usable result:* A verifier that runs on any pull request, including human ones, and a sandbox that holds no credentials. *Gate:* At least 90% of seeded defects caught, tamper detection at least 0.95, false blocks at most 2% on human pull requests, zero sandbox escapes.
+*Usable result:* A verifier that runs on any pull request, including human ones, and a sandbox that holds no credentials. *Gate:* Offline: at least 90% of seeded defects caught, tamper detection at least 0.95, false blocks at most 2% on merged human pull requests, zero sandbox escapes. Live check at BP-58: precision of the model-based judges.
 
 Stage M6 builds everything a change agent will need before any agent is allowed to write: build environments, a sandbox for laptops and one for servers, and an independent verifier with core, security and advanced gates. The verifier then runs as a non-blocking check on human pull requests to prove it is accurate. The local sandbox is built first, because the code-mode library (BP-32) and the build-environment work (BP-35) need it.
 
@@ -2525,7 +2597,7 @@ Stage M6 builds everything a change agent will need before any agent is allowed 
 
 **What it costs.**
 - **Effort:** 9 engineer-weeks over weeks 29 to 35 (SEC ×2, PLT).
-- **Run cost:** Hosts that support hardware virtualisation (bare metal or nested virtualisation), illustratively $3,000 to $12,000 per month for a pilot fleet.
+- **Run cost:** Hosts that support hardware virtualisation (bare metal or nested virtualisation), illustratively $3,000 to $12,000 per month for a pilot fleet. **Under the cap (Section 1.5):** none; this runs in containers on the development machine, and hosted capacity is post-development.
 - **Ongoing cost:** Image pipeline, kernel and Firecracker updates, host patching.
 - **Trade-offs:** Cold starts are slower than containers. Warm pools cost idle capacity.
 - **Main risk:** No hardware virtualisation in the hosting environment. **Fallback:** gVisor, recorded in decision D8.
@@ -2742,7 +2814,7 @@ Stage M6 builds everything a change agent will need before any agent is allowed 
 
 **Weeks 40 to 49 · 4 phases · 36 engineer-weeks.** Let agents produce verified draft pull requests inside the sandbox.
 
-*Usable result:* The write tool profile, the run orchestrator, the reference agent, and the proposer. *Gate:* Exit criteria in requirement.md Section 13.13.
+*Usable result:* The write tool profile, the run orchestrator, the reference agent, and the proposer. *Gate:* Offline: orchestrator, write tools, proposer and policy engine pass on scripted blueprints and recorded cassettes. Live check at BP-58: the exit criteria in requirement.md Section 13.13, on a small change-task sample.
 
 Stage M7 builds the change agent on top of everything M6 proved: the write tools, an orchestrator that mixes fixed steps with agent steps, planning and conventions, a reference agent, an intent judge, and a proposer in the control plane that is the only component able to open a pull request.
 
@@ -2938,7 +3010,7 @@ when { resource.attestation_valid && resource.branch like "cerag/*" };
 
 **What it costs.**
 - **Effort:** 10 engineer-weeks over weeks 44 to 48 (AGT, RET, EVL).
-- **Run cost:** Model usage for the reference agent and the judge, and for change-task evaluations, illustratively $10,000 to $25,000 during the phase.
+- **Run cost:** Model usage for the reference agent and the judge, and for change-task evaluations, illustratively $10,000 to $25,000 during the phase. **Under the cap (Section 1.5):** none in this phase; work that needs a live model moves to BP-58.
 - **Ongoing cost:** Prompt and convention-rule maintenance.
 - **Trade-offs:** Extra turns on trivial changes.
 - **Main risk:** The intent judge blocks good changes. **Fallback:** It stays advisory until its labelled set shows adequate precision.
@@ -2974,7 +3046,7 @@ when { resource.attestation_valid && resource.branch like "cerag/*" };
 
 **Weeks 43 to 52 · 3 phases · 30 engineer-weeks.** Add compiler-accurate navigation, runtime evidence, and rankers trained on traces.
 
-*Usable result:* Precise graphs for the languages that need them, service links, and hybrid local-server mode. *Gate:* Precise layer attaches for at least 90% of projects with a validated build in the chosen languages.
+*Usable result:* Precise graphs for the languages that need them, service links, and hybrid local-server mode. *Gate:* Offline: precise layer attaches for at least 90% of projects with a validated build in the chosen languages. Ranker training waits for BP-58 traces.
 
 Stage M8 makes the graph more exact where it matters and adds evidence from execution. It runs off both critical paths, so it can slip without moving general availability.
 
@@ -3088,7 +3160,7 @@ Stage M8 makes the graph more exact where it matters and adds evidence from exec
 
 **What it costs.**
 - **Effort:** 8 engineer-weeks over weeks 46 to 52 (ML, RET).
-- **Run cost:** GPU time for fine-tuning, illustratively $1,000 to $5,000 per training cycle.
+- **Run cost:** GPU time for fine-tuning, illustratively $1,000 to $5,000 per training cycle. **Under the cap (Section 1.5):** none; the training pipeline is proved on synthetic traces, and real training waits for BP-58 traces and a separate budget.
 - **Ongoing cost:** Periodic retraining and evaluation.
 - **Trade-offs:** Training data must stay within each tenant.
 - **Main risk:** Overfitting to a few heavy users. **Fallback:** Per-user caps on training examples and a held-out user set.
@@ -3120,7 +3192,7 @@ Stage M8 makes the graph more exact where it matters and adds evidence from exec
 
 **Weeks 49 to 60 · 3 phases · 26 engineer-weeks.** Prove the controls under attack and under load, then open write actions.
 
-*Usable result:* Signed red-team report, penetration test, drills, write pilot, general availability. *Gate:* Release-stage gates 3 to 4 and 4 to 5 in requirement.md Section 17.3.
+*Usable result:* Signed red-team report, penetration test, drills, write pilot, general availability. *Gate:* Offline: every red-team scenario passes as a containment test; drills pass on the local stack. Post-development: penetration test, write pilot, and release-stage gates 3 to 4 and 4 to 5 in requirement.md Section 17.3.
 
 Stage M9 proves the controls under attack and under load, then opens write actions in a pilot and finally to every repository whose owners opt in.
 
@@ -3140,7 +3212,7 @@ Stage M9 proves the controls under attack and under load, then opens write actio
 
 **What it costs.**
 - **Effort:** 10 engineer-weeks over weeks 49 to 54 (SEC ×2, EVL).
-- **Run cost:** Model usage for automated attack search, illustratively $3,000 to $10,000.
+- **Run cost:** Model usage for automated attack search, illustratively $3,000 to $10,000. **Under the cap (Section 1.5):** none; scenarios run as containment tests with scripted payloads, and the adaptive campaign is post-development.
 - **Ongoing cost:** The suite runs nightly from now on.
 - **Trade-offs:** Findings may force changes late in the schedule.
 - **Main risk:** A design-level finding. **Fallback:** Containment controls are designed to hold even when a model is fooled, so most findings should need detection tuning, not redesign.
@@ -3176,7 +3248,7 @@ Stage M9 proves the controls under attack and under load, then opens write actio
 
 **What it costs.**
 - **Effort:** 6 engineer-weeks over weeks 51 to 56 (PLT, SEC).
-- **Run cost:** An external penetration test (obtain quotes; this is usually a significant budget line) and load-test infrastructure.
+- **Run cost:** An external penetration test (obtain quotes; this is usually a significant budget line) and load-test infrastructure. **Under the cap (Section 1.5):** none; drills run on the local stack, and the penetration test is post-development.
 - **Ongoing cost:** Drills repeated each quarter.
 - **Trade-offs:** Scheduled disruption of staging.
 - **Main risk:** Findings that need time to fix. **Fallback:** The write pilot starts only on repositories unaffected by open findings.
@@ -3212,7 +3284,7 @@ Stage M9 proves the controls under attack and under load, then opens write actio
 
 **What it costs.**
 - **Effort:** 10 engineer-weeks over weeks 53 to 60 (PM, AGT, EVL).
-- **Run cost:** Agent runs, verification and model usage at pilot volume, illustratively $5,000 to $20,000 per month.
+- **Run cost:** Agent runs, verification and model usage at pilot volume, illustratively $5,000 to $20,000 per month. **Under the cap (Section 1.5):** none; the pilot is post-development.
 - **Ongoing cost:** Production operation, which continues after the phase.
 - **Trade-offs:** Reviewer time on agent pull requests.
 - **Main risk:** Review load grows faster than acceptance. **Fallback:** Lower the per-reviewer limits and narrow the task categories.
@@ -3423,11 +3495,187 @@ These phases deliver work outside the scope of general availability. Three of th
 **Requirements covered.** REL-060, REL-061, INC-097.
 
 
+### 6.12 Stage LV · Diagnostics and live validation
+
+**Weeks 15 to 17 and 61 to 63 · 2 phases · 9 engineer-weeks.** Make every run explainable and replayable, then test the finished system once with a live model.
+
+*Usable result:* A flight recorder that turns any run into a self-contained, replayable bundle, and one live evaluation of the finished system with a ranked, attributed issue list. *Gate:* Total spend at most $20. Every failed live run has an attributed cause. Every fix is verified by replay.
+
+Stage LV exists because of the cap in Section 1.5. A live model is the most expensive instrument in the programme, so it is used once, on the finished system, and everything it touches is recorded. The stage has two halves. BP-57 is built first, before M2, so that every later phase writes into it. BP-58 runs last.
+
+**Go or stop.** BP-58 does not start until a full rehearsal on the scripted model has produced complete run bundles and the issue finder has found every seeded fault in them. A live run that cannot be explained afterwards is money lost.
+
+<a id="bp-57"></a>
+
+#### BP-57 · Flight recorder, diagnostics and replay
+
+| Stage | Track | Weeks | Effort | Team | Depends on | Unblocks |
+|---|---|---|---|---|---|---|
+| LV | Platform | 15–17 | 6 ew | PLT, EVL | [BP-05](#bp-05), [BP-11](#bp-11) | [BP-58](#bp-58), and every phase from M2 onward |
+
+**What this phase is for.** Record every run of the system in enough detail to explain any result and to replay it without paying again: structured logs, metrics, traces, decision records and the full exchange with tools and models.
+
+**What it fixes.**
+- A live run that fails and leaves no way to tell whether retrieval, ranking, the output cap, the tool description or the model was at fault.
+- Paying for a second live run to check a fix.
+- Problems in one layer (routing, ranking, assembly) that are visible only as a worse final answer.
+- A budget that can be exceeded by one mistaken loop.
+
+**What it costs.**
+- **Effort:** 6 engineer-weeks over weeks 15 to 17 (PLT, EVL).
+- **Run cost:** None. Bundles use local disk.
+- **Ongoing cost:** Each later phase adds its own events, metrics and decision records, as part of its definition of done (Section 5.8).
+- **Trade-offs:** A small overhead on every call, and disk for bundles. Recording content raises the stakes for redaction.
+- **Main risk:** The recorder misses the one field needed to explain a failure. **Fallback:** Seeded-fault tests for every issue class, and the rehearsal in BP-58, which must be fully explainable before any money is spent.
+
+**Deliverables.**
+- The run bundle format and writer, used by the daemon, the CLI, the MCP server and the evaluation harness.
+- Structured event logs, a metrics registry with snapshots, connected traces, and decision records for routing, ranking, caps and assembly.
+- Cassettes: recorded tool exchanges and model exchanges, keyed by request hash.
+- `cerag replay` with three modes, and a divergence report.
+- The issue finder, with its taxonomy and detectors.
+- The budget guard and the spend ledger.
+- `cerag debug bundle`, which packs the daemon's recent history for a bug report.
+
+**Design details.**
+- *Run bundle.* One directory per run, content-addressed and compressed.
+
+```text
+run-<id>/
+  manifest.json    task, gold files, profile, harness, seed, model ID, price table, workspace,
+                   and the cerag build (version, tools version, tool-manifest hash)
+  processes.jsonl  one line per cerag process that wrote into the bundle
+  events.jsonl     one structured record per event, with a schema version
+  spans.jsonl      OpenTelemetry-compatible spans, also exported over OTLP when a collector is set
+  metrics.json     counters and histograms, merged from one snapshot per process
+  decisions.jsonl  one explanation record per routing, ranking, cap and assembly decision
+  cassette/        tool exchanges and model exchanges, keyed by request hash
+  blobs/           tool results as the model saw them (CERAG's are redacted by ContentView;
+                   the shell tools of profile B0 return file content as it is)
+  ledger.json      cost events and the running total
+  issues.json      written by the issue finder
+```
+
+- *Logs.* Every event carries `run_id`, `trace_id`, `span_id`, `parent_span_id`, component, event type, status, error class, duration, and sizes in bytes and tokens. Logs never contain source content (NFR-042); content is referenced by hash into `blobs/`. Each component has its own debug level. The daemon keeps a ring buffer of recent events at debug level and writes it out when an error occurs, so the cause of a rare failure is captured without running at debug level all the time.
+- *Metrics.* Rate, errors and duration per tool and per internal stage (route, plan, candidate fetch, verify, rank, post-process, serialise). Candidates considered, pruned and returned. Tokens returned and tokens omitted by the cap. Cursor follow-through. Cache hits for file records, fact segments and shards. Index lag per layer, queue depth, overlay size. Model tokens in and out, cache-read tokens, and cost. Parser failures and timeouts by language.
+- *Traces.* One connected trace per agent task: the harness turn, each model call, each tool call, and inside the tool call one span per stage. The trace ID is returned in the tool result (NFR-040), so a line in an agent transcript leads to its spans.
+- *Decision records* (NFR-043). These answer "why" and are what replay compares.
+  - Route: the query, its features, the rule that fired, and the routes not taken.
+  - Candidates: each candidate with its score per signal, and its rank before and after each post-processing step.
+  - Cap: what was returned, what was omitted, and the tokens on each side.
+  - Context pack (from BP-19): every item included or excluded, with the reason and the budget at that point.
+  - Citations (from BP-20) and verifier gates (from BP-38): each check and its verdict.
+- *Cassettes.* Each tool exchange and model exchange is stored under the hash of its canonical request. Model exchanges record the full request, the response, token counts, the price reference and the cost.
+- *Replay.* `cerag replay <bundle>` for `tools`; `python3 -m cerag_eval replay <bundle> --mode model|retrieval` for the other two, because the agent loop and the task set live in the evaluation harness.
+  - `tools` re-executes the recorded tool calls against the current build and compares results. It finds regressions and proves fixes.
+  - `model` re-runs the agent loop with the model served from the cassette. It is deterministic and free. On the first request with no recorded answer it stops and reports the divergence point: the turn, the tool result that changed, and the difference.
+  - `retrieval` takes the queries the agent issued and runs them against another configuration or build (`--override`, `--cerag`), then grades the results against gold context. One paid run thereby yields retrieval metrics for every profile.
+- *Issue finder.* It reads one or many bundles and writes a ranked list. Each issue has a class, a count, the affected tasks, the trace IDs, and the replay command that reproduces it.
+
+| Class | Detected by |
+|---|---|
+| Retrieval miss | Gold file or symbol absent from every candidate list in the run |
+| Ranking miss | Gold item among the candidates, ranked below the returned set |
+| Cut by cap | Gold item ranked inside the returned set and omitted for tokens |
+| Wrong route | Route class differs from the labelled class, or an override would have found the gold item |
+| Wrong tool | The first tool chosen differs from the labelled tool, or a shell call replaced a CERAG tool |
+| Unused evidence | Gold item returned to the model and never opened or cited |
+| Stale index | The answering generation or overlay is behind the working tree at call time |
+| Tool error | Validation error, internal error or timeout, grouped by error class |
+| Loop | The same call repeated, or cursors never followed while results were omitted |
+| Budget exhausted | The run ended on its tool-call, token, time or cost budget |
+| Slow stage | A stage beyond its latency objective, with the span that caused it |
+| Harness fault | Container, adapter or grader failure, excluded from quality results |
+
+- *Budget guard.* The ledger persists across runs and holds the cap ($20) and the total spent. Before a run, the harness estimates its cost from measured tokens per task and the price table, and refuses to start if the estimate exceeds the amount allowed for that step. During a run, every model call is checked against the remaining amount before it is sent, and each call carries an output-token limit. A missing price is an error, not a zero.
+- *Overhead.* Recording adds at most 5% to tool latency at p50. Decision records are capped per call, with a counter for what was dropped.
+
+**Work breakdown.**
+
+| Task | Work | Estimate (ew) |
+|---|---|---|
+| 57.1 | Event schema, structured logs, per-component levels, ring buffer | 1 |
+| 57.2 | Metrics registry, snapshots and per-stage timings | 0.5 |
+| 57.3 | Decision records in the router, search, ranking and output caps | 1 |
+| 57.4 | Run bundle writer, cassettes for tool and model exchanges, `cerag debug bundle` | 1 |
+| 57.5 | Replay in three modes and the divergence report | 1.5 |
+| 57.6 | Issue finder, budget guard and ledger | 1 |
+
+**Tests and evidence.** Replaying a bundle against the build that produced it gives byte-identical tool results. A seeded-fault suite injects one fault of each class in the table and checks that the issue finder reports it with the right class and trace. The seeded secret corpus from BP-07 does not appear anywhere in a bundle. With test prices, the budget guard refuses the call that would exceed the cap. A benchmark measures recorder overhead.
+
+**Exit criteria.** Every CLI, MCP, daemon and harness run produces a complete bundle. The issue finder detects every seeded fault class. Replay in `model` mode reproduces a scripted-model run exactly, at no cost. The ledger blocks overspend. Overhead is within 5% at p50.
+
+**Requirements covered.** NFR-040, NFR-041, NFR-042, NFR-043, EVAL-060, EVAL-062, EVAL-071, EVAL-083.
+
+<a id="bp-58"></a>
+
+#### BP-58 · Live evaluation and issue sweep
+
+| Stage | Track | Weeks | Effort | Team | Depends on | Unblocks |
+|---|---|---|---|---|---|---|
+| LV | Evaluation | 61–63 | 3 ew | EVL, with all tracks | [BP-57](#bp-57), and the offline gates of M1 to M9 | Post-development release |
+
+**What this phase is for.** Run the finished system once against a live model, inside the $20 cap, answer the live checks that every stage deferred, and find, attribute and fix the issues the run reveals.
+
+**What it fixes.**
+- Offline gates that cannot show how a real model chooses tools, reads results and uses evidence.
+- Paying for live runs stage by stage, on a system that is still changing.
+- Fixes that are believed and never checked.
+
+**What it costs.**
+- **Effort:** 3 engineer-weeks over weeks 61 to 63 (EVL, with all tracks).
+- **Run cost:** At most $20 in total, split as in the table below. This is the only paid step in development.
+- **Ongoing cost:** None. Later live runs are post-development and need their own budget.
+- **Trade-offs:** A small sample gives directional results. A problem found here is found late.
+- **Main risk:** The run reveals a fault in an early layer. **Fallback:** Replay localises it to a layer, the fix is verified by replay at no cost, and the reserved confirmation budget checks it on the affected tasks.
+
+**Deliverables.** The rehearsal report; the live report (B0 against the full profile, per-layer retrieval metrics by replay, tool selection, a cost-quality plot); the ranked issue list with attribution; a fix log with replay evidence for each fix; the ledger showing the total; one go-or-stop record covering the deferred live checks of M0 to M9.
+
+**Design details.**
+- *Budget.*
+
+| Step | Purpose | Ceiling |
+|---|---|---|
+| 0. Rehearsal | The whole run on the scripted model and a local open-weight model. Measures tokens per task, sizes the later steps, and proves that the bundles explain every failure | $0 |
+| 1. Smoke | Three tasks per profile on the live model. Checks prices, the recorder and the estimate; the estimate must be within 20% of the actual cost | $1 |
+| 2. Main run | The priority list below, in order, until the ceiling is reached | $13 |
+| 3. Confirmation | After the issue sweep: only the tasks whose fix changed what the model sees | $4 |
+| Margin | Never planned for | $2 |
+
+- *Priority list for the main run.*
+  1. B0 against the full profile on T1 to T3, paired by task, one seed, one harness, the cheapest model that can use tools reliably.
+  2. Tool selection on the labelled set, one seed.
+  3. A small change-task sample: the reference agent against shell tools only.
+  4. Judge precision on a labelled sample, then an adaptive red-team sample, if budget remains.
+- *Sizing.* Tasks = ceiling ÷ (tokens per task × price). As an illustration only: at $2 per million tokens blended and 50,000 tokens per T1 to T3 task, a task run costs about $0.10, so 40 tasks under two profiles cost about $8. The rehearsal's measured tokens and the real price table replace these numbers. Prompt caching and the output caps lower them.
+- *One run, many answers.* The run uses two profiles, B0 and the full profile. Replay in `retrieval` mode then grades the recorded queries against B1, B2 and each semantic profile, which gives the deferred live checks of M1, M2 and M4 a per-layer result without another model call.
+- *Subscription harnesses.* The Claude Code and Codex adapters can run under an existing subscription, which adds no cash spend. If the owner chooses this, the ledger records that usage as quota, the recorder captures it in the same way, and the comparison gains a second and third harness.
+- *Verdicts.* Each deferred check is reported as passed, failed, directional or not measured. With fewer than 100 paired tasks the intervals are wide, so a check passes or fails only when its interval excludes zero, and is otherwise directional with its effect size. A negative directional result on context precision or tokens per task still triggers the M1 stop rule before any post-development release.
+- *Issue sweep.* Run the issue finder over all bundles. For each issue, in rank order: reproduce it by replay, fix it, and verify the fix by replay. Use the confirmation step only where the fix changes model-visible input, such as a tool description or a result format.
+
+**Work breakdown.**
+
+| Task | Work | Estimate (ew) |
+|---|---|---|
+| 58.1 | Rehearsal, sizing and the pre-registered run plan | 0.5 |
+| 58.2 | Smoke run and main run | 0.5 |
+| 58.3 | Issue sweep: attribution, fixes, verification by replay | 1.5 |
+| 58.4 | Confirmation run, report and go-or-stop record | 0.5 |
+
+**Tests and evidence.** The run plan is written before the smoke run and not changed after it. Paired comparisons with confidence intervals. Every number in the report is reproducible from the bundles.
+
+**Exit criteria.** The ledger total is at most $20. Every failed run has an attributed cause. Every fixed issue has a passing replay. The record states a verdict for each deferred live check of M0 to M9.
+
+**Requirements covered.** RET-002, EVAL-005, EVAL-062, EVAL-071, TOOL-002.
+
+
 ---
 
 ## 7. Cost model
 
 All money figures in this section are **illustrative planning ranges**. They show the structure of the cost and the order of magnitude. Replace the rates and ranges with your own salaries, cloud contracts, model prices and supplier quotes.
+
+**Revision 1.1.** Sections 7.2 to 7.7 describe the funded-team scenario of version 1.0 and do not include stage LV. They are reference only. The budget that applies to development is the $20 cap in Section 7.9.
 
 ### 7.1 What is counted
 
@@ -3545,6 +3793,24 @@ Change tasks (T6) dominate, and they exist only from M7. Before M7, expect rough
 | Self-host embeddings and rerankers | Provider fees | GPU operation |
 | Limit precise indexing to languages that need it (BP-21) | Sandbox compute | None |
 | Size warm pools to measured demand | Idle microVM capacity | Slower starts at peaks |
+| Defer all live model runs to one run on the finished system (BP-58) | Almost all evaluation spend before general availability | Model-only problems are found late; results are directional |
+| Record and replay (BP-57) | Every repeat run after a fix | Recorder overhead and disk |
+| Grade intermediate profiles by retrieval replay | One paid run per profile | Measures retrieval, not what an agent does with it |
+| Local open-weight models for embeddings and reranking | Provider fees | Hosted models are not compared |
+
+### 7.9 Development under the $20 cap
+
+This is the budget that applies (Section 1.5).
+
+| Item | Spend | How |
+|---|---|---|
+| Model and API usage before BP-58 | $0 | Scripted model, retrieval-only benchmark, local open-weight models, replay |
+| Model and API usage in BP-58 | At most $18 planned, $2 margin | Smoke $1, main run $13, confirmation $4 |
+| Infrastructure | $0 | Development machine, containers, the code host's free CI allowance |
+| One-off costs | $0 | minisign and Sigstore signing are free; Apple notarisation and the penetration test are post-development |
+| **Total** | **At most $20** | Enforced by the ledger and budget guard of BP-57 |
+
+The ledger is the single record of spend. Any paid item not in this table needs a change to this plan first.
 
 ---
 
@@ -3566,23 +3832,29 @@ Change tasks (T6) dominate, and they exist only from M7. Before M7, expect rough
 | 10 | Scope creep from new research | High | Medium | Unplanned work in phase reviews | Flags, the ablation gate, and the "Beyond GA" bucket | TL |
 | 11 | Permission synchronisation failures | Medium | Critical | Parity-suite drift, revocation latency | Fail closed for sensitive repositories; reconciliation | SEC |
 | 12 | Low pilot engagement | Medium | Medium | Weekly active users in BP-34 | An engineer embedded with each pilot team | PM |
-| 13 | Evaluation spend overruns | Medium | Low | Monthly model invoice | Cadence and caching levers in Section 7.8 | EVL |
+| 13 | Spend exceeds the $20 cap | Low | High | Ledger total and the estimate-to-actual ratio in the smoke run | Budget guard that refuses calls beyond the cap; per-step ceilings; a $2 margin (BP-57, BP-58) | EVL |
 | 14 | Security findings arrive too late to fix | Medium | High | Scenario failures before M9 | Red-team scenarios added by every phase from M1; internal red-team exercises at the M3 and M6 gates | SEC |
+| 15 | The single live run finds a fault in an early layer after everything is built | Medium | High | Offline gates that pass narrowly; a low score on the retrieval-only benchmark; tool-definition lint warnings | Offline gates at every stage; decision records in every layer; replay to localise and verify fixes at no cost; a reserved confirmation budget | TL |
+| 16 | The live sample is too small to decide a gate | High | Medium | Interval width in the rehearsal's power estimate | Paired design; cheapest capable model; retrieval replay for per-layer results; subscription harnesses for more runs; report direction and effect size, and keep the gate open | EVL |
+| 17 | Offline proxies pass and agents still do not benefit | Medium | High | Unused-evidence and wrong-tool issue classes in BP-58 | Tool-definition lint and the labelled tool-selection set from M1; description tuning by replay where the model's input is unchanged | TL |
 
 ### 8.2 Stage gates and pivot criteria
 
-| Gate | Go when | If not |
-|---|---|---|
-| M0 | Baseline on at least 100 tasks with two harnesses; contract and threat model signed | Extend BP-04 by up to two weeks; do not start M1 without a baseline |
-| M1 | B1 beats B0 on context precision and tokens with success no worse; tool selection at least 0.90 | Stop and investigate tool presentation and ranking before M2 |
-| M2 | Graph accuracy met for six Tier 1 languages; context packs meet recall and precision targets | Label weak languages `candidate` and schedule them for M8; revise expansion rules before shadow |
-| M3 | Freshness objectives held; zero permission leaks; rollback drill passed | Serve pilot repositories in local or hybrid mode only |
-| M4 | Ablation decisions recorded; self-hosted model qualified | Run the pilot on B2 plus context packs |
-| M5 | Release-stage gates 1 to 2 and 2 to 3 | Fix retrieval or freshness, then repeat the failing stage |
-| M6 | Verifier catch rates, tamper detection and false-block rate met; zero sandbox escapes | No change-agent code merges; delay the write pilot |
-| M7 | Reference agent beats shell-only at equal or lower cost; first-pass CI at least 85% | Launch the write pilot with external agents only |
-| M8 | Precise layer attaches for at least 90% of projects with a validated build in chosen languages | Keep syntactic tiers; GA is not affected |
-| M9 | Red-team report signed; no open high or critical penetration-test findings; write-pilot outcomes meet targets | Stay in the write pilot; narrow task categories |
+Under Section 1.5 a stage exits on its offline gate. Live checks are collected in BP-58, and items marked post-development are outside the cap.
+
+| Gate | Offline gate: go when | Deferred | If the offline gate fails |
+|---|---|---|---|
+| M0 | Harness proved on the scripted model; at least 100 tasks mined; contract and threat model signed | BP-58: B0 baseline | Extend BP-04 by up to two weeks; later stages do not start without the task set |
+| M1 | Search beats the ripgrep keyword baseline on the retrieval-only benchmark; router accuracy at least 0.90 held out | BP-58: B1 beats B0 with agents; tool selection at least 0.90 | Stop and investigate ranking, routing and output size before M2 |
+| M2 | Graph accuracy met for six Tier 1 languages; context packs meet recall and precision targets against gold context | BP-58: answer quality on T2 and T3 | Label weak languages `candidate` and schedule them for M8; revise expansion rules |
+| M3 | Freshness held through a 48-hour local soak; zero permission leaks; rollback drill passed | Post-development: two weeks in hosted staging | Serve repositories in local or hybrid mode only |
+| M4 | Ablation decisions recorded on retrieval-only metrics; self-hosted model qualified | BP-58: end-to-end check of the chosen profile. Post-development: hosted-model bake-off | Keep the semantic layer off; the full profile is B2 plus context packs |
+| M5 | Shadow replay on historical pull requests meets recall with 100% citation validity | Post-development: release-stage gates 1 to 2 and 2 to 3 | Fix retrieval or freshness, then repeat the replay |
+| M6 | Verifier catch rates, tamper detection and false-block rate met on merged pull requests; zero sandbox escapes | BP-58: judge precision | No change-agent code merges |
+| M7 | Orchestrator, write tools, proposer and policy engine pass on scripted blueprints and cassettes | BP-58: reference agent beats shell-only at equal or lower cost, on a small sample | Fix the failing component; the reference agent stays off |
+| M8 | Precise layer attaches for at least 90% of projects with a validated build in chosen languages | Post-development: ranker trained on real traces | Keep syntactic tiers |
+| M9 | Every red-team scenario passes as a containment test; drills pass on the local stack | Post-development: penetration test, write pilot, release-stage gates 3 to 4 and 4 to 5 | No post-development write pilot until fixed |
+| LV | Rehearsal fully explainable; ledger at most $20; every failed live run attributed; every fix verified by replay | — | Do not start the live run; fix the recorder first |
 
 ### 8.3 Decision calendar
 
@@ -3611,16 +3883,16 @@ Every one of the 672 requirements in `requirement.md` version 0.2 is implemented
 | CON Engineering contract | 28 | 28 | [BP-01](#bp-01), [BP-02](#bp-02), [BP-03](#bp-03), [BP-17](#bp-17), [BP-27](#bp-27), [BP-39](#bp-39) |
 | ING Ingestion | 59 | 59 | [BP-06](#bp-06), [BP-07](#bp-07), [BP-08](#bp-08), [BP-09](#bp-09), [BP-10](#bp-10), [BP-16](#bp-16), [BP-17](#bp-17), [BP-18](#bp-18), [BP-19](#bp-19), [BP-23](#bp-23), [BP-24](#bp-24), [BP-34](#bp-34), [BP-35](#bp-35), [BP-47](#bp-47), [BP-53](#bp-53) |
 | GRA Code graph | 53 | 53 | [BP-14](#bp-14), [BP-15](#bp-15), [BP-16](#bp-16), [BP-17](#bp-17), [BP-18](#bp-18), [BP-21](#bp-21), [BP-26](#bp-26), [BP-46](#bp-46), [BP-47](#bp-47), [BP-54](#bp-54) |
-| RET Retrieval | 41 | 41 | [BP-04](#bp-04), [BP-09](#bp-09), [BP-13](#bp-13), [BP-24](#bp-24), [BP-28](#bp-28), [BP-29](#bp-29), [BP-30](#bp-30), [BP-31](#bp-31), [BP-32](#bp-32), [BP-48](#bp-48), [BP-56](#bp-56) |
-| TOOL Tools and protocol | 46 | 46 | [BP-11](#bp-11), [BP-13](#bp-13), [BP-15](#bp-15), [BP-24](#bp-24), [BP-30](#bp-30), [BP-32](#bp-32), [BP-42](#bp-42), [BP-56](#bp-56) |
+| RET Retrieval | 41 | 41 | [BP-04](#bp-04), [BP-09](#bp-09), [BP-13](#bp-13), [BP-24](#bp-24), [BP-28](#bp-28), [BP-29](#bp-29), [BP-30](#bp-30), [BP-31](#bp-31), [BP-32](#bp-32), [BP-48](#bp-48), [BP-56](#bp-56), [BP-58](#bp-58) |
+| TOOL Tools and protocol | 46 | 46 | [BP-11](#bp-11), [BP-13](#bp-13), [BP-15](#bp-15), [BP-24](#bp-24), [BP-30](#bp-30), [BP-32](#bp-32), [BP-42](#bp-42), [BP-56](#bp-56), [BP-58](#bp-58) |
 | CTX Context assembly | 45 | 45 | [BP-19](#bp-19), [BP-20](#bp-20), [BP-32](#bp-32), [BP-34](#bp-34), [BP-56](#bp-56) |
 | CHG Change agent | 71 | 71 | [BP-29](#bp-29), [BP-35](#bp-35), [BP-36](#bp-36), [BP-37](#bp-37), [BP-42](#bp-42), [BP-43](#bp-43), [BP-44](#bp-44), [BP-45](#bp-45), [BP-56](#bp-56) |
 | VER Verification | 71 | 71 | [BP-38](#bp-38), [BP-39](#bp-39), [BP-40](#bp-40), [BP-56](#bp-56) |
 | INC Incremental production | 55 | 55 | [BP-06](#bp-06), [BP-10](#bp-10), [BP-11](#bp-11), [BP-14](#bp-14), [BP-22](#bp-22), [BP-23](#bp-23), [BP-24](#bp-24), [BP-25](#bp-25), [BP-26](#bp-26), [BP-29](#bp-29), [BP-46](#bp-46), [BP-48](#bp-48), [BP-52](#bp-52), [BP-53](#bp-53), [BP-56](#bp-56) |
-| EVAL Evaluation and red team | 60 | 60 | [BP-04](#bp-04), [BP-13](#bp-13), [BP-21](#bp-21), [BP-24](#bp-24), [BP-32](#bp-32), [BP-34](#bp-34), [BP-35](#bp-35), [BP-37](#bp-37), [BP-40](#bp-40), [BP-41](#bp-41), [BP-42](#bp-42), [BP-44](#bp-44), [BP-48](#bp-48), [BP-49](#bp-49) |
+| EVAL Evaluation and red team | 60 | 60 | [BP-04](#bp-04), [BP-13](#bp-13), [BP-21](#bp-21), [BP-24](#bp-24), [BP-32](#bp-32), [BP-34](#bp-34), [BP-35](#bp-35), [BP-37](#bp-37), [BP-40](#bp-40), [BP-41](#bp-41), [BP-42](#bp-42), [BP-44](#bp-44), [BP-48](#bp-48), [BP-49](#bp-49), [BP-57](#bp-57), [BP-58](#bp-58) |
 | REL Release | 35 | 35 | [BP-29](#bp-29), [BP-33](#bp-33), [BP-34](#bp-34), [BP-41](#bp-41), [BP-50](#bp-50), [BP-51](#bp-51), [BP-52](#bp-52) |
 | SEC Security | 68 | 68 | [BP-01](#bp-01), [BP-03](#bp-03), [BP-07](#bp-07), [BP-08](#bp-08), [BP-09](#bp-09), [BP-11](#bp-11), [BP-12](#bp-12), [BP-15](#bp-15), [BP-22](#bp-22), [BP-23](#bp-23), [BP-24](#bp-24), [BP-26](#bp-26), [BP-29](#bp-29), [BP-30](#bp-30), [BP-32](#bp-32), [BP-34](#bp-34), [BP-36](#bp-36), [BP-37](#bp-37), [BP-40](#bp-40), [BP-41](#bp-41), [BP-43](#bp-43), [BP-45](#bp-45), [BP-48](#bp-48), [BP-55](#bp-55) |
-| NFR Non-functional | 40 | 40 | [BP-01](#bp-01), [BP-02](#bp-02), [BP-05](#bp-05), [BP-11](#bp-11), [BP-12](#bp-12), [BP-22](#bp-22), [BP-23](#bp-23), [BP-25](#bp-25), [BP-26](#bp-26), [BP-27](#bp-27), [BP-29](#bp-29), [BP-30](#bp-30), [BP-32](#bp-32), [BP-50](#bp-50), [BP-51](#bp-51), [BP-55](#bp-55) |
+| NFR Non-functional | 40 | 40 | [BP-01](#bp-01), [BP-02](#bp-02), [BP-05](#bp-05), [BP-11](#bp-11), [BP-12](#bp-12), [BP-22](#bp-22), [BP-23](#bp-23), [BP-25](#bp-25), [BP-26](#bp-26), [BP-27](#bp-27), [BP-29](#bp-29), [BP-30](#bp-30), [BP-32](#bp-32), [BP-50](#bp-50), [BP-51](#bp-51), [BP-55](#bp-55), [BP-57](#bp-57) |
 | **Total** | **672** | **672** | |
 
 ---
@@ -3640,6 +3912,8 @@ Choose three repositories that together satisfy all of the following.
 - [ ] A clear external-processing policy (none, embeddings only, or inference allowed).
 - [ ] At least one monorepo with several projects, to test boundaries.
 - [ ] No regulatory constraint that would prevent trace logging under the policy decided in D13.
+
+Under the cap in Section 1.5, the three repositories are public ones pinned by commit, so they cost nothing to use and their run bundles can be kept. The owner role is then the person labelling tasks, and the external-processing policy is `inference-allowed`.
 
 ### Appendix B — Phase card template
 
@@ -3667,10 +3941,17 @@ Choose three repositories that together satisfy all of the following.
 | Ablation gate | The rule that a retrieval layer or frontier technique ships only after a measured gain on the private evaluation set (`RET-040`) |
 | Attestation | A signed statement binding a verification verdict to an exact patch |
 | Blueprint | A run definition that mixes fixed, deterministic steps with agent steps |
+| Cassette | The recorded tool and model exchanges of a run, keyed by request hash, from which the run can be replayed |
 | Effective-context ceiling | The amount of context a model can use without measurable loss, calibrated by the context-rot test |
+| Flight recorder | The logs, metrics, traces, decision records and cassettes that every run writes into its run bundle (BP-57) |
 | Generation | An immutable manifest describing a complete index for one commit |
+| Offline gate | A stage gate that is met with no paid model call and no paid service (Section 1.5) |
 | Overlay | A small generation listing only paths changed relative to a base generation |
 | Precision tier | The reliability label on a graph edge: `exact`, `resolved`, `candidate` or `inferred` |
+| Replay | Re-running a recorded run against the current build, with tools re-executed and the model served from the cassette |
+| Retrieval-only benchmark | Queries from mined tasks graded against gold files and symbols, with no model in the loop |
+| Run bundle | The self-contained record of one run: manifest, events, spans, metrics, decisions, cassette, ledger and issues |
+| Scripted model | A deterministic stand-in for a model that plays a fixed sequence of tool calls and answers |
 | Snapshot commit | A commit recording a working-tree state under a private ref, never pushed |
 | Staffed capacity | All person-weeks on the payroll, including time not counted in phase estimates |
 | Trust class | The label recording where content came from and how much review it has had |

@@ -13,8 +13,9 @@ use crate::text::visible;
 use crate::view::{FileInfo, View};
 use cerag_lexical::search::{class, class_factor};
 use cerag_lexical::{Filters, Hit, Limits, Mode, SearchError};
+use cerag_telemetry::recorder;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const MODES: &[&str] = &[
     "auto", "path", "literal", "regex", "symbol", "ranked", "semantic", "hybrid",
@@ -316,6 +317,25 @@ fn fuse(lists: Vec<(&'static str, Vec<Hit>)>) -> Vec<Hit> {
     out
 }
 
+/// Candidates kept per retrieval path in a decision record.
+const RECORDED_CANDIDATES: usize = 50;
+/// Fused results kept in a decision record.
+const RECORDED_FUSED: usize = 100;
+
+/// Hits as decision-record entries: where, the score and the rank. No file text.
+fn places(hits: &[Hit], n: usize) -> Vec<Value> {
+    hits.iter()
+        .take(n)
+        .enumerate()
+        .map(|(rank, h)| {
+            json!({
+                "rank": rank + 1, "path": h.path, "start_line": h.start_line, "end_line": h.end_line,
+                "score": (h.score * 1e6).round() / 1e6, "classes": h.classes,
+            })
+        })
+        .collect()
+}
+
 fn hit_item(view: &View<'_>, h: &Hit, detail: Detail) -> Result<Item, ToolError> {
     let data = if h.start_line == 0 {
         Data::Location {
@@ -371,11 +391,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         return Err(ToolError::param("query", "`query` is empty", &[]));
     }
     let kinds = parse_kinds(&a.kinds)?;
-    let r = engine.resolve(
-        a.common.repo.as_deref(),
-        a.common.ref_name.as_deref(),
-        a.common.require_fresh,
-    )?;
+    let r = recorder::stage("resolve", || {
+        engine.resolve(
+            a.common.repo.as_deref(),
+            a.common.ref_name.as_deref(),
+            a.common.require_fresh,
+        )
+    })?;
     let mut filters = Filters {
         languages: a.languages.clone(),
         kinds,
@@ -428,12 +450,41 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         confidence: if plan.confident { "high" } else { "low" }.into(),
         overridden,
     };
-    let ran = run_plan(&r.view, &plan, &filters, a.ignore_case)?;
+    recorder::decide("route", || {
+        json!({
+            "query": query,
+            "mode": a.mode,
+            "class": route.class,
+            "paths": route.paths,
+            "confident": plan.confident,
+            "overridden": overridden,
+            "filters": {
+                "paths": a.paths, "languages": a.languages, "exclude": a.exclude, "kinds": a.kinds,
+                "ignore_case": a.ignore_case,
+            },
+        })
+    });
+    let ran = recorder::stage("fetch", || run_plan(&r.view, &plan, &filters, a.ignore_case))?;
     if ran.timed_out {
         notes.push("the search hit its time limit; results are partial".into());
     }
-    let hits = fuse(ran.lists);
+    for (name, list) in &ran.lists {
+        recorder::observe("search.candidates", &[("path", name)], list.len() as f64);
+    }
+    recorder::decide("candidates", || {
+        json!({
+            "timed_out": ran.timed_out,
+            "lists": ran.lists.iter().map(|(name, list)| json!({
+                "path": name, "count": list.len(), "top": places(list, RECORDED_CANDIDATES),
+            })).collect::<Vec<_>>(),
+        })
+    });
+    let hits = recorder::stage("fuse", || fuse(ran.lists));
     let total = hits.len() as u64;
+    recorder::decide(
+        "fused",
+        || json!({ "count": total, "top": places(&hits, RECORDED_FUSED) }),
+    );
     let offset = resume(
         engine,
         "search",
@@ -444,11 +495,32 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let (cap, cap_note) = a.common.cap();
     notes.extend(cap_note);
     let mut page = Page::new(cap, a.limit, overhead(&r.scope, &r.notes, ctx), ctx.family);
-    for h in hits.iter().skip(offset as usize) {
-        if !page.push(hit_item(&r.view, h, a.detail)?) {
-            break;
+    recorder::stage("render", || -> Result<(), ToolError> {
+        for h in hits.iter().skip(offset as usize) {
+            if !page.push(hit_item(&r.view, h, a.detail)?) {
+                break;
+            }
         }
-    }
+        Ok(())
+    })?;
+    recorder::decide("page", || {
+        let shown = page.items.len();
+        let rest: Vec<Hit> = hits.iter().skip(offset as usize + shown).cloned().collect();
+        let stopped_by = if rest.is_empty() {
+            "end"
+        } else if shown >= a.limit {
+            "limit"
+        } else {
+            "tokens"
+        };
+        json!({
+            "offset": offset, "limit": a.limit, "cap_tokens": cap, "used_tokens": page.used(),
+            "returned": places(&hits[(offset as usize).min(hits.len())..], shown),
+            "omitted_count": rest.len(),
+            "omitted": places(&rest, RECORDED_FUSED),
+            "stopped_by": stopped_by,
+        })
+    });
     let mut near = Vec::new();
     if total == 0 {
         // Useful empty results (TOOL-014): near misses and one suggestion.

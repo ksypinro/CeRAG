@@ -19,6 +19,8 @@ from typing import Any
 
 from . import env as envmod
 from .adapters import Adapter
+from .ledger import BudgetExceeded
+from .recorder import Bundle
 from .grading import Grade, context_metrics, detect_shortcuts, grade_t1, grade_t2, grade_t3, grade_t6
 from .model import ModelClient
 from .profiles import PROFILES, Profile
@@ -38,6 +40,8 @@ class RunSpec:
     workers: int = 1
     cache: Path | None = None
     extra_row: dict[str, Any] = field(default_factory=dict)
+    record: bool = True  # write a run bundle per run (BP-57)
+    manifest: dict[str, Any] = field(default_factory=dict)  # extra manifest fields: model, prices, step
 
 
 class _Workspaces:
@@ -88,14 +92,29 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
     trace = Trace(task_id=task.id, profile=profile.name, harness=harness, seed=seed)
     row: dict[str, Any] = {"task_id": task.id, "class": task.task_class, "profile": profile.name,
                            "harness": harness, "seed": seed, "strata": task.strata, **spec.extra_row}
+    tag = f"{task.id}.{profile.name}.{harness}.s{seed}"
+    if spec.record:
+        trace.bundle = Bundle(spec.out_dir / "bundles" / tag, tag=tag)
     workspace = None
     try:
         workspace = ws.fresh(task, f"{profile.name}.{harness}.s{seed}") if task.task_class == "T6" \
             else ws.shared(task)
+        if trace.bundle is not None:
+            client = getattr(adapter, "client", None)
+            trace.bundle.write_manifest(
+                tag=tag, task=task.to_dict(), gold_files=sorted(task.gold_files), profile=profile.name,
+                harness=harness, seed=seed, trace_id=trace.trace_id, workspace=str(Path(workspace).resolve()),
+                model=getattr(client, "model", None) or getattr(adapter, "model", None),
+                cerag=_cerag_info() if profile.cerag else None, **spec.manifest)
         adapter.run(task, profile, workspace, trace)
         trace.finished = time.time()
         g = grade(task, trace, workspace, spec.judge, ws)
         row.update(score=g.score, grade=g.details)
+    except BudgetExceeded:
+        # The cap stops the whole run, not one task: nothing more may be sent.
+        if trace.bundle is not None:
+            trace.bundle.event("harness", "run_aborted", reason="budget")
+        raise
     except Exception as e:  # a failed run scores zero and is reported, never dropped
         trace.finished = time.time()
         trace.error = trace.error or f"{type(e).__name__}: {e}"
@@ -107,9 +126,24 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
         cost_usd=trace.cost_usd, wall_s=round(trace.wall_s, 2), error=trace.error,
         trace=str(trace.write(spec.out_dir / "traces")),
     )
+    if trace.bundle is not None:
+        row["bundle"] = str(trace.bundle.dir)
+        trace.bundle.write_result(row, trace.answer)
     if task.task_class == "T6" and workspace is not None:
         shutil.rmtree(workspace, ignore_errors=True)
     return row
+
+
+_cerag_build: dict[str, Any] | None = None
+
+
+def _cerag_info() -> dict[str, Any]:
+    """The `cerag` build, asked once per process."""
+    global _cerag_build
+    if _cerag_build is None:
+        from . import cerag_tools
+        _cerag_build = cerag_tools.build_info()
+    return _cerag_build
 
 
 def run(spec: RunSpec) -> Path:

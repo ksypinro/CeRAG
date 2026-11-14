@@ -5,10 +5,12 @@
 //! adds `outline` and the hidden `__parse-worker` mode; BP-09 adds `search`; BP-10 adds `watch`,
 //! `status`, `snapshot`, `snapshots` and `restore`; BP-11 moves `search` and `outline` onto the tool API
 //! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`;
-//! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon.
+//! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon; BP-57
+//! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`.
 
 mod config_cmd;
 mod daemon_cmd;
+mod debug_cmd;
 mod doctor_cmd;
 mod explain_cmd;
 mod index_cmd;
@@ -82,11 +84,21 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Check permissions, watcher limits, disk space, index health and versions
   update BINARY [--sig FILE] [--allow-downgrade]
                  Install a signed release binary (verified against the pinned release key)
+  replay BUNDLE [--repo DIR] [--name REPO] [--json] [--out FILE]
+                 Re-run the tool calls recorded in a run bundle against this build and report
+                 every result that changed (exit 0 identical, 1 different)
+  debug bundle [--out DIR]
+                 Write the daemon's recent events, decisions and metrics to a directory
+  debug info [--json]
+                 Versions and hashes that identify this build in a run bundle
+  debug metrics BUNDLE
+                 Merge a bundle's per-process metrics into metrics.json and print a summary
   flags list     List the feature flags known to this build
   --version      Print the version
   --help         Print this help
 
 The index is stored in $CERAG_HOME/index (default ~/.cerag/index).
+Set CERAG_RECORD=DIR to record every tool call, decision, span and metric into a run bundle.
 ";
 
 fn main() -> ExitCode {
@@ -100,11 +112,15 @@ fn main() -> ExitCode {
         // The indexer lowers its priority before any thread starts (BP-12).
         return ExitCode::from(cerag_daemon::indexer::main().clamp(0, 255) as u8);
     }
+    cerag_telemetry::recorder::global().set_process_info(debug_cmd::build_info(&args));
     let _telemetry = start_telemetry();
     let command = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
     let span = cerag_telemetry::spans::request(&format!("cli {command}"), None, None);
     let _entered = span.enter();
-    run(&args)
+    let code = run(&args);
+    // The flight recorder's metrics for this process (BP-57); a no-op without a run bundle.
+    cerag_telemetry::recorder::global().flush_metrics();
+    code
 }
 
 /// Telemetry from the environment (`CERAG_LOG`, `CERAG_LOG_FILTER`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
@@ -153,6 +169,10 @@ fn run(args: &[&str]) -> ExitCode {
         ["mcp", rest @ ..] => tools_cmd::mcp(rest),
         ["daemon", rest @ ..] => daemon_cmd::daemon(rest),
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
+        ["replay", rest @ ..] => debug_cmd::replay(rest),
+        ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
+        ["debug", "info", rest @ ..] => debug_cmd::info(rest),
+        ["debug", "metrics", rest @ ..] => debug_cmd::metrics(rest),
         ["update", rest @ ..] => daemon_cmd::update_cmd(rest),
         ["watch", rest @ ..] => worktree_cmd::watch(rest),
         ["status", rest @ ..] => worktree_cmd::status(rest),

@@ -56,11 +56,14 @@ class Trace:
     finished: float | None = None
     answer: str = ""
     error: str | None = None
+    bundle: Any = None  # the run bundle (`recorder.Bundle`) when the run is recorded (BP-57)
 
     def tool(self, name: str, args: dict[str, Any], result: str, ok: bool = True, started: float | None = None):
         start = started or time.time()
         self.events.append(ToolEvent(name=name, args=args, result_excerpt=result[:RESULT_EXCERPT], ok=ok,
                                      started=start, duration_s=time.time() - start))
+        if self.bundle is not None:
+            self.bundle.harness_tool(name, args, result, ok, time.time() - start, self.trace_id)
 
     @property
     def wall_s(self) -> float:

@@ -38,6 +38,12 @@ Internal events (`events::Event`) have stable names: `tool_called`, `retriever_q
 `sandbox_exec`, `gate_finished`, `generation_published`, and `cost_recorded` from the cost meter. Each is
 emitted on the current span with `cerag.event` (the name) and `cerag.payload` (the event as JSON).
 
+## Flight recorder
+
+Structured events, decision records, metrics and replay are described in `docs/recorder.md` (BP-57).
+The split is strict: logs and spans carry no content; the run bundle is the trace store and is written
+only when asked for.
+
 ## Trace context
 
 - An incoming W3C `traceparent` (for example in MCP `_meta`) is continued with `continue_trace`, so client
@@ -56,4 +62,6 @@ group by any of the four. Unknown prices are recorded as unknown, never as zero.
 |---|---|
 | `CERAG_LOG` | `off` (default), `text` or `json` logs on standard error |
 | `CERAG_LOG_FILTER` | `tracing` filter, default `info` |
+| `CERAG_RECORD` | A directory: record events, decision records, spans, metrics and the tool cassette into that run bundle. `off`: no recording. See `docs/recorder.md` |
+| `CERAG_RECORD_TAG` | A label on every record of the process |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` | Export spans over OTLP/HTTP; needs a build with the `otlp` feature |

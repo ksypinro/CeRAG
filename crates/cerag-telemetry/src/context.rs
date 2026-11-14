@@ -108,6 +108,13 @@ pub fn current_trace_id() -> Option<String> {
     sc.is_valid().then(|| sc.trace_id().to_string())
 }
 
+/// The span ID of the current span, or `None` when tracing is not initialised.
+pub fn current_span_id() -> Option<String> {
+    let cx = tracing::Span::current().context();
+    let sc = cx.span().span_context().clone();
+    sc.is_valid().then(|| sc.span_id().to_string())
+}
+
 /// A `traceparent` for the current span, to pass to downstream calls.
 pub fn current_traceparent() -> Option<String> {
     let cx = tracing::Span::current().context();

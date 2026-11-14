@@ -29,6 +29,7 @@ from . import cerag_tools
 from .executors import DockerExecutor, LocalReadOnlyExecutor
 from .harness import run_loop
 from .model import ModelClient, Prices
+from .recorder import RecordingClient
 from .profiles import CORE_TOOLS, SYSTEM, Profile, long_context_prompt, task_prompt, tool_budget, wall_clock
 from .tasks import TaskRecord
 from .trace import Trace
@@ -39,6 +40,11 @@ READ_ONLY_CLASSES = {"T1", "T2", "T3", "T4", "T5"}
 def cerag_home(workspace: Path) -> Path:
     """The CERAG home for runs over `workspace`: beside it, never inside it, shared by its sibling tasks."""
     return workspace.resolve().parent / ".cerag-home"
+
+
+def _record_dir(trace: Trace) -> Path | None:
+    """The run bundle the CERAG server should record into, when the run is recorded."""
+    return trace.bundle.dir if trace.bundle is not None else None
 
 
 class Adapter(Protocol):
@@ -62,9 +68,10 @@ class ShellHarnessAdapter:
                 raise RuntimeError("B1 runs read-only task classes; code changes need the CERAG sandbox")
             home = cerag_home(workspace)
             cerag_tools.ensure_index(workspace, home)
-            executor = cerag_tools.CeragExecutor(workspace, home, descriptions=self.descriptions)
+            executor = cerag_tools.CeragExecutor(workspace, home, descriptions=self.descriptions,
+                                                 record=_record_dir(trace))
             try:
-                run_loop(self.client, SYSTEM, task_prompt(task), executor, trace,
+                run_loop(self._client(trace), SYSTEM, task_prompt(task), executor, trace,
                          max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task),
                          prices=self.prices)
             finally:
@@ -81,8 +88,14 @@ class ShellHarnessAdapter:
                 executor = DockerExecutor(workspace, self.docker_image)
             else:
                 executor = LocalReadOnlyExecutor(workspace)
-        run_loop(self.client, SYSTEM, prompt, executor, trace, max_tool_calls=tool_budget(task, use_max=True),
-                 wall_clock_s=wall_clock(task), prices=self.prices)
+        run_loop(self._client(trace), SYSTEM, prompt, executor, trace,
+                 max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task), prices=self.prices)
+
+    def _client(self, trace: Trace) -> ModelClient:
+        """The model client for a run: recorded into the run bundle when there is one (BP-57)."""
+        if trace.bundle is None:
+            return self.client
+        return RecordingClient(self.client, trace.bundle, self.prices, trace.trace_id)
 
 
 def _run_cli(cmd: list[str], cwd: Path, timeout: int) -> Iterable[dict[str, Any]]:
@@ -148,7 +161,7 @@ class ClaudeCodeAdapter:
             home = cerag_home(workspace)
             cerag_tools.ensure_index(workspace, home)
             config = home / f"mcp-{trace.trace_id}.json"
-            config.write_text(json.dumps(cerag_tools.mcp_config(workspace.resolve(), home)))
+            config.write_text(json.dumps(cerag_tools.mcp_config(workspace.resolve(), home, record=_record_dir(trace))))
         events = _run_cli(self.command(task_prompt(task), config), workspace, wall_clock(task) + 120)
         parse_claude_stream(events, trace)
         if trace.cost_usd is None:
@@ -199,12 +212,13 @@ class CodexAdapter:
     prices: Prices = Prices()
     name: str = "codex"
 
-    def command(self, prompt: str, workspace: Path, cerag_home_dir: Path | None = None) -> list[str]:
+    def command(self, prompt: str, workspace: Path, cerag_home_dir: Path | None = None,
+                record: Path | None = None) -> list[str]:
         """B0: the read-only sandbox. B1 (`cerag_home_dir` given): CERAG added as an MCP server."""
         cmd = [self.binary, "exec", "--json", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check",
                "-C", str(workspace)]
         if cerag_home_dir is not None:
-            cmd += cerag_tools.codex_overrides(workspace.resolve(), cerag_home_dir)
+            cmd += cerag_tools.codex_overrides(workspace.resolve(), cerag_home_dir, record=record)
         if self.model:
             cmd += ["--model", self.model]
         return cmd + [f"{SYSTEM}\n\n{prompt}"]
@@ -218,7 +232,8 @@ class CodexAdapter:
         if profile.cerag:
             home = cerag_home(workspace)
             cerag_tools.ensure_index(workspace, home)
-        events = _run_cli(self.command(task_prompt(task), workspace, home), workspace, wall_clock(task) + 120)
+        events = _run_cli(self.command(task_prompt(task), workspace, home, _record_dir(trace)), workspace,
+                          wall_clock(task) + 120)
         parse_codex_events(events, trace)
         trace.cost_usd = self.prices.cost(trace.input_tokens, trace.output_tokens)
 

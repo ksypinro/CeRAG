@@ -389,6 +389,12 @@ pub fn finish(
             args: args_hash(f.args),
         })
     });
+    cerag_telemetry::recorder::decide("cap", || {
+        serde_json::json!({
+            "tool": f.tool, "unit": f.unit, "offset": f.offset, "total": f.total, "returned": shown,
+            "omitted": omitted, "used_tokens": page.used(), "stopped_by_cap": page.full,
+        })
+    });
     let mut notes = resolved.notes;
     notes.extend(f.notes);
     if omitted > 0 {

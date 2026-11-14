@@ -280,6 +280,7 @@ dependencies = [
  "cerag-catalog",
  "cerag-git",
  "cerag-parse",
+ "cerag-telemetry",
  "cerag-tools",
  "minisign",
  "minisign-verify",
@@ -406,11 +407,13 @@ version = "0.1.0"
 name = "cerag-telemetry"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -432,6 +435,7 @@ dependencies = [
  "cerag-git",
  "cerag-lexical",
  "cerag-parse",
+ "cerag-telemetry",
  "getrandom 0.4.3",
  "globset",
  "ignore",

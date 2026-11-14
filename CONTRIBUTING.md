@@ -34,10 +34,13 @@ A change is done when (implementation plan, Section 5.8):
 1. It is reviewed by an owner of each touched crate (`.github/CODEOWNERS`).
 2. Unit, golden and contract tests are in CI and passing.
 3. Determinism and budget invariants still hold.
-4. New operations emit telemetry spans and cost events (from BP-05).
+4. New operations emit telemetry spans, metrics, cost events and decision records, and they appear in
+   the run bundle (from BP-05 and BP-57; `docs/recorder.md`).
 5. Content-producing paths use the redaction and trust-labelling functions (from BP-03 and BP-07).
 6. New tools, configuration keys and procedures are documented.
-7. Changes to retrieval or agent behaviour show no regression on the fast evaluation subset (from BP-04).
+7. Changes to retrieval or agent behaviour show no regression on the offline evaluation and on the replay
+   of stored run bundles (from BP-04 and BP-57).
+8. The change spent nothing: no paid model call and no paid service (implementation plan Section 1.5).
 
 ## Test harnesses
 
