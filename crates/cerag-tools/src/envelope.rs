@@ -221,6 +221,8 @@ pub enum Data {
         language: Option<String>,
         /// Language tier.
         tier: u8,
+        /// Reference and caller counts from the graph (BP-15); absent without a graph.
+        uses: Option<SymbolUses>,
     },
     /// A commit.
     Commit {
@@ -277,6 +279,84 @@ pub enum Data {
         /// Status fields.
         status: serde_json::Value,
     },
+    /// Uses of a symbol in one group: a file, an enclosing symbol, or a package (BP-15).
+    References {
+        /// What the group is: `file`, `symbol` or `project`.
+        group_by: String,
+        /// The group: a path, a symbol id, or a package.
+        group: String,
+        /// Uses in the group.
+        count: u32,
+        /// The uses.
+        uses: Vec<Use>,
+    },
+    /// A node reached by a graph traversal (BP-15).
+    GraphNode {
+        /// Symbol id, or the path of a file.
+        id: String,
+        /// Name.
+        name: String,
+        /// `file` or a symbol kind.
+        node_kind: String,
+        /// Where it is defined.
+        path: String,
+        /// Line of its name.
+        line: u32,
+        /// Steps from the start.
+        depth: u32,
+        /// The edge followed to reach it, e.g. `CALLS`.
+        relation: String,
+        /// The weakest tier on the path from the start.
+        tier: String,
+        /// Where the edge was found: `path:line`.
+        evidence: String,
+    },
+    /// A dependency of a file or directory (BP-15).
+    Dependency {
+        /// A path in the repository, or an external module specifier.
+        target: String,
+        /// `file` or `external`.
+        dependency_kind: String,
+        /// `out` (the target is imported) or `in` (the target imports).
+        direction: String,
+        /// Import statements involved.
+        imports: u32,
+        /// Steps from the start (transitive).
+        depth: u32,
+        /// Up to five files on the other side of the dependency.
+        via: Vec<String>,
+        /// The manifest package of the target, when known.
+        package: Option<String>,
+    },
+}
+
+/// How much a symbol is used, from the graph (BP-15). Counts only edges this index can see; with
+/// permissions (BP-24) they will count only readable code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SymbolUses {
+    /// Resolved uses: references, calls, instantiations and imports.
+    pub references: u32,
+    /// Distinct resolved callers.
+    pub callers: u32,
+    /// Uses that are only candidates (name matches, dynamic dispatch).
+    pub candidates: u32,
+}
+
+/// One use of a symbol (BP-15).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Use {
+    /// Path of the use.
+    pub path: String,
+    /// Line of the use.
+    pub line: u32,
+    /// `call`, `reference`, `import`, `instantiate`, `inherit` or `override`.
+    pub role: String,
+    /// `resolved` or `candidate`.
+    pub tier: String,
+    /// The symbol the use is in, by id; absent at module level.
+    pub from: Option<String>,
+    /// The source line, redacted and display-safe; absent when the content is withheld.
+    pub text: Option<String>,
 }
 
 /// One result: a labelled data block (TOOL-005, TOOL-008).

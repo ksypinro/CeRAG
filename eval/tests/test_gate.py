@@ -29,7 +29,7 @@ class ToolSelection(unittest.TestCase):
         self.assertEqual(set(counts), set(CORE_TOOLS))
         self.assertTrue(all(n >= 3 for n in counts.values()), counts)
         full = toolsel.load_set(SET, "full")
-        self.assertEqual(len(full) - len(items), 4, "index_status items count only for the full profile")
+        self.assertEqual(len(full) - len(items), 11, "graph, dependencies and index_status count only for full")
 
     def test_choices_are_scored_with_intervals_recall_and_misses(self):
         items = [toolsel.Item("overview please", "repo_map"), toolsel.Item("open src/a.py lines 3-9", "open",
@@ -41,7 +41,7 @@ class ToolSelection(unittest.TestCase):
         self.assertEqual([c.correct for c in choices], [True, True, False])
         self.assertTrue(choices[1].args_match, "argument values compared loosely")
         tools = client.calls[0]["tools"]
-        self.assertEqual(len(tools), 7)
+        self.assertEqual(len(tools), 8)
         self.assertEqual(next(t for t in tools if t["name"] == "cerag_search")["description"], "VARIANT")
         s = toolsel.summary(choices)["shell"]
         self.assertAlmostEqual(s["accuracy"], 2 / 3)

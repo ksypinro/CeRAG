@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 use summary::{FileSummary, summarise};
 use symtab::{Ctx, Query, SymbolTable};
-use table::{EdgeRow, Flow, Nodes, Unresolved, node_kind_code};
+use table::{EdgeRow, External, Flow, Nodes, Unresolved, node_kind_code};
 
 /// A file to link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,7 +269,8 @@ pub fn link<S: SegmentStore>(
     // at once, so per-file results (with their key strings) never accumulate in memory.
     let manifest_hash = table.modules.manifest_hash;
     let jobs: Vec<u32> = (0..table.files.len() as u32).collect();
-    let rows = |fi: u32, l: &FileLinks| -> (Vec<EdgeRow>, Vec<Unresolved>, Vec<Flow>) {
+    type Rows = (Vec<EdgeRow>, Vec<Unresolved>, Vec<Flow>, Vec<External>);
+    let rows = |fi: u32, l: &FileLinks| -> Rows {
         let ids: Vec<Option<u32>> = l.keys.iter().map(|k| index.get(k.as_str()).copied()).collect();
         let edges = l
             .edges
@@ -285,6 +286,7 @@ pub fn link<S: SegmentStore>(
                     e.at.range.start,
                     e.at.range.end,
                     e.at.line,
+                    e.rule,
                 ))
             })
             .collect();
@@ -313,16 +315,18 @@ pub fn link<S: SegmentStore>(
                 use_start: u.range.start,
             })
             .collect();
-        (edges, unresolved, flows)
+        let externals = l
+            .externals
+            .iter()
+            .map(|(spec, at)| External {
+                file: fi,
+                specifier: spec.clone(),
+                line: at.line,
+            })
+            .collect();
+        (edges, unresolved, flows, externals)
     };
-    type Out = (
-        Vec<EdgeRow>,
-        Vec<Unresolved>,
-        Vec<Flow>,
-        resolve::ResolveStats,
-        bool,
-        SegmentKey,
-    );
+    type Out = (Rows, resolve::ResolveStats, bool, SegmentKey);
     let results = parallel(jobs, threads, |fi| -> Result<Out, LinkError> {
         let path = &table.files[fi as usize].path;
         let input = FileInput {
@@ -333,8 +337,7 @@ pub fn link<S: SegmentStore>(
         if let Some(m) = store.get::<Memo>(&mk)?
             && table.still_valid(&m.deps)
         {
-            let (e, u, f) = rows(fi, &m.links);
-            return Ok((e, u, f, m.links.stats, false, mk));
+            return Ok((rows(fi, &m.links), m.links.stats, false, mk));
         }
         let facts: FactSegment = store
             .get(&input.facts)?
@@ -349,20 +352,20 @@ pub fn link<S: SegmentStore>(
         // memo is replaced by deleting it first.
         store.delete(&mk)?;
         store.put(&mk, &memo)?;
-        let (e, u, f) = rows(fi, &memo.links);
-        Ok((e, u, f, memo.links.stats, true, mk))
+        Ok((rows(fi, &memo.links), memo.links.stats, true, mk))
     });
     let (mut resolved_files, mut reused_files) = (0, 0);
     let mut edges = Vec::new();
     let mut unresolved = Vec::new();
     let mut flows = Vec::new();
+    let mut externals = Vec::new();
     let mut stats = LinkStats {
         files: table.files.len() as u32,
         symbols: (nodes.key.len() - table.files.len()) as u32,
         ..LinkStats::default()
     };
     for r in results {
-        let (e, u, f, st, fresh, mk) = r?;
+        let ((e, u, f, x), st, fresh, mk) = r?;
         cache.push(mk);
         if fresh {
             resolved_files += 1;
@@ -378,9 +381,21 @@ pub fn link<S: SegmentStore>(
         edges.extend(e);
         unresolved.extend(u);
         flows.extend(f);
+        externals.extend(x);
     }
     drop(index);
-    let t = LinkTable::assemble(model::extractor(), paths, nodes, edges, unresolved, flows, stats);
+    let projects: Vec<String> = table.files.iter().map(|f| f.project.clone()).collect();
+    let t = LinkTable::assemble(
+        model::extractor(),
+        paths,
+        nodes,
+        edges,
+        unresolved,
+        flows,
+        externals,
+        projects,
+        stats,
+    );
     Ok(LinkReport {
         table: t,
         resolved_files,

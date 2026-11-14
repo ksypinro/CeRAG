@@ -46,12 +46,12 @@ class Item:
     args: dict[str, Any] = field(default_factory=dict)
 
 
-FULL_ONLY = ("index_status",)
+FULL_ONLY = ("graph", "dependencies", "index_status")
 
 
 def load_set(path: Path | str, profile: str = "core") -> list[Item]:
-    """The labelled items whose right tool is in `profile` (`core`: the seven core tools; `full`: also
-    `index_status`)."""
+    """The labelled items whose right tool is in `profile` (`core`: the eight core tools; `full`: also
+    `graph`, `dependencies` and `index_status`)."""
     known = CORE_TOOLS + FULL_ONLY
     wanted = known if profile == "full" else CORE_TOOLS
     items = []

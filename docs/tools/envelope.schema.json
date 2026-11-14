@@ -326,6 +326,17 @@
               "maximum": 255,
               "minimum": 0
             },
+            "uses": {
+              "description": "Reference and caller counts from the graph (BP-15); absent without a graph.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SymbolUses"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "visibility": {
               "description": "Visibility, when the language has it.",
               "type": [
@@ -519,6 +530,163 @@
           "required": [
             "kind",
             "status"
+          ]
+        },
+        {
+          "description": "Uses of a symbol in one group: a file, an enclosing symbol, or a package (BP-15).",
+          "type": "object",
+          "properties": {
+            "count": {
+              "description": "Uses in the group.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "group": {
+              "description": "The group: a path, a symbol id, or a package.",
+              "type": "string"
+            },
+            "group_by": {
+              "description": "What the group is: `file`, `symbol` or `project`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "references"
+            },
+            "uses": {
+              "description": "The uses.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Use"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "group_by",
+            "group",
+            "count",
+            "uses"
+          ]
+        },
+        {
+          "description": "A node reached by a graph traversal (BP-15).",
+          "type": "object",
+          "properties": {
+            "depth": {
+              "description": "Steps from the start.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "evidence": {
+              "description": "Where the edge was found: `path:line`.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Symbol id, or the path of a file.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "graph_node"
+            },
+            "line": {
+              "description": "Line of its name.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "description": "Name.",
+              "type": "string"
+            },
+            "node_kind": {
+              "description": "`file` or a symbol kind.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Where it is defined.",
+              "type": "string"
+            },
+            "relation": {
+              "description": "The edge followed to reach it, e.g. `CALLS`.",
+              "type": "string"
+            },
+            "tier": {
+              "description": "The weakest tier on the path from the start.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "node_kind",
+            "path",
+            "line",
+            "depth",
+            "relation",
+            "tier",
+            "evidence"
+          ]
+        },
+        {
+          "description": "A dependency of a file or directory (BP-15).",
+          "type": "object",
+          "properties": {
+            "dependency_kind": {
+              "description": "`file` or `external`.",
+              "type": "string"
+            },
+            "depth": {
+              "description": "Steps from the start (transitive).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "direction": {
+              "description": "`out` (the target is imported) or `in` (the target imports).",
+              "type": "string"
+            },
+            "imports": {
+              "description": "Import statements involved.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "dependency"
+            },
+            "package": {
+              "description": "The manifest package of the target, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "description": "A path in the repository, or an external module specifier.",
+              "type": "string"
+            },
+            "via": {
+              "description": "Up to five files on the other side of the dependency.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "dependency_kind",
+            "direction",
+            "imports",
+            "depth",
+            "via"
           ]
         }
       ]
@@ -846,6 +1014,35 @@
         }
       ]
     },
+    "SymbolUses": {
+      "description": "How much a symbol is used, from the graph (BP-15). Counts only edges this index can see; with\npermissions (BP-24) they will count only readable code.",
+      "type": "object",
+      "properties": {
+        "callers": {
+          "description": "Distinct resolved callers.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "candidates": {
+          "description": "Uses that are only candidates (name matches, dynamic dispatch).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "references": {
+          "description": "Resolved uses: references, calls, instantiations and imports.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "references",
+        "callers",
+        "candidates"
+      ]
+    },
     "TrustClass": {
       "description": "Where content came from and how much review it has had.\n\nOrdered from most to least trusted: `System > ReviewedRepo > UnreviewedRepo > ThirdParty >\nExternal`. The order among the three untrusted classes only decides which label a mixture\ncarries; all three are treated as high risk.",
       "oneOf": [
@@ -874,6 +1071,50 @@
           "type": "string",
           "const": "X"
         }
+      ]
+    },
+    "Use": {
+      "description": "One use of a symbol (BP-15).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The symbol the use is in, by id; absent at module level.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "description": "Line of the use.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Path of the use.",
+          "type": "string"
+        },
+        "role": {
+          "description": "`call`, `reference`, `import`, `instantiate`, `inherit` or `override`.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The source line, redacted and display-safe; absent when the content is withheld.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier": {
+          "description": "`resolved` or `candidate`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "role",
+        "tier"
       ]
     }
   }

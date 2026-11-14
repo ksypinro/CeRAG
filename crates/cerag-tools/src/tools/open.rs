@@ -28,9 +28,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "open",
         title: "Read source",
-        description: "Returns file content with real line numbers and a citation; secrets redacted, hidden \
-characters shown. Accepts citations and symbol ids from other results; long files come in pages via \
-next_cursor. Use it to read code after search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
+        description: "Returns file content with line numbers and a citation, secrets redacted; takes paths, ranges, citations or symbol ids, and pages long files. Use it to read code found by search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
         input: object(props, &["target"]),
         core: true,
     }

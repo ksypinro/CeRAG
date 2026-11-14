@@ -71,7 +71,7 @@ PROFILES = {
 }
 
 # CERAG's core profile, in its fixed order (docs/tools.md).
-CORE_TOOLS = ("repo_map", "tree", "search", "outline", "open", "symbol", "history")
+CORE_TOOLS = ("repo_map", "tree", "search", "outline", "open", "symbol", "references", "history")
 
 
 def tool_budget(task: TaskRecord, use_max: bool = False) -> int:

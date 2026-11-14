@@ -26,6 +26,25 @@ fn calls() -> Vec<(&'static str, Value)> {
         ("history", json!({"target": "src/config.rs", "mode": "blame"})),
         ("history", json!({})),
         ("index_status", json!({})),
+        ("references", json!({"symbol": "src/server.py#route"})),
+        (
+            "references",
+            json!({"name": "HttpServer", "min_tier": "candidate", "group_by": "symbol"}),
+        ),
+        (
+            "graph",
+            json!({"symbol": "src/server.py#HttpServer.handle_request", "relation": "callees"}),
+        ),
+        (
+            "graph",
+            json!({"name": "parse_config", "relation": "callers", "min_tier": "candidate"}),
+        ),
+        ("dependencies", json!({"target": "tests"})),
+        (
+            "dependencies",
+            json!({"target": "src/server.py", "direction": "in"}),
+        ),
+        ("symbol", json!({"symbol": "src/server.py#route"})),
     ]
 }
 
@@ -70,12 +89,11 @@ fn results_respect_caps_and_carry_scope_and_labels() {
                 "{tool}: {v}"
             );
         }
-        // The structured result is valid against the declared output schema's required fields.
+        // The structured result has every field the published envelope schema requires.
         let v = serde_json::to_value(&e).unwrap();
-        for k in cerag_tools::tools::output_schema()["required"]
-            .as_array()
-            .unwrap()
-        {
+        let schema: Value =
+            serde_json::from_str(include_str!("../../../docs/tools/envelope.schema.json")).unwrap();
+        for k in schema["required"].as_array().unwrap() {
             assert!(v.get(k.as_str().unwrap()).is_some(), "{tool}: {k}");
         }
     }

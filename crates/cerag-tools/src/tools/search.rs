@@ -38,10 +38,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "search",
         title: "Find code or text",
-        description: "Finds code and text: ranked locations, line-numbered snippets, the route taken. auto \
-reads the query: paths find files, identifiers definitions and uses, quoted text, errors and stack frames \
-exact text; regexes run; descriptions get ranked keyword search. Use it to locate code, then open. \
-Example: {\"query\": \"handle_request\"}",
+        description: "Finds code and text with ranked line-numbered snippets. auto reads the query: paths, identifiers, quoted text and stack frames, regexes, or descriptions. Use it to locate code, then open. Example: {\"query\": \"handle_request\"}",
         input: object(props, &["query"]),
         core: true,
     }

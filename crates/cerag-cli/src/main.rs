@@ -39,6 +39,9 @@ Commands:
                  Delete generations and objects no ref still needs
   explain file FILE [--repo DIR] [--ref NAME] [--name REPO]
                  Say what an indexed file is and why: classes, rules, policy, findings
+  explain edge FROM TO | explain rank QUERY PATH | explain absent PATH [--json]
+                 Why an edge exists (rule and evidence), why a search result ranked where it did,
+                 why a file is not in an answer
   show FILE [--repo DIR] [--ref NAME] [--name REPO] [--lines A:B]
                  Print an indexed file with secrets redacted and hidden characters shown
 
@@ -59,6 +62,13 @@ Read tools (the same operations as the MCP server; --json for structured output)
   repo-map [FOCUS] [--budget TOKENS]
                  Projects, entry points and key files with their signatures
   index-status   What the index covers, its freshness and capabilities
+  references SYMBOL|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
+                 Every use of a symbol from the code graph, grouped, with each line
+  graph SYMBOL|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by
+                 [--depth N] [--min-tier T]
+                 Follow the code graph from a symbol or file
+  dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
+                 Files and external modules a path imports, or the files that import it
   call TOOL [JSON]
                  Any tool with raw JSON arguments
   tools [--profile core|full] [--json]
@@ -81,9 +91,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
   daemon start|stop|status [--json]|run|service
                  The per-user daemon: one shared index for every agent, an indexer at background
                  priority that keeps overlays current; `service` prints a launchd or systemd unit
-  graph stats|show|refs|callers|callees|supers|subs|path|unresolved|cycles [NAME [NAME]]
-                 [--depth N] [--min-tier resolved|candidate] [--limit N]
-                 Inspect the syntactic graph: definitions, references, calls, imports, hierarchy
+  graph stats|show NAME|path FROM TO|unresolved|cycles [--depth N] [--limit N]
+                 Inspect the syntactic graph: counts, one node, a path, unresolved calls, import cycles
   doctor [PATH] [--json]
                  Check permissions, watcher limits, disk space, index health and versions
   update BINARY [--sig FILE] [--allow-downgrade]
@@ -159,6 +168,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["rollback", rest @ ..] => index_cmd::rollback(rest),
         ["gc", rest @ ..] => index_cmd::gc(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
+        ["explain", op @ ("edge" | "rank" | "absent"), rest @ ..] => tools_cmd::explain(op, rest),
         ["show", rest @ ..] => explain_cmd::show(rest),
         ["search", rest @ ..] => tools_cmd::run("search", rest),
         ["open", rest @ ..] => tools_cmd::run("open", rest),
@@ -173,7 +183,18 @@ fn run(args: &[&str]) -> ExitCode {
         ["mcp", rest @ ..] => tools_cmd::mcp(rest),
         ["daemon", rest @ ..] => daemon_cmd::daemon(rest),
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
-        ["graph", rest @ ..] => graph_cmd::graph(rest),
+        [
+            "graph",
+            op @ ("stats" | "show" | "path" | "unresolved" | "cycles"),
+            rest @ ..,
+        ] => {
+            let mut argv = vec![*op];
+            argv.extend_from_slice(rest);
+            graph_cmd::graph(&argv)
+        }
+        ["graph", rest @ ..] => tools_cmd::run("graph", rest),
+        ["references", rest @ ..] => tools_cmd::run("references", rest),
+        ["dependencies", rest @ ..] => tools_cmd::run("dependencies", rest),
         ["replay", rest @ ..] => debug_cmd::replay(rest),
         ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
         ["debug", "info", rest @ ..] => debug_cmd::info(rest),

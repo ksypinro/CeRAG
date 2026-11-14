@@ -20,6 +20,7 @@ pub mod common;
 pub mod cursor;
 pub mod engine;
 pub mod envelope;
+pub mod explain;
 pub mod render;
 pub mod router;
 pub mod schema;

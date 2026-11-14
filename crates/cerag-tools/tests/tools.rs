@@ -284,7 +284,12 @@ fn tree_outline_symbol_history_repo_map_status() {
     let id = r.results[0].id.clone().unwrap();
     let again = ok(e, "symbol", json!({"symbol": id}));
     assert_eq!(again.results[0].citation, r.results[0].citation);
-    assert!(again.notes.iter().any(|n| n.contains("graph layer")));
+    // With the graph (BP-15): use and caller counts instead of a note.
+    assert!(matches!(
+        &again.results[0].data,
+        Data::Symbol { uses: Some(_), .. }
+    ));
+    assert!(!again.notes.iter().any(|n| n.contains("need the graph")));
     let err = call(e, "symbol", json!({})).unwrap_err();
     assert_eq!(err.code, ErrorCode::InvalidParams);
 

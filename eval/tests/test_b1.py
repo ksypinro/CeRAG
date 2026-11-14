@@ -116,10 +116,11 @@ class B1EndToEnd(unittest.TestCase):
             self.assertEqual(row["score"], 1.0)
             self.assertEqual(row["tool_calls"], 2)
             self.assertEqual(row["context"]["explored_precision"], 1.0)
-            # The model saw CERAG's seven core tools, and their results.
+            # The model saw CERAG's eight core tools, and their results.
             tools = client.calls[0]["tools"]
             self.assertEqual([t["name"] for t in tools],
-                             [f"cerag_{n}" for n in ("repo_map", "tree", "search", "outline", "open", "symbol", "history")])
+                             [f"cerag_{n}" for n in ("repo_map", "tree", "search", "outline", "open", "symbol",
+                                                     "references", "history")])
             first_result = client.calls[1]["messages"][-1]["content"][0]["content"]
             self.assertIn("calc.py:", first_result)
             self.assertIn("▸", first_result)

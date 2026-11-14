@@ -104,7 +104,7 @@ exited:
       - "The budget guard lives in the evaluation harness, the only place that calls a paid model today; the model gateway (BP-29) must use the same ledger file"
       - "The issue finder is tested on seeded faults; it has not yet read a real failed agent run (first in the BP-58 rehearsal)"
   - phase: BP-14
-    merged: pending
+    merged: 2026-11-14
     open_items:
       - "Accuracy is measured on annotated fixtures for all ten Tier 1 languages (precision and recall 1.000 after fixes), but the fixtures were written alongside the resolver; BP-21 measures accuracy on the pilot repositories (D12) with independent labels"
       - "Types do not flow through variables: `x = Foo(); x.bar()` gives `bar` as a candidate set (at most 8), and calls with more matches are unresolved. On the 1.1-million-line cargo-registry corpus most use edges are candidates; precise indexers (BP-45) and BP-21's measurements decide where that matters"
@@ -112,3 +112,12 @@ exited:
       - "Per-name import aliases are only partly kept by the facts (TypeScript `B as C`, Rust groups); dynamic calls are unresolved call sites without their string keys"
       - "Every link reads every file's summary and re-checks every cached file's queries; cost is proportional to the repository, not the change. Measured on corpora up to 14,726 files; a class M repository (100,000 files) is not measured"
       - "The graph is not yet used by the read tools or ranking: `references`, `callers` and impact arrive with BP-15 and BP-16; `cerag graph` is for inspection"
+  - phase: BP-15
+    merged: pending
+    open_items:
+      - "Exit criterion not measured: tool-selection accuracy at least 0.90 with the new tools needs model runs (deferred since BP-13: no API key or budget). The labelled set now has 47 queries, 11 of them for references, graph and dependencies"
+      - "The core profile is exactly 3,000 tokens under the conservative estimator, after shorter descriptions, a bare output schema and no `ref` description. Any addition needs room: recalibrate with real tokenizers (BP-29) or tune descriptions with the tool-selection runs"
+      - "`dependencies` gives no versions, licences or declaring manifests for external packages: BP-17's manifest and lockfile parsers"
+      - "Counts include everything the index sees; permission-filtered counts arrive with BP-24"
+      - "The graph tools need an index: a live scan has no graph, and they say so. Linking a live scan on the fly is not done"
+      - "`explain rank` reads the search's recorded decision lists (top 50 per path, top 100 fused); a file ranked below those is reported as found but not placed"

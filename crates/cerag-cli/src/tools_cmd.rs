@@ -258,6 +258,38 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             "cerag repo-map [FOCUS] [--budget TOKENS] [--json]",
         ),
         "index_status" => (&[], "", "cerag index-status [--json]"),
+        "references" => (
+            &[
+                ("--role", "roles", Kind::List),
+                ("--min-tier", "min_tier", Kind::Str),
+                ("--group-by", "group_by", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "symbol",
+            "cerag references ID|NAME|PATH [--role call|reference|import|instantiate|inherit|override]... \
+[--min-tier resolved|candidate] [--group-by file|symbol|project] [--limit N] [--json]",
+        ),
+        "graph" => (
+            &[
+                ("--relation", "relation", Kind::Str),
+                ("--depth", "depth", Kind::Int),
+                ("--min-tier", "min_tier", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "symbol",
+            "cerag graph ID|NAME|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by \
+[--depth N] [--min-tier resolved|candidate] [--limit N] [--json]",
+        ),
+        "dependencies" => (
+            &[
+                ("--direction", "direction", Kind::Str),
+                ("--transitive", "transitive", Kind::Bool),
+                ("--no-external", "__no_external", Kind::Bool),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "target",
+            "cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external] [--limit N] [--json]",
+        ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };
     // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.
@@ -283,6 +315,14 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
         eprintln!("cerag: {e}");
         return ExitCode::from(2);
     }
+    // A symbol id (`path#Name`) or a path (with a `/`; `./setup.py` for the root) goes to `symbol`;
+    // anything else is a name.
+    if (tool == "references" || tool == "graph")
+        && let Some(v) = p.args.remove("symbol")
+    {
+        let is_id = v.as_str().is_some_and(|s| s.contains('#') || s.contains('/'));
+        p.args.insert(if is_id { "symbol" } else { "name" }.into(), v);
+    }
     if tool == "symbol"
         && let Some(v) = p.args.remove("name")
     {
@@ -297,6 +337,13 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
         p.args.insert("mode".into(), json!("blame"));
     }
     p.args.remove("__focus");
+    if p.args.remove("__no_external").is_some() {
+        p.args.insert("external".into(), json!(false));
+    }
+    if tool == "graph" && !p.args.contains_key("relation") {
+        eprintln!("cerag: --relation is required\n{usage}");
+        return ExitCode::from(2);
+    }
     if p.args.remove("__word").is_some() {
         // Whole words: a regex with word boundaries around the escaped text.
         let q = p
@@ -308,6 +355,13 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
         p.args
             .insert("query".into(), json!(format!(r"\b{}\b", regex_escape(&q))));
         p.args.insert("mode".into(), json!("regex"));
+    }
+    if (tool == "references" || tool == "graph")
+        && !p.args.contains_key("symbol")
+        && !p.args.contains_key("name")
+    {
+        eprintln!("cerag: a symbol id, name or path is required\n{usage}");
+        return ExitCode::from(2);
     }
     if (tool == "search" || tool == "open") && !p.args.contains_key(positional) && positional != "focus" {
         eprintln!("cerag: a {positional} is required\n{usage}");
@@ -417,4 +471,126 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(format!("mcp: {e}")),
     }
+}
+
+/// `cerag explain edge FROM TO | rank QUERY PATH | absent PATH` (TOOL-021, GRA-082): for people and
+/// evaluation tooling; agents are not offered it.
+pub fn explain(op: &str, argv: &[&str]) -> ExitCode {
+    let flags: Flags = &[("--mode", "mode", Kind::Str), ("-i", "ignore_case", Kind::Bool)];
+    let p = match parse(argv, flags) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    let api = match api(&p) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    let engine = &api.engine;
+    let result = match (op, p.positional.as_slice()) {
+        ("edge", [from, to]) => cerag_tools::explain::edge(engine, from, to),
+        ("rank", [query, path]) => {
+            let mut args = p.args.clone();
+            args.insert("query".into(), json!(query));
+            args.insert("limit".into(), json!(50));
+            cerag_tools::explain::rank(engine, &Value::Object(args), path)
+        }
+        ("absent", [path]) => cerag_tools::explain::absent(engine, path),
+        _ => {
+            eprintln!(
+                "cerag: usage: cerag explain edge FROM TO | explain rank QUERY PATH [--mode M] [-i] | explain absent PATH \
+[--repo DIR] [--json]"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(v) if p.json => {
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            ExitCode::SUCCESS
+        }
+        Ok(v) => {
+            print!("{}", explain_text(op, &v));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprint!("{}", cerag_tools::render::error(&e));
+            ExitCode::from(e.code.exit_code())
+        }
+    }
+}
+
+fn explain_text(op: &str, v: &Value) -> String {
+    let mut out = String::new();
+    let s = |x: &Value| x.as_str().map(String::from).unwrap_or_else(|| x.to_string());
+    match op {
+        "edge" => {
+            let edges = v["edges"].as_array().cloned().unwrap_or_default();
+            if edges.is_empty() {
+                out.push_str("no direct edge\n");
+                for e in v["path"].as_array().into_iter().flatten() {
+                    out.push_str(&format!(
+                        "  {} -[{} {}]-> {}  ({}; {})\n",
+                        s(&e["from"]),
+                        s(&e["kind"]),
+                        s(&e["tier"]),
+                        s(&e["to"]),
+                        s(&e["rule"]),
+                        s(&e["evidence"])
+                    ));
+                }
+            }
+            for e in edges {
+                out.push_str(&format!(
+                    "{} -[{} {}]-> {}\n  rule: {} ({})\n  evidence: {}\n",
+                    s(&e["from"]),
+                    s(&e["kind"]),
+                    s(&e["tier"]),
+                    s(&e["to"]),
+                    s(&e["rule"]),
+                    s(&e["because"]),
+                    s(&e["evidence"])
+                ));
+                if let Some(l) = e["line"].as_str() {
+                    out.push_str(&format!("  > {l}\n"));
+                }
+                out.push_str(&format!("  extractor: {}\n", s(&e["extractor"])));
+            }
+        }
+        "rank" => {
+            out.push_str(&format!("{}\n", s(&v["verdict"])));
+            out.push_str(&format!(
+                "route: {} via {}\n",
+                s(&v["route"]["class"]),
+                v["route"]["paths"]
+            ));
+            for r in v["retrieval"].as_array().into_iter().flatten() {
+                out.push_str(&format!(
+                    "  {}: rank {} of {}, score {}\n",
+                    s(&r["path"]),
+                    s(&r["rank"]),
+                    s(&r["candidates"]),
+                    s(&r["score"])
+                ));
+            }
+            out.push_str(&format!(
+                "fused: rank {} of {}, score {}\npage: limit {}, stopped by {}\n",
+                s(&v["fused"]["rank"]),
+                s(&v["fused"]["count"]),
+                s(&v["fused"]["score"]),
+                s(&v["page"]["limit"]),
+                s(&v["page"]["stopped_by"])
+            ));
+        }
+        _ => {
+            out.push_str(&format!("{}\n", s(&v["verdict"])));
+            if let Some(o) = v.as_object() {
+                for (k, x) in o {
+                    if k != "verdict" {
+                        out.push_str(&format!("  {k}: {x}\n"));
+                    }
+                }
+            }
+        }
+    }
+    out
 }

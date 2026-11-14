@@ -150,7 +150,7 @@ fn agents_share_one_daemon_and_unsaved_work_becomes_searchable() {
     let mut a = Mcp::start(&f);
     let mut b = Mcp::start(&f);
     let list = a.ask(1, "tools/list", serde_json::json!({}));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
     for (i, m) in [&mut a, &mut b].into_iter().enumerate() {
         let r = m.search(2 + i as u64, "HttpServer");
         assert_eq!(r["result"]["isError"], false, "{r}");
@@ -241,9 +241,14 @@ fn daemon_results_equal_in_process_results() {
             serde_json::from_str(&d).unwrap(),
             serde_json::from_str(&l).unwrap(),
         );
-        // Notes carry the overlay's age in seconds, which can tick between the two calls.
-        d["notes"] = serde_json::Value::Null;
-        l["notes"] = serde_json::Value::Null;
+        // Notes carry the overlay's age in seconds, and a cursor its expiry time, both of which can tick
+        // between the two calls.
+        for v in [&mut d, &mut l] {
+            v["notes"] = serde_json::Value::Null;
+            if v["next_cursor"].is_string() {
+                v["next_cursor"] = serde_json::json!("<cursor>");
+            }
+        }
         assert_eq!(d, l, "{args:?}");
     }
 }

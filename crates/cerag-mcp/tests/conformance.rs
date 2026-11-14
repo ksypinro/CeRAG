@@ -161,7 +161,7 @@ async fn revision_2025_11_25_handshake_and_tools() {
         .await;
 
     let list = c.request("tools/list", json!({})).await;
-    check_tools(&list["result"], 7);
+    check_tools(&list["result"], 8);
 
     let call = c
         .request(
@@ -243,7 +243,7 @@ async fn revision_2026_07_28_is_stateless() {
     assert_eq!(r["resultType"], "complete", "{list}");
     assert_eq!(r["ttlMs"], cerag_mcp::LIST_TTL_MS);
     assert_eq!(r["cacheScope"], "public");
-    check_tools(r, 8);
+    check_tools(r, 11);
 
     // Trace context in `_meta` reaches the result (INC-095).
     let trace = "4bf92f3577b34da6a3ce929d0e0e4736";

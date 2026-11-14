@@ -34,3 +34,14 @@
 {"query": "Which languages have full symbol support in this repository?", "tool": "index_status"}
 {"query": "Is semantic search available here?", "tool": "index_status"}
 {"query": "Results look stale; check what the index covers", "tool": "index_status"}
+{"query": "Where is Store.add called? I want to change its signature", "tool": "references", "args": {"symbol": "src/store.py#Store.add"}}
+{"query": "Find every usage of the HttpServer class across the codebase", "tool": "references", "args": {"name": "HttpServer"}}
+{"query": "Which files import the parse_config function?", "tool": "references", "args": {"name": "parse_config", "roles": ["import"]}}
+{"query": "Show all places that subclass BaseHandler, grouped by package", "tool": "references", "args": {"name": "BaseHandler", "roles": ["inherit"], "group_by": "project"}}
+{"query": "What calls handle_request, two levels up?", "tool": "graph", "args": {"name": "handle_request", "relation": "callers", "depth": 2}}
+{"query": "What does Scheduler.run call?", "tool": "graph", "args": {"name": "Scheduler.run", "relation": "callees"}}
+{"query": "Which classes implement the Storage interface?", "tool": "graph", "args": {"name": "Storage", "relation": "implementations"}}
+{"query": "What are the base classes of AdminUser?", "tool": "graph", "args": {"name": "AdminUser", "relation": "supertypes"}}
+{"query": "What external packages does the services/billing directory import?", "tool": "dependencies", "args": {"target": "services/billing", "direction": "out"}}
+{"query": "Which modules depend on src/core/db.py?", "tool": "dependencies", "args": {"target": "src/core/db.py", "direction": "in"}}
+{"query": "Everything src/web relies on, transitively, inside the repo", "tool": "dependencies", "args": {"target": "src/web", "transitive": true, "external": false}}

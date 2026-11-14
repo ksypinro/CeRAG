@@ -36,9 +36,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "history",
         title: "See how code changed",
-        description: "Lists commits that changed a file, range or symbol, following renames (log), or who last \
-changed each line (blame), with ids, authors, dates and subjects. Use it to learn why code changed or who \
-owns it; use open for current content. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+        description: "Lists commits that changed a file, range or symbol, following renames (log), or the last commit per line (blame). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
         input: object(props, &[]),
         core: true,
     }

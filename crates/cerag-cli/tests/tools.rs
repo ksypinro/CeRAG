@@ -228,7 +228,7 @@ fn mcp_over_stdio_from_the_binary() {
         serde_json::from_str(&line).unwrap_or_else(|e| panic!("not JSON-RPC on stdout: {line:?}: {e}"))
     };
     let list = ask(1, "tools/list", serde_json::json!({"_meta": meta}));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7, "{list}");
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8, "{list}");
     let call = ask(
         2,
         "tools/call",

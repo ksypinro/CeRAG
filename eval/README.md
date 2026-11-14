@@ -67,7 +67,7 @@ python3 -m cerag_eval --help
 |---|---|
 | B0 | Shell-style tools only: list files, search (ripgrep), read files |
 | B0-LC | No tools; as much of the repository as fits the context budget in the prompt |
-| B1 | CERAG's seven core tools through `cerag mcp` (search, symbol, outline, open, tree, repo map, history); the workspace is indexed first. Needs the `cerag` binary (`CERAG_BIN` or the PATH) |
+| B1 | CERAG's eight core tools through `cerag mcp` (search, symbol, references, outline, open, tree, repo map, history); the workspace is indexed first. Needs the `cerag` binary (`CERAG_BIN` or the PATH) |
 
 | Harness | How it runs | Classes |
 |---|---|---|

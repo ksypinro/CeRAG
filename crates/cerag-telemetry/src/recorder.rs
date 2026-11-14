@@ -374,6 +374,32 @@ pub fn begin(tool: &str, args: &Value) -> CallGuard {
     CallGuard { owner }
 }
 
+/// Runs `f` with decision records captured for this thread, whether or not recording is on, and
+/// returns them: `explain` uses this to say why a result ranked where it did (TOOL-021). Tool calls
+/// inside `f` add their decisions here instead of starting their own record.
+pub fn capture<R>(f: impl FnOnce() -> R) -> (R, Vec<(&'static str, Value)>) {
+    let previous = ACTIVE.with(|a| {
+        a.borrow_mut().replace(Active {
+            tool: "explain".into(),
+            args: Value::Null,
+            hash: String::new(),
+            seq: 0,
+            started: Instant::now(),
+            stages: Vec::new(),
+            decisions: Vec::new(),
+            decisions_dropped: 0,
+        })
+    });
+    let out = f();
+    let captured = ACTIVE.with(|a| {
+        let mut a = a.borrow_mut();
+        let mine = a.take().map(|c| c.decisions).unwrap_or_default();
+        *a = previous;
+        mine
+    });
+    (out, captured)
+}
+
 /// Times one stage of the current call. Without a current call it only runs `f`.
 pub fn stage<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
     let start = Instant::now();

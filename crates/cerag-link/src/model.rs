@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// The version of the link step's output. It is part of every memo key and of the extractor recorded on
 /// each edge (GRA-003).
-pub const LINK_VERSION: u32 = 1;
+pub const LINK_VERSION: u32 = 2;
 
 /// The extractor recorded on edges.
 pub fn extractor() -> String {
@@ -114,6 +114,115 @@ impl EdgeKind {
     /// Type-hierarchy kinds.
     pub fn is_hierarchy(self) -> bool {
         matches!(self, EdgeKind::Extends | EdgeKind::Implements)
+    }
+}
+
+/// The resolution rule that produced an edge (GRA-082: any edge can be explained).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rule {
+    /// A file defines or a symbol contains another.
+    Structure,
+    /// An import statement names the target.
+    Import,
+    /// A local scope binds the name to a symbol of the same file.
+    LocalScope,
+    /// A member of the enclosing type (an implicit receiver).
+    EnclosingMember,
+    /// A module-level name of the same file.
+    SameFile,
+    /// A name visible through the same package, an enclosing namespace, an included header or a
+    /// wildcard import.
+    VisibleScope,
+    /// A module-level name matched anywhere in the language family.
+    GlobalName,
+    /// The only definition of a C function (one global namespace).
+    UniqueCFunction,
+    /// A member of `self`, `this` or `Self`.
+    SelfMember,
+    /// An override in a subtype that dynamic dispatch may reach.
+    Dispatch,
+    /// A member of a supertype (`super`, `base`).
+    SuperMember,
+    /// A module-level name of a qualifying module or package.
+    ModuleMember,
+    /// A member of a qualifying type or namespace.
+    TypeMember,
+    /// A member of that name on a receiver whose type is unknown.
+    AnyMember,
+    /// A reference to a module as a whole.
+    ModuleReference,
+    /// A declared supertype.
+    Hierarchy,
+    /// A method with the same name in a supertype.
+    Override,
+}
+
+impl Rule {
+    /// Every rule, in order (its position is its stored code).
+    pub const ALL: [Rule; 17] = [
+        Rule::Structure,
+        Rule::Import,
+        Rule::LocalScope,
+        Rule::EnclosingMember,
+        Rule::SameFile,
+        Rule::VisibleScope,
+        Rule::GlobalName,
+        Rule::UniqueCFunction,
+        Rule::SelfMember,
+        Rule::Dispatch,
+        Rule::SuperMember,
+        Rule::ModuleMember,
+        Rule::TypeMember,
+        Rule::AnyMember,
+        Rule::ModuleReference,
+        Rule::Hierarchy,
+        Rule::Override,
+    ];
+
+    /// What the rule means, for people.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Rule::Structure => "the file defines it, or the symbol contains it",
+            Rule::Import => "an import statement names it",
+            Rule::LocalScope => "a local scope in the same file binds the name to it",
+            Rule::EnclosingMember => "it is a member of the enclosing type (implicit receiver)",
+            Rule::SameFile => "it is the module-level name of the same file",
+            Rule::VisibleScope => {
+                "it is visible through the same package, an enclosing namespace, an included header or a wildcard import"
+            }
+            Rule::GlobalName => {
+                "a module-level symbol of that name elsewhere in the language family (name match only)"
+            }
+            Rule::UniqueCFunction => "the only definition of that C function (C has one global namespace)",
+            Rule::SelfMember => "a member of `self` or `this`: the enclosing type or its supertypes",
+            Rule::Dispatch => "an override in a subtype that dynamic dispatch may call",
+            Rule::SuperMember => "a member of a supertype (`super` or `base`)",
+            Rule::ModuleMember => "a module-level name of the qualifying module or package",
+            Rule::TypeMember => "a member of the qualifying type or namespace",
+            Rule::AnyMember => "any member of that name: the receiver's type is unknown",
+            Rule::ModuleReference => "a reference to the module as a whole",
+            Rule::Hierarchy => "a supertype the type's declaration names",
+            Rule::Override => "a supertype member with the same name",
+        }
+    }
+
+    /// Snake-case name.
+    pub fn name(self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default()
+    }
+
+    /// Stored code.
+    pub fn code(self) -> u8 {
+        Self::ALL.iter().position(|r| *r == self).unwrap_or(0) as u8
+    }
+
+    /// From a stored code.
+    pub fn from_code(c: u8) -> Rule {
+        Self::ALL.get(c as usize).copied().unwrap_or(Rule::Structure)
     }
 }
 

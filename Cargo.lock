@@ -445,6 +445,7 @@ dependencies = [
  "cerag-facts",
  "cerag-git",
  "cerag-lexical",
+ "cerag-link",
  "cerag-parse",
  "cerag-telemetry",
  "getrandom 0.4.3",

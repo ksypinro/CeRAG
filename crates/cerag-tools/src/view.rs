@@ -227,12 +227,65 @@ impl ShardCache {
     }
 }
 
+/// Decoded link tables of recent generations (BP-15). Tables can be large, so only two are kept.
+#[derive(Default)]
+pub struct GraphCache(std::sync::Mutex<Vec<(String, Arc<cerag_link::LinkTable>)>>);
+
+impl std::fmt::Debug for GraphCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GraphCache")
+    }
+}
+
+/// Generations whose link tables stay decoded.
+const GRAPH_CACHE_GENERATIONS: usize = 2;
+
+impl GraphCache {
+    /// Drops every decoded table.
+    pub fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    fn get(
+        &self,
+        index: &Index,
+        generation: &GenerationRecord,
+    ) -> ViewResult<Option<Arc<cerag_link::LinkTable>>> {
+        let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = c.iter().position(|(g, _)| *g == generation.id) {
+            cerag_telemetry::recorder::count("cache.graph", &[("result", "hit")], 1);
+            let hit = c.remove(pos);
+            let v = hit.1.clone();
+            c.push(hit);
+            return Ok(Some(v));
+        }
+        drop(c);
+        cerag_telemetry::recorder::count("cache.graph", &[("result", "miss")], 1);
+        let Some(t) = cerag_telemetry::recorder::stage("load_graph", || {
+            cerag_catalog::graph::load(&index.store, generation).map_err(|e| e.to_string())
+        })?
+        else {
+            return Ok(None);
+        };
+        let t = Arc::new(t);
+        let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        c.retain(|(g, _)| *g != generation.id);
+        c.push((generation.id.clone(), t.clone()));
+        if c.len() > GRAPH_CACHE_GENERATIONS {
+            c.remove(0);
+        }
+        Ok(Some(t))
+    }
+}
+
 /// An indexed generation.
 pub struct Indexed<'a> {
     /// The index.
     pub index: &'a Index,
     /// Decoded shards, shared across calls.
     pub cache: &'a ShardCache,
+    /// Decoded link tables, shared across calls.
+    pub graphs: &'a GraphCache,
     /// The repository, for blob reads.
     pub repo: Arc<Repo>,
     /// The answering generation.
@@ -323,6 +376,19 @@ impl<'a> View<'a> {
         }
     }
 
+    /// Why a file has its classes: (class, rule) pairs (ING-012). Empty for a live scan.
+    pub fn reasons(&self, path: &str) -> ViewResult<Vec<(String, String)>> {
+        match self {
+            View::Indexed(i) => Ok(i
+                .index
+                .file(&i.generation.id, path)
+                .map_err(|e| e.to_string())?
+                .map(|r| r.reasons)
+                .unwrap_or_default()),
+            View::Live { .. } => Ok(Vec::new()),
+        }
+    }
+
     /// Lines in a file's text, when its content was read.
     pub fn line_count(&self, path: &str) -> ViewResult<Option<u32>> {
         match self {
@@ -386,6 +452,14 @@ impl<'a> View<'a> {
                 i.index.facts(&rec).map_err(|e| e.to_string())
             }
             View::Live { tree, .. } => Ok(tree.files.get(path).and_then(|f| f.facts.clone())),
+        }
+    }
+
+    /// The generation's link table (BP-14), when it has one. A live scan has none.
+    pub fn graph(&self) -> ViewResult<Option<Arc<cerag_link::LinkTable>>> {
+        match self {
+            View::Indexed(i) => i.graphs.get(i.index, &i.generation),
+            View::Live { .. } => Ok(None),
         }
     }
 

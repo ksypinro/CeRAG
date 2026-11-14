@@ -12,11 +12,12 @@
 //! `candidate` edges (dynamic dispatch). A receiver whose type is unknown gives every member of that name
 //! as `candidate`, up to [`MAX_CANDIDATES`].
 
-use crate::model::{EdgeKind, Evidence, Tier, file_key, is_callable, is_interface, is_type};
+use crate::model::{EdgeKind, Evidence, Rule, Tier, file_key, is_callable, is_interface, is_type};
 use crate::modules::Family;
 use crate::symtab::{Ctx, SymRef};
 use cerag_facts::{FactSegment, Range, Role, SymbolKind};
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 
 /// More candidates than this for one reference is recorded as unresolved instead.
@@ -39,6 +40,8 @@ pub struct RawEdge {
     pub kind: EdgeKind,
     /// Tier.
     pub tier: Tier,
+    /// The rule that produced it (GRA-082).
+    pub rule: Rule,
     /// Where, in the source file.
     pub at: Evidence,
 }
@@ -88,6 +91,8 @@ pub struct FileLinks {
     pub unresolved: Vec<RawUnresolved>,
     /// Definition-use pairs for locals and parameters (GRA-034): (definition, use).
     pub flows: Vec<(Evidence, Evidence)>,
+    /// Imports of modules outside the repository: (specifier, where).
+    pub externals: Vec<(String, Evidence)>,
     /// Counts.
     pub stats: ResolveStats,
 }
@@ -103,13 +108,14 @@ impl FileLinks {
         i
     }
 
-    fn edge(&mut self, src: &str, dst: &str, kind: EdgeKind, tier: Tier, at: Evidence) {
+    fn edge(&mut self, src: &str, dst: &str, kind: EdgeKind, tier: Tier, rule: Rule, at: Evidence) {
         let (src, dst) = (self.key(src), self.key(dst));
         self.edges.push(RawEdge {
             src,
             dst,
             kind,
             tier,
+            rule,
             at,
         });
     }
@@ -141,6 +147,8 @@ pub struct Scope {
     wildcard: Vec<(String, Tier)>,
     /// Imports edges to emit: (file or symbol key, tier, evidence).
     imports: Vec<(String, Tier, Evidence)>,
+    /// Imports that resolve outside the repository.
+    externals: Vec<(String, Evidence)>,
 }
 
 /// Resolution of one file.
@@ -151,6 +159,8 @@ pub struct Resolver<'a, 't> {
     fam: Family,
     facts: &'a FactSegment,
     scope: Scope,
+    /// The rule behind the last answer of `name` or `member`, for the edges it becomes.
+    rule: Cell<Rule>,
 }
 
 fn split(q: &str, fam: Family) -> Vec<&str> {
@@ -178,6 +188,7 @@ impl<'a, 't> Resolver<'a, 't> {
             fam: ctx.t.family[fi as usize],
             facts,
             scope: Scope::default(),
+            rule: Cell::new(Rule::GlobalName),
         };
         r.build_scope();
         r
@@ -465,6 +476,14 @@ impl<'a, 't> Resolver<'a, 't> {
                 Family::Other => {}
             }
         }
+        // An import that produced no import edge inside the repository names an external module.
+        let internal: std::collections::HashSet<Range> =
+            self.scope.imports.iter().map(|(_, _, at)| at.range).collect();
+        for imp in &f.imports {
+            if !internal.contains(&imp.at.range) && !imp.specifier.trim().is_empty() {
+                self.scope.externals.push((imp.specifier.clone(), imp.at));
+            }
+        }
         // Implicit scopes: the same package (Go, Java, Kotlin), enclosing namespaces (C#).
         match self.fam {
             Family::Go => {
@@ -642,6 +661,7 @@ impl<'a, 't> Resolver<'a, 't> {
     /// Resolves a bare name in this file.
     pub fn name(&self, name: &str, enclosing: Option<u32>) -> Target {
         if let Some(t) = self.scope.names.get(name) {
+            self.rule.set(Rule::Import);
             return t.clone();
         }
         // An implicit receiver: members of the enclosing type.
@@ -650,12 +670,14 @@ impl<'a, 't> Resolver<'a, 't> {
         {
             let m = self.ctx.members(ty, name);
             if !m.is_empty() {
+                self.rule.set(Rule::EnclosingMember);
                 let tier = Self::tier_of(m.len(), Tier::Resolved);
                 return Target::Syms(m, tier);
             }
         }
         let own = self.ctx.top(self.path, name);
         if !own.is_empty() {
+            self.rule.set(Rule::SameFile);
             if own.iter().all(|r| self.is_namespace(*r)) {
                 return self.open_namespace(own);
             }
@@ -672,6 +694,7 @@ impl<'a, 't> Resolver<'a, 't> {
             }
         }
         if !found.is_empty() {
+            self.rule.set(Rule::VisibleScope);
             found.sort();
             found.dedup();
             if found.iter().all(|r| self.is_namespace(*r)) {
@@ -700,8 +723,10 @@ impl<'a, 't> Resolver<'a, 't> {
             && !self.path.ends_with(".cc")
         {
             // C has one global namespace for external functions: a unique definition is the target.
+            self.rule.set(Rule::UniqueCFunction);
             Target::Syms(global, Tier::Resolved)
         } else {
+            self.rule.set(Rule::GlobalName);
             Target::Syms(global, Tier::Candidate)
         }
     }
@@ -804,7 +829,15 @@ impl<'a, 't> Resolver<'a, 't> {
         let fkey = file_key(self.path);
         let mut out = FileLinks::default();
         let push = |src: &str, dst: &str, kind: EdgeKind, tier: Tier, at: Evidence, out: &mut FileLinks| {
-            out.edge(src, dst, kind, tier, at);
+            // Edges made here have one rule each, given by their kind.
+            let rule = match kind {
+                EdgeKind::Contains | EdgeKind::Defines => Rule::Structure,
+                EdgeKind::Imports => Rule::Import,
+                EdgeKind::Extends | EdgeKind::Implements => Rule::Hierarchy,
+                EdgeKind::Overrides => Rule::Override,
+                _ => Rule::LocalScope,
+            };
+            out.edge(src, dst, kind, tier, rule, at);
         };
         // Structure.
         for s in &f.syms {
@@ -831,6 +864,7 @@ impl<'a, 't> Resolver<'a, 't> {
                 None => push(&fkey, &s.key, EdgeKind::Defines, Tier::Resolved, s.at, &mut out),
             }
         }
+        out.externals = self.scope.externals.clone();
         // Imports.
         let mut seen_imports = BTreeSet::new();
         for (dst, tier, at) in &self.scope.imports {
@@ -986,6 +1020,7 @@ impl<'a, 't> Resolver<'a, 't> {
                 if m.is_empty() {
                     return Target::Value;
                 }
+                self.rule.set(Rule::SelfMember);
                 let tier = Self::tier_of(m.len(), Tier::Resolved);
                 if is_call && tier == Tier::Resolved {
                     let over = self.ctx.overriders(ty, name);
@@ -1009,6 +1044,7 @@ impl<'a, 't> Resolver<'a, 't> {
                 if m.is_empty() {
                     Target::Value
                 } else {
+                    self.rule.set(Rule::SuperMember);
                     let tier = Self::tier_of(m.len(), Tier::Resolved);
                     Target::Syms(m, tier)
                 }
@@ -1020,6 +1056,7 @@ impl<'a, 't> Resolver<'a, 't> {
                     if syms.is_empty() {
                         Target::Value
                     } else {
+                        self.rule.set(Rule::ModuleMember);
                         let t = Self::tier_of(syms.len(), tier);
                         Target::Syms(syms, t)
                     }
@@ -1033,6 +1070,7 @@ impl<'a, 't> Resolver<'a, 't> {
                     if m.is_empty() {
                         Target::Value
                     } else {
+                        self.rule.set(Rule::TypeMember);
                         let t = Self::tier_of(m.len(), tier);
                         Target::Syms(m, t)
                     }
@@ -1073,7 +1111,12 @@ impl<'a, 't> Resolver<'a, 't> {
                     .chain(over.iter().take(MAX_CANDIDATES).map(|s| (s, Tier::Candidate)))
                 {
                     let ss = self.ctx.t.sym(*s);
-                    out.edge(src, &ss.key, edge_kind(is_call, ss.kind), t, at);
+                    let rule = if t == Tier::Resolved {
+                        Rule::SelfMember
+                    } else {
+                        Rule::Dispatch
+                    };
+                    out.edge(src, &ss.key, edge_kind(is_call, ss.kind), t, rule, at);
                 }
                 out.stats.resolved += 1;
             }
@@ -1081,7 +1124,7 @@ impl<'a, 't> Resolver<'a, 't> {
                 for s in syms.iter().take(MAX_CANDIDATES) {
                     let ss = self.ctx.t.sym(*s);
                     let t = *tier;
-                    out.edge(src, &ss.key, edge_kind(is_call, ss.kind), t, at);
+                    out.edge(src, &ss.key, edge_kind(is_call, ss.kind), t, self.rule.get(), at);
                 }
                 if *tier == Tier::Resolved {
                     out.stats.resolved += 1;
@@ -1091,7 +1134,14 @@ impl<'a, 't> Resolver<'a, 't> {
             }
             Target::Module(files, tier) => {
                 for f in files.iter().take(MAX_CANDIDATES) {
-                    out.edge(src, &file_key(f), EdgeKind::References, *tier, at);
+                    out.edge(
+                        src,
+                        &file_key(f),
+                        EdgeKind::References,
+                        *tier,
+                        Rule::ModuleReference,
+                        at,
+                    );
                 }
                 out.stats.resolved += 1;
             }
@@ -1108,7 +1158,14 @@ impl<'a, 't> Resolver<'a, 't> {
                     } else {
                         for s in &c {
                             let ss = self.ctx.t.sym(*s);
-                            out.edge(src, &ss.key, edge_kind(is_call, ss.kind), Tier::Candidate, at);
+                            out.edge(
+                                src,
+                                &ss.key,
+                                edge_kind(is_call, ss.kind),
+                                Tier::Candidate,
+                                Rule::AnyMember,
+                                at,
+                            );
                         }
                         out.stats.candidate += 1;
                     }

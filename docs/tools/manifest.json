@@ -7,7 +7,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Summarises the repository: projects, languages, entry points, and the key files with their main signatures, fitted to a budget. Call it first in unfamiliar code. Use tree for one directory, outline for one file. Example: {\"focus\": \"src\"}",
+      "description": "Summarises the repository: projects, languages, entry points and key files with signatures, fitted to a budget. Call it first in unfamiliar code; tree lists a single directory. Example: {\"focus\": \"src\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -23,7 +23,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -35,15 +34,6 @@
       },
       "name": "cerag_repo_map",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -59,7 +49,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists files and directories under a path with sizes, file counts, languages and classes (source, test, generated, vendored, docs, config). Use it to see a directory's layout. Use search to find code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
+      "description": "Lists files and directories under a path with sizes, file counts, languages and classes. Use it to see a layout; use search to find code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -92,7 +82,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -104,15 +93,6 @@
       },
       "name": "cerag_tree",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -128,7 +108,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Finds code and text: ranked locations, line-numbered snippets, the route taken. auto reads the query: paths find files, identifiers definitions and uses, quoted text, errors and stack frames exact text; regexes run; descriptions get ranked keyword search. Use it to locate code, then open. Example: {\"query\": \"handle_request\"}",
+      "description": "Finds code and text with ranked line-numbered snippets. auto reads the query: paths, identifiers, quoted text and stack frames, regexes, or descriptions. Use it to locate code, then open. Example: {\"query\": \"handle_request\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -216,7 +196,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -230,15 +209,6 @@
       },
       "name": "cerag_search",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -254,7 +224,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists a file's symbols (classes, functions, methods) with signatures, line ranges and ids, nested by depth; for a directory, each file's top-level symbols. Use it before reading a file, then open a symbol by id. Use search to find code elsewhere. Example: {\"path\": \"src/app.py\"}",
+      "description": "Lists the symbols of a file with signatures, line ranges and ids; for a directory, each file's top-level symbols. Use it before reading a file, then open a symbol by id. Example: {\"path\": \"src/app.py\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -296,7 +266,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -310,15 +279,6 @@
       },
       "name": "cerag_outline",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -334,7 +294,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns file content with real line numbers and a citation; secrets redacted, hidden characters shown. Accepts citations and symbol ids from other results; long files come in pages via next_cursor. Use it to read code after search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
+      "description": "Returns file content with line numbers and a citation, secrets redacted; takes paths, ranges, citations or symbol ids, and pages long files. Use it to read code found by search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -369,7 +329,6 @@
             "type": "integer"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -387,15 +346,6 @@
       },
       "name": "cerag_open",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -411,7 +361,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns a symbol's definition citation, signature, documentation, kind, visibility and tier, by id or by exact, prefix or fuzzy name. Use it to learn what a name is before reading it; use search for text that mentions a name. Example: {\"name\": \"HttpServer\"}",
+      "description": "Returns a symbol's definition, signature, documentation, kind, and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -457,7 +407,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -473,15 +422,6 @@
       },
       "name": "cerag_symbol",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -497,7 +437,97 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists commits that changed a file, range or symbol, following renames (log), or who last changed each line (blame), with ids, authors, dates and subjects. Use it to learn why code changed or who owns it; use open for current content. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+      "description": "Lists every use of a symbol from the code graph (calls, imports, subclasses), grouped by file, with each line. Use it before changing a symbol; search only finds text. Example: {\"symbol\": \"src/a.py#Store.add\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "group_by": {
+            "default": "file",
+            "description": "Grouping.",
+            "enum": [
+              "file",
+              "symbol",
+              "project"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Groups.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "min_tier": {
+            "default": "resolved",
+            "description": "candidate adds name matches.",
+            "enum": [
+              "resolved",
+              "candidate"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Symbol name, when there is no id.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "roles": {
+            "description": "Kinds of use.",
+            "items": {
+              "enum": [
+                "call",
+                "reference",
+                "import",
+                "instantiate",
+                "inherit",
+                "override"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "symbol": {
+            "description": "Symbol id (path#Name) or file path.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_references",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "core",
+        "full"
+      ],
+      "title": "Find usages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists commits that changed a file, range or symbol, following renames (log), or the last commit per line (blame). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -528,7 +558,6 @@
             "type": "string"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "require_fresh": {
@@ -552,15 +581,6 @@
       },
       "name": "cerag_history",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -568,6 +588,162 @@
         "full"
       ],
       "title": "See how code changed"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Follows the code graph from a symbol or file: callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, with the tier and evidence of each step. Use it to trace call chains and hierarchies; references lists every use of one symbol. Example: {\"symbol\": \"src/a.py#Store.add\", \"relation\": \"callers\", \"depth\": 2}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "depth": {
+            "default": 1,
+            "description": "Steps.",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Nodes.",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "min_tier": {
+            "default": "resolved",
+            "description": "candidate adds name matches.",
+            "enum": [
+              "resolved",
+              "candidate"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Symbol name, when there is no id.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "relation": {
+            "default": "callers",
+            "description": "What to follow.",
+            "enum": [
+              "callers",
+              "callees",
+              "supertypes",
+              "subtypes",
+              "overrides",
+              "implementations",
+              "imports",
+              "imported_by"
+            ],
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "symbol": {
+            "description": "Symbol id (path#Name) or file path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation"
+        ],
+        "type": "object"
+      },
+      "name": "cerag_graph",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Traverse relationships"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists the files and external modules a file or directory imports, or the files that import it, with counts, from the code graph. Use it to see what code relies on; graph follows symbol-level calls. Example: {\"target\": \"src/web\", \"direction\": \"out\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "direction": {
+            "default": "out",
+            "description": "out: what it imports; in: what imports it.",
+            "enum": [
+              "out",
+              "in"
+            ],
+            "type": "string"
+          },
+          "external": {
+            "description": "Include modules outside the repository (default true).",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Dependencies.",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "target": {
+            "description": "File or directory; empty for the whole repository.",
+            "type": "string"
+          },
+          "transitive": {
+            "description": "Follow imports beyond the first step (depth 5).",
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_dependencies",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Inspect dependencies"
     },
     {
       "annotations": {
@@ -587,7 +763,6 @@
             "type": "integer"
           },
           "ref": {
-            "description": "Git ref.",
             "type": "string"
           },
           "repo": {
@@ -603,15 +778,6 @@
       },
       "name": "cerag_index_status",
       "outputSchema": {
-        "required": [
-          "scope",
-          "results",
-          "near",
-          "omitted",
-          "next_cursor",
-          "tokens",
-          "notes"
-        ],
         "type": "object"
       },
       "profiles": [
@@ -620,5 +786,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }
