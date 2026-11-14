@@ -103,6 +103,8 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
         .map_err(|e| format!("{}: {e}", socket.display()))?;
     log(&format!("listening on {}", socket.display()));
+    // The flight recorder keeps recent history in memory and writes it out after an internal error.
+    cerag_telemetry::recorder::global().set_error_dump_dir(Some(layout.debug_dir()));
 
     let state = Arc::new(State {
         opts,
@@ -372,6 +374,12 @@ fn handle(state: &State, req: Request) -> Reply {
         Request::Hello => Reply::Hello(Hello::current()),
         Request::Status => Reply::Status(Box::new(state.status())),
         Request::Shutdown => Reply::Ok,
+        Request::DebugBundle { out } => match cerag_telemetry::recorder::global().dump_ring(&out) {
+            Ok(_) => Reply::Ok,
+            Err(e) => Reply::Error {
+                message: format!("{}: {e}", out.display()),
+            },
+        },
         Request::Watch { repo, name } => match target(&repo, name) {
             Ok(t) => {
                 state.watch(&t);

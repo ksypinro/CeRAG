@@ -205,13 +205,18 @@ impl ShardCache {
     fn get(&self, index: &Index, generation: &str) -> ViewResult<ShardView> {
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pos) = c.iter().position(|(g, _)| g == generation) {
+            cerag_telemetry::recorder::count("cache.shards", &[("result", "hit")], 1);
             let hit = c.remove(pos);
             let v = hit.1.clone();
             c.push(hit);
             return Ok(v);
         }
         drop(c);
-        let v: ShardView = Arc::new(index.search_view(generation).map_err(|e| e.to_string())?);
+        cerag_telemetry::recorder::count("cache.shards", &[("result", "miss")], 1);
+        let v: ShardView = cerag_telemetry::recorder::stage("load_shards", || {
+            index.search_view(generation).map_err(|e| e.to_string())
+        })
+        .map(Arc::new)?;
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         c.retain(|(g, _)| g != generation);
         c.push((generation.to_string(), v.clone()));

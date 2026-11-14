@@ -135,7 +135,8 @@ pub fn operation(name: &str) -> &str {
     name.strip_prefix(NAMESPACE).unwrap_or(name)
 }
 
-/// Runs a tool: validates its arguments against the schema, then calls it (TOOL-046).
+/// Runs a tool: validates its arguments against the schema, then calls it (TOOL-046). The call, its
+/// stage timings and its decision records go to the flight recorder (BP-57).
 pub fn call(
     engine: &Engine,
     profile: Profile,
@@ -143,7 +144,65 @@ pub fn call(
     args: &Value,
     ctx: &CallContext,
 ) -> Result<Envelope, ToolError> {
+    use cerag_telemetry::recorder::{self, Outcome};
     let op = operation(name);
+    let guard = recorder::begin(op, args);
+    let result = dispatch(engine, profile, op, args, ctx);
+    match &result {
+        Ok(env) => {
+            let tool = [("tool", op)];
+            recorder::observe("tool.tokens_returned", &tool, env.tokens as f64);
+            recorder::observe("tool.results_returned", &tool, env.results.len() as f64);
+            recorder::observe("tool.results_omitted", &tool, env.omitted as f64);
+            if let Some(lag) = env.scope.lag_seconds {
+                recorder::observe("index.lag_seconds", &[], lag as f64);
+            }
+            if args.get("cursor").is_some_and(|c| !c.is_null()) {
+                recorder::count("tool.cursor_followed", &tool, 1);
+            }
+            let outcome = Outcome {
+                ok: true,
+                error_class: None,
+                trace_id: env.trace_id.clone(),
+                fields: json!({
+                    "profile": profile.name(),
+                    "generation": env.scope.generation,
+                    "served_by": env.scope.served_by,
+                    "freshness": env.scope.freshness,
+                    "lag_commits": env.scope.lag_commits,
+                    "lag_seconds": env.scope.lag_seconds,
+                    "results": env.results.len(),
+                    "omitted": env.omitted,
+                    "result_tokens": env.tokens,
+                    "cursor": args.get("cursor").is_some_and(|c| !c.is_null()),
+                }),
+            };
+            guard.finish(outcome, || serde_json::to_value(env).unwrap_or_default());
+        }
+        Err(e) => {
+            let class = serde_json::to_value(e.code)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_else(|| "internal".into());
+            let outcome = Outcome {
+                ok: false,
+                error_class: Some(class),
+                trace_id: ctx.trace_id.clone(),
+                fields: json!({ "profile": profile.name(), "parameter": e.parameter }),
+            };
+            guard.finish(outcome, || serde_json::to_value(e).unwrap_or_default());
+        }
+    }
+    result
+}
+
+fn dispatch(
+    engine: &Engine,
+    profile: Profile,
+    op: &str,
+    args: &Value,
+    ctx: &CallContext,
+) -> Result<Envelope, ToolError> {
     let Some((def, run)) = table()
         .into_iter()
         .find(|(d, _)| d.name == op && (profile == Profile::Full || d.core))
@@ -157,7 +216,7 @@ pub fn call(
         e.accepted = names.iter().map(|n| n.to_string()).collect();
         return Err(e);
     };
-    crate::schema::validate(&def.input, args)?;
+    cerag_telemetry::recorder::stage("validate", || crate::schema::validate(&def.input, args))?;
     run(engine, ctx, args)
 }
 

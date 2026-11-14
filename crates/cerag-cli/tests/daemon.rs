@@ -184,6 +184,19 @@ fn agents_share_one_daemon_and_unsaved_work_becomes_searchable() {
             .is_some_and(|v| !v.is_empty())
     });
     println!("save to searchable through the daemon: {:?}", saved.elapsed());
+    // The flight recorder keeps the daemon's recent calls in memory; `debug bundle` writes them out (BP-57).
+    let dump = f.home.join("dump");
+    let (code, out, err) = cerag(&f.home, &["debug", "bundle", "--out", dump.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    let events = std::fs::read_to_string(dump.join("events.jsonl")).unwrap();
+    assert!(events.lines().count() >= 4, "{events}");
+    assert!(events.contains("\"tool\":\"search\"") && events.contains("\"served_by\":\"overlay\""));
+    let decisions = std::fs::read_to_string(dump.join("decisions.jsonl")).unwrap();
+    assert!(
+        decisions.contains("saved_by_the_agent"),
+        "decision records carry the query"
+    );
+    assert!(!dump.join("cassette").exists(), "the ring holds no tool results");
     // Closing the agents leaves the shared daemon running.
     a.close();
     b.close();

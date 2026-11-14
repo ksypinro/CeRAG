@@ -14,6 +14,7 @@ cerag-api.workspace = true
 cerag-catalog.workspace = true
 cerag-git.workspace = true
 cerag-parse.workspace = true
+cerag-telemetry.workspace = true
 cerag-tools.workspace = true
 minisign-verify.workspace = true
 notify.workspace = true

@@ -53,6 +53,11 @@ pub enum Request {
     Status,
     /// Stop the daemon.
     Shutdown,
+    /// Write the flight recorder's recent history to a directory (BP-57).
+    DebugBundle {
+        /// Directory to write.
+        out: PathBuf,
+    },
 }
 
 /// Version information.

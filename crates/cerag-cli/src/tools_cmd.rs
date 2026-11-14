@@ -110,22 +110,33 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
 
 /// An API over the local index for the repository at `p.repo`.
 fn api(p: &Parsed) -> Result<Api, String> {
-    let mut target = RepoTarget::local(&p.repo).map_err(|e| format!("{}: {e}", p.repo.display()))?;
-    if let Some(n) = &p.name {
-        target.name = n.clone();
+    local_api(&p.repo, p.name.clone(), p.profile, p.worktree)
+}
+
+/// An API over the local index for one repository, served from this process.
+pub(crate) fn local_api(
+    repo: &std::path::Path,
+    name: Option<String>,
+    profile: Profile,
+    worktree: bool,
+) -> Result<Api, String> {
+    let mut target = RepoTarget::local(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
+    if let Some(n) = name {
+        target.name = n;
     }
     let idx = open()?;
     let key_path = Layout::from_env().cursor_key();
     let key = CursorKey::load_or_create(&key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
     let mut engine = Engine::new(idx, key, vec![target]);
-    engine.live_only = p.worktree;
-    Ok(Api::new(engine, p.profile))
+    engine.live_only = worktree;
+    Ok(Api::new(engine, profile))
 }
 
 /// The daemon's operations for this repository, when a daemon of this build is already running.
 /// One-shot commands never start a daemon; `cerag mcp` does.
 fn remote(p: &Parsed, program: Option<PathBuf>) -> Option<RemoteApi> {
-    if p.worktree || p.no_daemon {
+    // While a run bundle is being recorded, tools run in this process so the bundle is complete.
+    if p.worktree || p.no_daemon || cerag_telemetry::recorder::global().dir().is_some() {
         return None;
     }
     let root = std::fs::canonicalize(&p.repo).ok()?;

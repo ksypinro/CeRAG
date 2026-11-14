@@ -9,6 +9,12 @@
     python -m cerag_eval toolsel     --harnesses shell,claude-code,codex --model MODEL --repo DIR --out DIR
     python -m cerag_eval review      --runs runs/NAME        (failure-attribution sample for manual review)
     python -m cerag_eval gate        --runs runs/NAME --toolsel DIR
+    python -m cerag_eval issues      runs/NAME ...           (the issue finder over run bundles, BP-57)
+    python -m cerag_eval replay      BUNDLE --mode tools|model|retrieval
+    python -m cerag_eval ledger                              (the spend ledger and what is left under the cap)
+
+A paid model is always called through the budget guard: `run` needs --price-in and --price-out, and
+refuses any call that would pass the ledger's cap or the step's ceiling.
 """
 
 from __future__ import annotations
@@ -20,11 +26,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import attribution, gate, toolsel
+from . import attribution, gate, issues, replay, toolsel
 from . import env as envmod
 from . import miner
 from .adapters import ClaudeCodeAdapter, CodexAdapter, ShellHarnessAdapter
+from .ledger import BudgetExceeded, BudgetGuard, GuardedClient, Ledger, PriceUnknown, estimate_run_usd
 from .model import AnthropicClient, Prices
+from .recorder import Bundle
 from .profiles import PROFILES
 from .report import write_report
 from .runner import RunSpec, run
@@ -104,13 +112,43 @@ def cmd_run(a: argparse.Namespace) -> int:
     if a.limit:
         tasks = tasks[: a.limit]
     prices = Prices(a.price_in, a.price_out)
+    profiles = a.profiles.split(",")
+    for p in profiles:
+        if p not in PROFILES:
+            print(f"unknown profile {p}; known: {', '.join(PROFILES)}", file=sys.stderr)
+            return 2
+    harnesses = a.harnesses.split(",")
+    paid = bool(a.judge_model) or "shell" in harnesses
+    guard = None
+    if paid:
+        # Every paid call goes through the guard (implementation plan Section 1.5).
+        if a.price_in is None or a.price_out is None:
+            print("--price-in and --price-out are required: a paid call needs a price before it is sent",
+                  file=sys.stderr)
+            return 2
+        ledger = Ledger(a.ledger)
+        guard = BudgetGuard(ledger, prices, step=a.step, step_ceiling_usd=a.step_ceiling, run=str(a.out))
+        if a.tokens_per_run:
+            runs = len(tasks) * len(profiles) * a.seeds
+            try:
+                estimate = estimate_run_usd(prices, runs, a.tokens_per_run)
+                guard.preflight(estimate)
+            except (BudgetExceeded, PriceUnknown) as e:
+                print(f"not started: {e}", file=sys.stderr)
+                return 3
+            print(f"estimate: ${estimate:.2f} for {runs} runs; ${ledger.remaining_usd:.2f} left under the cap")
+    external = [h for h in harnesses if h in ("claude-code", "codex")]
+    if external and not a.subscription:
+        print(f"{', '.join(external)}: an external CLI calls its own model, which the budget guard cannot stop. "
+              "Pass --subscription to confirm it runs under a subscription with no per-call charge.", file=sys.stderr)
+        return 2
     adapters = {}
-    for h in a.harnesses.split(","):
+    for h in harnesses:
         if h == "shell":
             if not a.model:
                 print("--model is required for the shell harness", file=sys.stderr)
                 return 2
-            adapters[h] = ShellHarnessAdapter(AnthropicClient(a.model), prices=prices,
+            adapters[h] = ShellHarnessAdapter(GuardedClient(AnthropicClient(a.model), guard), prices=prices,
                                               long_context_tokens=a.long_context_tokens, docker_image=a.t6_image,
                                               descriptions=_descriptions(a.descriptions))
         elif h == "claude-code":
@@ -120,15 +158,67 @@ def cmd_run(a: argparse.Namespace) -> int:
         else:
             print(f"unknown harness {h}", file=sys.stderr)
             return 2
-    profiles = a.profiles.split(",")
-    for p in profiles:
-        if p not in PROFILES:
-            print(f"unknown profile {p}; known: {', '.join(PROFILES)}", file=sys.stderr)
-            return 2
-    judge = AnthropicClient(a.judge_model) if a.judge_model else None
-    out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, out_dir=Path(a.out),
-                      judge=judge, workers=a.workers))
+    judge = GuardedClient(AnthropicClient(a.judge_model), guard) if a.judge_model else None
+    manifest = {"prices": {"input_per_mtok": a.price_in, "output_per_mtok": a.price_out}, "step": a.step,
+                "subscription_harnesses": external}
+    try:
+        out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, out_dir=Path(a.out),
+                          judge=judge, workers=a.workers, record=not a.no_record, manifest=manifest))
+    except BudgetExceeded as e:
+        print(f"stopped: {e}\nresults so far: {Path(a.out) / 'results.jsonl'}", file=sys.stderr)
+        return 3
     print(f"results: {out}")
+    if guard:
+        s = guard.ledger.state()
+        print(f"spent: ${s['spent_usd']:.4f} of ${s['cap_usd']:.2f} ({guard.ledger.path})")
+    return 0
+
+
+def cmd_issues(a: argparse.Namespace) -> int:
+    report = issues.sweep([Path(p) for p in a.paths])
+    out = Path(a.out) if a.out else Path(a.paths[0])
+    j, m = issues.write(report, out)
+    print(issues.markdown(report, examples=a.examples))
+    print(f"written: {j} and {m}")
+    return 0
+
+
+def cmd_replay(a: argparse.Namespace) -> int:
+    ws = Path(a.workspace) if a.workspace else None
+    try:
+        if a.mode == "model":
+            report = replay.replay_model(Bundle(a.bundle[0]), ws, Path(a.record) if a.record else None)
+        elif a.mode == "tools":
+            report = replay.replay_tools(Bundle(a.bundle[0]), ws, a.cerag)
+        else:
+            bundles = [b for p in a.bundle for b in issues.bundles_in(Path(p))]
+            report = replay.replay_retrieval(bundles, a.cerag, json.loads(a.override) if a.override else None,
+                                             a.k, ws)
+    except RuntimeError as e:
+        print(f"replay: {e}", file=sys.stderr)
+        return 2
+    if a.out:
+        Path(a.out).write_text(json.dumps(report, indent=1) + "\n")
+    print(json.dumps(report, indent=1))
+    if a.mode == "model":
+        return 0 if report["status"] == "reproduced" else 1
+    if a.mode == "tools":
+        return 0 if not report.get("different") else 1
+    return 0
+
+
+def cmd_ledger(a: argparse.Namespace) -> int:
+    ledger = Ledger(a.ledger)
+    s = ledger.state()
+    by_step: Counter = Counter()
+    for e in s["entries"]:
+        by_step[e.get("step", "")] += e["usd"]
+    print(f"ledger     {ledger.path}")
+    print(f"cap        ${s['cap_usd']:.2f}")
+    print(f"spent      ${s['spent_usd']:.4f} in {len(s['entries'])} call(s)")
+    print(f"remaining  ${s['cap_usd'] - s['spent_usd']:.4f}")
+    for step, usd in sorted(by_step.items()):
+        print(f"  step {step or '(none)':<14} ${usd:.4f}")
     return 0
 
 
@@ -158,8 +248,14 @@ def cmd_toolsel(a: argparse.Namespace) -> int:
             if not a.model:
                 print("--model is required for the shell harness", file=sys.stderr)
                 return 2
-            selectors[h] = toolsel.shell_selector(AnthropicClient(a.model), Path(a.manifest), _descriptions(a.descriptions),
-                                                  a.profile)
+            if a.price_in is None or a.price_out is None:
+                print("--price-in and --price-out are required: a paid call needs a price before it is sent",
+                      file=sys.stderr)
+                return 2
+            guard = BudgetGuard(Ledger(a.ledger), Prices(a.price_in, a.price_out), step=a.step,
+                                step_ceiling_usd=a.step_ceiling, run=str(a.out))
+            selectors[h] = toolsel.shell_selector(GuardedClient(AnthropicClient(a.model), guard), Path(a.manifest),
+                                                  _descriptions(a.descriptions), a.profile)
         elif h in ("claude-code", "codex"):
             if not a.repo:
                 print(f"--repo is required for {h}: the CLI reaches CERAG over a real repository", file=sys.stderr)
@@ -238,7 +334,37 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--t6-image", help="container image for T6 commands in the shell harness")
     s.add_argument("--descriptions", help="JSON of tool name to description: B1 description variants (shell harness)")
     s.add_argument("--out", required=True)
+    s.add_argument("--ledger", help="spend ledger (default $CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.add_argument("--step", default="main", help="budget step this run belongs to: smoke, main or confirmation")
+    s.add_argument("--step-ceiling", type=float, help="most this step may spend in total, in USD")
+    s.add_argument("--tokens-per-run", type=float,
+                   help="measured tokens per task run (from the rehearsal); refuses to start if the estimate does "
+                        "not fit")
+    s.add_argument("--subscription", action="store_true",
+                   help="external CLIs run under a subscription with no per-call charge")
+    s.add_argument("--no-record", action="store_true", help="do not write run bundles")
     s.set_defaults(fn=cmd_run)
+
+    s = sub.add_parser("issues", help="find and rank issues in run bundles (BP-57)")
+    s.add_argument("paths", nargs="+", help="run directories or bundles")
+    s.add_argument("--out", help="where issues.json and issues.md go (default: the first path)")
+    s.add_argument("--examples", type=int, default=3)
+    s.set_defaults(fn=cmd_issues)
+
+    s = sub.add_parser("replay", help="replay a recorded run at no cost (BP-57)")
+    s.add_argument("bundle", nargs="+", help="a run bundle (retrieval mode also takes run directories)")
+    s.add_argument("--mode", choices=["tools", "model", "retrieval"], default="model")
+    s.add_argument("--workspace", help="the repository at the task's base commit, when the recorded one is gone")
+    s.add_argument("--cerag", help="the cerag binary to replay against (default $CERAG_BIN or PATH)")
+    s.add_argument("--override", help="retrieval mode: JSON of tool arguments to override, e.g. {\"mode\": \"ranked\"}")
+    s.add_argument("-k", type=int, default=10, help="retrieval mode: results per query that count")
+    s.add_argument("--record", help="model mode: write the replayed run to this bundle directory")
+    s.add_argument("--out", help="write the report to this file")
+    s.set_defaults(fn=cmd_replay)
+
+    s = sub.add_parser("ledger", help="show the spend ledger and what is left under the cap")
+    s.add_argument("--ledger", help="ledger file (default $CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.set_defaults(fn=cmd_ledger)
 
     s = sub.add_parser("report", help="write report.md and cost_quality.svg for a run directory")
     s.add_argument("--runs", required=True)
@@ -252,6 +378,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--model", help="model for the shell harness (Anthropic Messages API)")
     s.add_argument("--cli-model", help="model passed to external CLIs; their default when omitted")
     s.add_argument("--repo", help="repository the external CLIs reach CERAG over (indexed first)")
+    s.add_argument("--price-in", type=float, help="USD per million input tokens (shell harness)")
+    s.add_argument("--price-out", type=float, help="USD per million output tokens (shell harness)")
+    s.add_argument("--ledger", help="spend ledger (default $CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.add_argument("--step", default="main", help="budget step: smoke, main or confirmation")
+    s.add_argument("--step-ceiling", type=float, help="most this step may spend in total, in USD")
     s.add_argument("--manifest", default="docs/tools/manifest.json", help="pinned tool definitions (shell harness)")
     s.add_argument("--descriptions", help="JSON of tool name to description: a variant to evaluate (shell harness)")
     s.add_argument("--profile", default="core", choices=["core", "full"],
