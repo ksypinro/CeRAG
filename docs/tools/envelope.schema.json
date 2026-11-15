@@ -453,21 +453,58 @@
           "description": "A project found by its manifest.",
           "type": "object",
           "properties": {
+            "dependencies": {
+              "description": "Direct dependencies: projects and packages (BP-17).",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
             "ecosystem": {
-              "description": "Ecosystem.",
+              "description": "Ecosystem; several are joined with `+` (`npm+pnpm`).",
               "type": "string"
             },
             "kind": {
               "type": "string",
               "const": "project"
             },
+            "licence": {
+              "description": "Licence (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "manifest": {
               "description": "Manifest file.",
               "type": "string"
             },
+            "name": {
+              "description": "Name, from the project graph (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "path": {
               "description": "Directory.",
               "type": "string"
+            },
+            "targets": {
+              "description": "Build targets by kind, e.g. `library 1, binary 2, test 3` (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "version": {
+              "description": "Declared version (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -660,8 +697,22 @@
               "type": "string",
               "const": "dependency"
             },
+            "licence": {
+              "description": "For an external module: its package's licence, when known (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "manifest": {
+              "description": "For an external module: the manifest and line that declare its package (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "package": {
-              "description": "The manifest package of the target, when known.",
+              "description": "The manifest package of the target, when known; for an external module, the declared\ndependency it comes from (BP-17).",
               "type": [
                 "string",
                 "null"
@@ -670,6 +721,13 @@
             "target": {
               "description": "A path in the repository, or an external module specifier.",
               "type": "string"
+            },
+            "version": {
+              "description": "For an external module: the resolved version of its package (BP-17).",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "via": {
               "description": "Up to five files on the other side of the dependency.",
@@ -687,6 +745,87 @@
             "imports",
             "depth",
             "via"
+          ]
+        },
+        {
+          "description": "A project or package dependency from manifests and lockfiles (BP-17, GRA-070).",
+          "type": "object",
+          "properties": {
+            "dependency_kind": {
+              "description": "`project` (inside the repository) or `package`.",
+              "type": "string"
+            },
+            "direct": {
+              "description": "Declared by the project (false: reached through other packages, from the lockfile).",
+              "type": "boolean"
+            },
+            "direction": {
+              "description": "`out`: the target depends on it; `in`: it depends on the target.",
+              "type": "string"
+            },
+            "integrity": {
+              "description": "Integrity hash from the lockfile.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "package"
+            },
+            "licence": {
+              "description": "Licence, when known: the project's for `project`, the lockfile's for `package`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "manifest": {
+              "description": "The manifest (or lockfile) and line that declare it.",
+              "type": "string"
+            },
+            "name": {
+              "description": "Package or project name.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project on the target's side: the declaring project for `out`, the dependent for `in`.",
+              "type": "string"
+            },
+            "registry": {
+              "description": "Source registry or URL.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requirement": {
+              "description": "The declared requirement (`^1.2`, `>=2`, a path); empty for transitive dependencies.",
+              "type": "string"
+            },
+            "scope": {
+              "description": "`prod`, `dev`, `build`, `test`, `optional` or `peer`.",
+              "type": "string"
+            },
+            "version": {
+              "description": "Resolved version, from a lockfile or an exact declaration.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "dependency_kind",
+            "direction",
+            "project",
+            "requirement",
+            "scope",
+            "direct",
+            "manifest"
           ]
         },
         {
@@ -1005,6 +1144,20 @@
         },
         "id": {
           "description": "Symbol handle, when the result is a symbol: accepted verbatim by `open` and `symbol`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "licence": {
+          "description": "The licence expression of the result's file: its SPDX header, else its project's (CON-040).\n`search` fills it with `detail: full`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The project of the result's file (GRA-072). `search` fills it with `detail: full`.",
           "type": [
             "string",
             "null"

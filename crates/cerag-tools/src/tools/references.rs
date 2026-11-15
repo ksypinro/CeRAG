@@ -159,6 +159,11 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             "{candidates_hidden} candidate uses (name matches or dynamic dispatch) are not listed; pass min_tier=candidate"
         ));
     }
+    notes.extend(graph_common::crossing_note(
+        &t,
+        &targets,
+        edges.iter().map(|e| e.file),
+    ));
     let mut page = Page::new(cap, a.limit, overhead(&r.scope, &r.notes, ctx), ctx.family);
     let mut lines = Lines::default();
     for ((candidate, group), es) in groups.into_iter().skip(offset as usize) {
@@ -205,6 +210,9 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         );
         if es.len() > USES_PER_GROUP {
             it.reason = Some(format!("{} uses; the first {USES_PER_GROUP} are shown", es.len()));
+        }
+        if group_by != "project" {
+            it.project = graph_common::project_name(&t, first.file);
         }
         if !page.push(it) {
             break;

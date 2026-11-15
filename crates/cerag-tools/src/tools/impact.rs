@@ -31,6 +31,7 @@ pub(super) fn def() -> super::ToolDef {
             ),
         ),
         ("limit", integer("Results.", 1, 200, 50)),
+        ("project", string("Only results in this project (name or root).")),
     ];
     props.extend(common(true));
     super::ToolDef {
@@ -54,6 +55,8 @@ struct Args {
     min_tier: Option<String>,
     #[serde(default = "fifty")]
     limit: usize,
+    #[serde(default)]
+    project: Option<String>,
     #[serde(default)]
     cursor: Option<String>,
     #[serde(flatten)]
@@ -168,6 +171,28 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     }
     // Grouped by tier (strongest first), then by depth.
     code.sort_by_key(|x| (std::cmp::Reverse(x.tier), x.depth, x.node));
+    let scope = match graph_common::project_scope(&t, a.project.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return Err(e.with_scope(r.scope)),
+    };
+    let in_scope = |n: u32| {
+        scope
+            .as_ref()
+            .is_none_or(|ps| graph_common::node_project(&t, n).is_some_and(|p| ps.contains(&p)))
+    };
+    // Affected projects: where the target and the dependent code are (GRA-051 lists projects).
+    let mut affected: BTreeMap<String, u32> = BTreeMap::new();
+    for n in start_set.iter().copied().chain(code.iter().map(|x| x.node)) {
+        if let Some(p) = graph_common::project_name(&t, n) {
+            *affected.entry(p).or_default() += 1;
+        }
+    }
+    if scope.is_none()
+        && let Some(n) = graph_common::crossing_note(&t, &starts, code.iter().map(|x| x.node))
+    {
+        notes.push(n);
+    }
+    code.retain(|x| in_scope(x.node));
     let mut tests = tests_tool::find(&t, &targets);
     for d in direct_tests {
         match tests.iter_mut().find(|h| h.node == d.node) {
@@ -175,6 +200,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             None => tests.push(tests_tool::Hit { score: 0.5, ..d }),
         }
     }
+    tests.retain(|h| in_scope(h.node));
     // Owners of the affected files, the target's included.
     let mut files: Vec<u32> = start_set
         .iter()
@@ -214,10 +240,11 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             .unwrap_or_default()
     };
     notes.push(format!(
-        "{} tests, {} owners and {} dependent symbols or files; tests first, then owners, then code by tier and depth",
+        "{} tests, {} owners and {} dependent symbols or files in {} projects; tests first, then owners, then code by tier and depth",
         tests.len(),
         owner_list.len(),
-        code.len()
+        code.len(),
+        affected.len()
     ));
     if min == Tier::Candidate && code.iter().any(|x| x.tier < Tier::Resolved) {
         notes.push("candidate steps are name matches or dynamic dispatch; pass min_tier=resolved for exact links only".into());
@@ -282,6 +309,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             if t.node_kind(n) != NodeKind::File {
                 it.id = Some(node_id(&t, n));
             }
+            it.project = graph_common::project_name(&t, n);
             it
         }))
         .skip(offset as usize);

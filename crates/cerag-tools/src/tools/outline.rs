@@ -117,6 +117,8 @@ pub(super) fn symbol_item(
         },
         score: None,
         reason: None,
+        project: None,
+        licence: None,
     }
 }
 

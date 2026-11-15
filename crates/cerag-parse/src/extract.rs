@@ -223,6 +223,10 @@ pub(crate) fn empty_segment(
         regions: Vec::new(),
         parse_status: ParseStatus::default(),
         line_table: line_table(bytes),
+        licence: None,
+        sections: Vec::new(),
+        links: Vec::new(),
+        keys: Vec::new(),
     }
 }
 

@@ -179,6 +179,8 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                     },
                     score: None,
                     reason: None,
+                    project: None,
+                    licence: None,
                 })
                 .collect()
         }
@@ -354,6 +356,8 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                     },
                     score: None,
                     reason: None,
+                    project: None,
+                    licence: None,
                 })
                 .collect()
         }
@@ -447,5 +451,7 @@ fn change_item(
         },
         score: None,
         reason: None,
+        project: None,
+        licence: None,
     }
 }

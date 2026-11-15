@@ -1,4 +1,4 @@
-# The syntactic graph (BP-14, BP-16)
+# The syntactic graph (BP-14, BP-16, BP-17)
 
 The link step turns per-file facts into a graph: definitions, references, calls, instantiations, imports
 and the type hierarchy. Every edge carries a precision tier. The graph is rebuilt incrementally for
@@ -20,8 +20,8 @@ and co-change are in `crates/cerag-history` (below).
 - **Overloads** sharing a qualified name get `~2`, `~3`.
 
 **Edges** (GRA-002 subset): `CONTAINS`, `DEFINES`, `IMPORTS`, `REFERENCES`, `CALLS`,
-`INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `OVERRIDES`, and `TESTS` (BP-16, below). Each carries the
-following (GRA-003):
+`INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `OVERRIDES`, `TESTS` (BP-16, below) and `DOCUMENTS` (BP-17,
+`docs/projects.md`). Each carries the following (GRA-003):
 - source, destination and type;
 - tier;
 - evidence: file, byte range and line;
@@ -40,8 +40,11 @@ following (GRA-003):
 - **Definition-use pairs** for locals and parameters (GRA-034).
 - **Import cycles** between files (GRA-030).
 - **Test index** and **ownership** (BP-16, below).
+- **Project graph** (projects, dependencies, packages, build targets, visibility rules, configuration
+  keys) and configuration-key uses by code (BP-17, `docs/projects.md`).
 
-The link format is version 3 (`LINK_VERSION`). A table from an older version does not decode; it reads
+The link format is version 4 (`LINK_VERSION`); facts are version 3 (SPDX licence, Markdown sections and
+links, key-like string literals). A table from an older version does not decode; it reads
 as no graph, and the tools ask for `cerag index` again.
 
 ## Tests (GRA-050, BP-16)

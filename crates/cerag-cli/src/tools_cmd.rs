@@ -275,10 +275,11 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
                 ("--depth", "depth", Kind::Int),
                 ("--min-tier", "min_tier", Kind::Str),
                 ("--limit", "limit", Kind::Int),
+                ("--project", "project", Kind::Str),
             ],
             "symbol",
             "cerag graph ID|NAME|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by \
-[--depth N] [--min-tier resolved|candidate] [--limit N] [--json]",
+[--depth N] [--min-tier resolved|candidate] [--project P] [--limit N] [--json]",
         ),
         "dependencies" => (
             &[
@@ -288,21 +289,26 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
                 ("--limit", "limit", Kind::Int),
             ],
             "target",
-            "cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external] [--limit N] [--json]",
+            "cerag dependencies [PROJECT|PACKAGE|PATH] [--direction out|in] [--transitive] [--no-external] [--limit N] [--json]",
         ),
         "tests" => (
-            &[("--depth", "depth", Kind::Int), ("--limit", "limit", Kind::Int)],
+            &[
+                ("--depth", "depth", Kind::Int),
+                ("--limit", "limit", Kind::Int),
+                ("--project", "project", Kind::Str),
+            ],
             "symbol",
-            "cerag tests ID|NAME|PATH [--depth 1-3] [--limit N] [--json]",
+            "cerag tests ID|NAME|PATH [--depth 1-3] [--project P] [--limit N] [--json]",
         ),
         "impact" => (
             &[
                 ("--depth", "depth", Kind::Int),
                 ("--min-tier", "min_tier", Kind::Str),
                 ("--limit", "limit", Kind::Int),
+                ("--project", "project", Kind::Str),
             ],
             "symbol",
-            "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--limit N] [--json]",
+            "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--project P] [--limit N] [--json]",
         ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };

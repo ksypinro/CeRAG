@@ -85,6 +85,57 @@ pub struct FileSummary {
     pub interface: u64,
     /// Test discovery (BP-16).
     pub tests: crate::tests::TestInfo,
+    /// Documentation links and code spans, with the section they are in (BP-17).
+    pub doc_refs: Vec<DocRef>,
+    /// Configuration keys the file names, with the symbol they are in (BP-17).
+    pub key_refs: Vec<KeyUse>,
+}
+
+/// A link or code span in a documentation file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocRef {
+    /// The section it is in: its heading text, or empty before the first heading.
+    pub section: String,
+    /// Target or code text.
+    pub target: String,
+    /// A code span.
+    pub code: bool,
+    /// Where.
+    pub at: Evidence,
+}
+
+/// A configuration key named in code: a key-like string literal, or an environment read through
+/// `process.env.NAME`, `import.meta.env.NAME`, `os.environ.NAME` or `ENV.NAME`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyUse {
+    /// The key.
+    pub name: String,
+    /// The enclosing symbol.
+    pub sym: Option<u32>,
+    /// Where.
+    pub at: Evidence,
+}
+
+/// The innermost outline symbol containing each range.
+fn enclosing(facts: &FactSegment, ranges: impl Iterator<Item = Range>) -> Vec<Option<u32>> {
+    let mut iv: Vec<(u32, u32, u32)> = facts
+        .outline
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.body_range.start, s.body_range.end, i as u32))
+        .collect();
+    iv.sort_unstable();
+    ranges
+        .map(|r| {
+            let upto = iv.partition_point(|x| x.0 <= r.start);
+            iv[..upto]
+                .iter()
+                .rev()
+                .take(64)
+                .find(|x| x.1 >= r.end)
+                .map(|x| x.2)
+        })
+        .collect()
 }
 
 /// 64-bit hash of `parts`.
@@ -256,6 +307,42 @@ pub fn summarise(path: &str, facts: &FactSegment, pkg: &PackageId) -> FileSummar
         syms,
         imports,
         tests: crate::tests::detect(path, facts, false),
+        doc_refs: facts
+            .links
+            .iter()
+            .map(|l| DocRef {
+                // The innermost section: the last one starting before the link that contains it.
+                section: facts
+                    .sections
+                    .iter()
+                    .rev()
+                    .find(|s| s.range.start <= l.range.start && s.range.end >= l.range.end)
+                    .map(|s| s.title.clone())
+                    .unwrap_or_default(),
+                target: l.target.clone(),
+                code: l.code,
+                at: ev(l.range),
+            })
+            .collect(),
+        key_refs: {
+            let env_reads = facts.occurrences.iter().filter(|o| {
+                o.qualifier.as_deref().is_some_and(|q| {
+                    matches!(
+                        q,
+                        "process.env" | "import.meta.env" | "os.environ" | "ENV" | "Deno.env"
+                    )
+                }) && cerag_facts::key_like(&o.name).is_some()
+            });
+            let mut refs: Vec<(String, Range)> =
+                facts.keys.iter().map(|k| (k.name.clone(), k.range)).collect();
+            refs.extend(env_reads.map(|o| (o.name.clone(), o.range)));
+            refs.sort_by_key(|r| r.1.start);
+            let enc = enclosing(facts, refs.iter().map(|r| r.1));
+            refs.into_iter()
+                .zip(enc)
+                .map(|((name, r), sym)| KeyUse { name, sym, at: ev(r) })
+                .collect()
+        },
     }
 }
 

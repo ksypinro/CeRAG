@@ -19,6 +19,7 @@ cerag-history.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true
 cerag-parse.workspace = true
+cerag-projects.workspace = true
 cerag-telemetry.workspace = true
 getrandom.workspace = true
 globset.workspace = true

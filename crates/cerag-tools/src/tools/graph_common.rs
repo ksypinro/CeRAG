@@ -256,3 +256,57 @@ impl Lines {
         Some(visible(&l.chars().take(200).collect::<String>()))
     }
 }
+
+/// The project of a node's file, as an index into the table's project graph (GRA-072).
+pub fn node_project(t: &LinkTable, n: u32) -> Option<u32> {
+    t.project_index(t.nodes.file[n as usize])
+}
+
+/// The project name of a node's file, display-safe.
+pub fn project_name(t: &LinkTable, n: u32) -> Option<String> {
+    node_project(t, n).map(|p| visible(&t.projects.projects[p as usize].name))
+}
+
+/// The projects a `project` argument names, or `None` without one. An unknown name is an error that
+/// lists the projects (GRA-072).
+pub fn project_scope(t: &LinkTable, project: Option<&str>) -> Result<Option<Vec<u32>>, ToolError> {
+    let Some(p) = project.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let found = t.projects.find(p);
+    if found.is_empty() {
+        let names: Vec<&str> = t.projects.projects.iter().map(|x| x.name.as_str()).collect();
+        let mut e = ToolError::param(
+            "project",
+            format!("no project named `{}`; `repo_map` lists the projects", visible(p)),
+            &[],
+        );
+        e.accepted = closest(p, names, 8).into_iter().map(visible).collect();
+        return Err(e);
+    }
+    Ok(Some(found))
+}
+
+/// A note when results lie in other projects than the start's (GRA-072), with how many.
+pub fn crossing_note(t: &LinkTable, starts: &[u32], results: impl Iterator<Item = u32>) -> Option<String> {
+    if t.projects.projects.is_empty() {
+        return None;
+    }
+    let home: std::collections::BTreeSet<Option<u32>> = starts.iter().map(|&s| node_project(t, s)).collect();
+    let mut total = 0;
+    let mut other = std::collections::BTreeSet::new();
+    for n in results {
+        let p = node_project(t, n);
+        if !home.contains(&p) {
+            total += 1;
+            other.insert(p);
+        }
+    }
+    (total > 0).then(|| {
+        format!(
+            "{total} results are in {} other project{} than the target's; each result names its project",
+            other.len(),
+            if other.len() == 1 { "" } else { "s" }
+        )
+    })
+}

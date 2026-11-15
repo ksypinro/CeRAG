@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the segment layout or the meaning of a field changes.
-pub const FACTS_VERSION: u32 = 2;
+pub const FACTS_VERSION: u32 = 3;
 
 /// A half-open byte range `[start, end)` into the blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -328,6 +328,97 @@ pub struct FactSegment {
     pub parse_status: ParseStatus,
     /// Byte offset of each line start (ING-023).
     pub line_table: Vec<u32>,
+    /// The `SPDX-License-Identifier` expression in the file's first 4 KiB (CON-040).
+    pub licence: Option<String>,
+    /// Documentation sections by heading (Markdown only), in source order (ING-033).
+    pub sections: Vec<Section>,
+    /// Documentation links and code spans (Markdown only), in source order (ING-033).
+    pub links: Vec<DocLink>,
+    /// String literals that name configuration keys, in source order (ING-032).
+    pub keys: Vec<KeyRef>,
+}
+
+/// A documentation section: a heading and the text under it, up to the next heading of the same or a
+/// higher level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    /// Heading text.
+    pub title: String,
+    /// Heading level, 1 to 6.
+    pub level: u8,
+    /// Where the heading text is.
+    pub title_range: Range,
+    /// The heading line through the end of the section.
+    pub range: Range,
+    /// The enclosing section.
+    pub parent: Option<u32>,
+}
+
+/// A link or a code span in documentation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocLink {
+    /// Where it is.
+    pub range: Range,
+    /// The link target, or the code span's text.
+    pub target: String,
+    /// A code span (`` `name` ``) rather than a link.
+    pub code: bool,
+}
+
+/// A string literal whose text names a configuration key: an environment-variable name
+/// (`DATABASE_URL`) or a dotted setting (`spring.datasource.url`), bare or inside `${…}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRef {
+    /// The literal.
+    pub range: Range,
+    /// The key.
+    pub name: String,
+}
+
+/// The configuration key a string literal's text names, if it looks like one.
+pub fn key_like(text: &str) -> Option<String> {
+    let t = text.trim();
+    let t = t
+        .strip_prefix("${")
+        .and_then(|r| r.strip_suffix('}'))
+        .map(|r| r.split(':').next().unwrap_or(r))
+        .unwrap_or(t);
+    if t.len() < 3 || t.len() > 100 {
+        return None;
+    }
+    let env = t.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && t.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    let dotted = t.contains('.')
+        && !t.starts_with('.')
+        && !t.ends_with('.')
+        && !t.contains("..")
+        && t.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && t.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'));
+    (env || dotted).then(|| t.to_string())
+}
+
+/// The expression of an `SPDX-License-Identifier` line in the first 4 KiB of a blob.
+pub fn spdx_header(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(4096)];
+    let text = String::from_utf8_lossy(head);
+    let i = text.find("SPDX-License-Identifier:")?;
+    let rest = &text[i + "SPDX-License-Identifier:".len()..];
+    let line = rest.lines().next().unwrap_or("");
+    let expr = line
+        .trim()
+        .trim_end_matches("*/")
+        .trim_end_matches("-->")
+        .trim_end_matches("#}")
+        .trim_end_matches("--%>")
+        .trim();
+    let ok = !expr.is_empty()
+        && expr.len() <= 200
+        && expr
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .-+():".contains(c));
+    ok.then(|| expr.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 impl FactSegment {
@@ -382,6 +473,10 @@ mod tests {
             regions: vec![],
             parse_status: ParseStatus::default(),
             line_table: line_table(b"a\nbb\nccc"),
+            licence: None,
+            sections: Vec::new(),
+            links: Vec::new(),
+            keys: Vec::new(),
         };
         assert_eq!(
             (seg.line_of(0), seg.line_of(2), seg.line_of(3), seg.line_of(5)),

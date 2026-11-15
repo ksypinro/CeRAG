@@ -217,6 +217,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     }
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
 
+    // The project graph (BP-17) when the index has one; otherwise manifests found by name.
+    let graph = r.view.graph().ok().flatten();
+    let pg = graph
+        .as_ref()
+        .map(|g| &g.projects)
+        .filter(|pg| !pg.projects.is_empty());
+    let n_projects = pg.map(|pg| pg.projects.len()).unwrap_or(projects.len());
     let cap = a.budget_tokens.clamp(300, 8_000);
     let mut page = Page::new(cap, 400, overhead(&r.scope, &r.notes, ctx), ctx.family);
     page.push(Item {
@@ -228,31 +235,94 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             status: json!({
                 "files": files.iter().filter(|f| f.classes & class::IGNORED == 0).count(),
                 "languages": languages,
-                "projects": projects.len(),
+                "projects": n_projects,
             }),
         },
         score: None,
         reason: None,
+        project: None,
+        licence: None,
     });
-    for (dir, manifest, eco, classes) in projects.iter().take(20) {
-        let ok = page.push(Item {
-            citation: cite(manifest, 0, 0, &label),
-            id: None,
-            trust: trust_for(*classes),
-            class: View::class_names(*classes),
-            data: Data::Project {
-                path: visible(if dir.is_empty() { "." } else { dir }),
-                manifest: visible(manifest),
-                ecosystem: eco.to_string(),
-            },
-            score: None,
-            reason: None,
-        });
-        if !ok {
-            break;
+    if let Some(pg) = pg {
+        let mut order: Vec<usize> = (0..pg.projects.len()).collect();
+        if let Some(fc) = &focus {
+            // Projects at or under the focus first.
+            order.sort_by_key(|&i| {
+                let root = &pg.projects[i].root;
+                !(root == fc || root.starts_with(&format!("{fc}/")) || fc.starts_with(&format!("{root}/")))
+            });
+        }
+        for &i in order.iter().take(20) {
+            let p = &pg.projects[i];
+            let mut kinds: BTreeMap<&str, u32> = BTreeMap::new();
+            for (_, t) in pg.targets_of(i as u32) {
+                *kinds.entry(t.kind.name()).or_default() += 1;
+            }
+            let targets = (!kinds.is_empty()).then(|| {
+                kinds
+                    .iter()
+                    .map(|(k, n)| format!("{k} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            });
+            let classes = files
+                .iter()
+                .find(|f| f.path == p.manifest)
+                .map(|f| f.classes)
+                .unwrap_or(0);
+            let ok = page.push(Item {
+                citation: cite(&p.manifest, 0, 0, &label),
+                id: None,
+                trust: trust_for(classes),
+                class: View::class_names(classes),
+                data: Data::Project {
+                    path: visible(if p.root.is_empty() { "." } else { &p.root }),
+                    manifest: visible(&p.manifest),
+                    ecosystem: p.ecosystems.join("+"),
+                    name: Some(visible(&p.name)),
+                    version: p.version.as_deref().map(visible),
+                    licence: p.licence.as_deref().map(visible),
+                    targets,
+                    dependencies: Some(pg.deps_of(i as u32).filter(|d| d.direct).count() as u32),
+                },
+                score: None,
+                reason: None,
+                project: None,
+                licence: None,
+            });
+            if !ok {
+                break;
+            }
+        }
+    } else {
+        for (dir, manifest, eco, classes) in projects.iter().take(20) {
+            let ok = page.push(Item {
+                citation: cite(manifest, 0, 0, &label),
+                id: None,
+                trust: trust_for(*classes),
+                class: View::class_names(*classes),
+                data: Data::Project {
+                    path: visible(if dir.is_empty() { "." } else { dir }),
+                    manifest: visible(manifest),
+                    ecosystem: eco.to_string(),
+                    name: None,
+                    version: None,
+                    licence: None,
+                    targets: None,
+                    dependencies: None,
+                },
+                score: None,
+                reason: None,
+                project: None,
+                licence: None,
+            });
+            if !ok {
+                break;
+            }
         }
     }
-    let total = 1 + projects.len().min(20) as u64 + candidates.len() as u64;
+
+    let total = 1 + n_projects.min(20) as u64 + candidates.len() as u64;
     for c in &candidates {
         if page.full {
             break;
@@ -283,6 +353,8 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             },
             score: Some(crate::envelope::round_score(c.score)),
             reason: None,
+            project: None,
+            licence: None,
         };
         if !page.push(it) {
             break;

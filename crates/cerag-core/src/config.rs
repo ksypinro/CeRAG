@@ -60,6 +60,8 @@ pub struct RepoConfig {
     pub verification: VerificationConfig,
     /// Where code ownership comes from.
     pub owners: OwnersConfig,
+    /// Project roots beyond the ones manifests declare (GRA-072).
+    pub projects: ProjectsConfig,
     /// Feature-flag overrides for this repository. Only repository-scoped flags may be set here.
     pub flags: BTreeMap<String, bool>,
 }
@@ -77,6 +79,7 @@ impl Default for RepoConfig {
             change: ChangeConfig::default(),
             verification: VerificationConfig::default(),
             owners: OwnersConfig::default(),
+            projects: ProjectsConfig::default(),
             flags: BTreeMap::new(),
         }
     }
@@ -476,6 +479,28 @@ impl Default for OwnersConfig {
             source: "CODEOWNERS".into(),
         }
     }
+}
+
+/// Project roots (BP-17). Manifests define projects; these settings add roots that have none, rename
+/// projects, or stop a directory's manifests from making projects (for unusual monorepo layouts).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProjectsConfig {
+    /// Extra or renamed project roots. A root that already has a project renames it; otherwise it
+    /// becomes a project of its own.
+    pub roots: Vec<ProjectRoot>,
+    /// Directories whose manifests do not make projects; their files join the enclosing project.
+    pub exclude: Vec<String>,
+}
+
+/// A configured project root.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProjectRoot {
+    /// The directory, relative to the repository root.
+    pub path: String,
+    /// The project's name; empty keeps the manifest's name or uses the directory's.
+    pub name: String,
 }
 
 /// One problem in a configuration file.

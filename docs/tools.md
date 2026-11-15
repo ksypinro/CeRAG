@@ -1,9 +1,11 @@
-# Read tools, the MCP server and the CLI (BP-11, BP-15, BP-16)
+# Read tools, the MCP server and the CLI (BP-11, BP-15, BP-16, BP-17)
 
 What every agent sees: thirteen read-only tools behind one result envelope, eight of them in the `core`
 profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
 the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
-BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0).
+BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0). BP-17 made
+`dependencies` project- and package-aware, added project scope and licences (tools 1.3.0;
+`docs/projects.md`).
 
 | Crate | Role |
 |---|---|
@@ -24,14 +26,19 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
 | `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
 | `history` | ● | Commits that changed a target (`log`, following renames), `blame`, symbol changes per commit (`diff`), or files that change with it (`cochange`) | `target`, `mode`, `since`, `until`, `limit` |
-| `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `limit` |
-| `dependencies` |  | Files and external modules a file or directory imports, or what imports it | `target`, `direction`, `transitive`, `external`, `limit` |
-| `tests` |  | Tests that exercise a symbol or file, ranked, with their signals and a command to run each | `symbol`, `name`, `depth`, `limit` |
-| `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `limit` |
+| `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `project`, `limit` |
+| `dependencies` |  | A project's projects and packages with versions, licences and declaring lines; the projects that use a package; or imports between files | `target`, `direction`, `transitive`, `external`, `limit` |
+| `tests` |  | Tests that exercise a symbol or file, ranked, with their signals and a command to run each | `symbol`, `name`, `depth`, `project`, `limit` |
+| `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `project`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
 the repository comes from the server's configuration (TOOL-041).
+
+- **Projects** (BP-17, GRA-072). `search` accepts project names in `paths`; `graph`, `tests` and
+  `impact` take `project`. Results of the graph tools carry their project, and a note counts results
+  in other projects than the target's. `search` with `detail: full` adds each result's project and
+  licence (CON-040).
 
 - **Profiles** (TOOL-001, TOOL-047). `core` has eight tools and is ~3,000 tokens under the conservative
   estimator, one under the budget (see below). `full` adds `graph`, `dependencies`, `tests`, `impact`
@@ -201,8 +208,10 @@ They read the generation's link table (BP-14, `docs/graph.md`). A live scan has 
   - **Files outside the target** come with counts, the files that import them, and their package.
   - **External modules** are the imports that resolved to nothing in the repository, at the depth of
     the file that imports them plus one.
-  - **Versions, licences and declaring manifests** are not covered yet: they need BP-17's manifest
-    parsers.
+  - **Projects and packages** (BP-17): a project target lists its projects and packages from
+    manifests and lockfiles; a package name with `in` lists the projects that use it; external
+    modules of a file or directory are matched to the declared package, with its version. See
+    `docs/projects.md`.
 - **`symbol`.** Use counts from the graph: resolved uses, distinct resolved callers, and candidate uses.
   They count only edges the index can see; with permissions (BP-24) they will count only readable code.
 
@@ -268,9 +277,9 @@ cerag symbol NAME|ID [--kind K]... [--path GLOB]
 cerag references ID|NAME|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
 cerag history [TARGET] [--mode log|blame|diff|cochange] [--blame] [--since DATE] [--until DATE] [--limit N]
 cerag graph ID|NAME|PATH --relation REL [--depth N] [--min-tier T]
-cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
-cerag tests ID|NAME|PATH [--depth 1-3] [--limit N]
-cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--limit N]
+cerag dependencies [PROJECT|PACKAGE|PATH] [--direction out|in] [--transitive] [--no-external]
+cerag tests ID|NAME|PATH [--depth 1-3] [--project P] [--limit N]
+cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--project P] [--limit N]
 cerag repo-map [FOCUS] [--budget TOKENS]
 cerag index-status
 cerag explain edge FROM TO | explain rank QUERY PATH | explain absent PATH
@@ -281,7 +290,8 @@ cerag tools [--profile P] [--json]
 - **Ids, names and paths.** For `references`, `graph`, `tests` and `impact`, an argument with `#` or `/` is a symbol id or
   a path (`./setup.py` for a root file); anything else is a name. `--name` is the repository's
   catalogue name, as everywhere.
-- **Inspection.** `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself (BP-14).
+- **Inspection.** `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself (BP-14);
+  `cerag graph projects [PROJECT]` the project graph (BP-17).
 - **Common flags.** Every read tool takes `--repo DIR`, `--name REPO`, `--ref NAME`,
   `--max-tokens N`, `--cursor C`, `--require-fresh`, `--worktree` (force a live scan) and `--json`.
 - **Output.** Text by default; `--json` prints the envelope. `cerag search … --json` and
@@ -323,6 +333,7 @@ cerag tools [--profile P] [--json]
 | `history` `diff` for a symbol and a file; `cochange` with support and a reused mining | same |
 | The change tools in the determinism, caps and injection suites | `contract.rs` (calls list) |
 | `cerag tests`, `cerag impact` and `cerag history --mode diff` | `crates/cerag-cli/tests/tools.rs` |
+| `dependencies` for projects and packages, project scope, licences in `search`, projects in `repo_map` | `crates/cerag-tools/tests/project_tools.rs` |
 
 ## Latency
 

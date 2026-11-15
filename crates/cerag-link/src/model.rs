@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// The version of the link step's output. It is part of every memo key and of the extractor recorded on
 /// each edge (GRA-003).
-pub const LINK_VERSION: u32 = 3;
+pub const LINK_VERSION: u32 = 4;
 
 /// The extractor recorded on edges.
 pub fn extractor() -> String {
@@ -69,11 +69,13 @@ pub enum EdgeKind {
     Overrides,
     /// A test case (or a test file) to the code it exercises (GRA-050).
     Tests,
+    /// A documentation section (or file) to the code, file or document it links to or names (ING-033).
+    Documents,
 }
 
 impl EdgeKind {
     /// Every kind, in order.
-    pub const ALL: [EdgeKind; 10] = [
+    pub const ALL: [EdgeKind; 11] = [
         EdgeKind::Contains,
         EdgeKind::Defines,
         EdgeKind::Imports,
@@ -84,6 +86,7 @@ impl EdgeKind {
         EdgeKind::Implements,
         EdgeKind::Overrides,
         EdgeKind::Tests,
+        EdgeKind::Documents,
     ];
 
     /// Upper-case name as in GRA-002.
@@ -99,6 +102,7 @@ impl EdgeKind {
             EdgeKind::Implements => "IMPLEMENTS",
             EdgeKind::Overrides => "OVERRIDES",
             EdgeKind::Tests => "TESTS",
+            EdgeKind::Documents => "DOCUMENTS",
         }
     }
 
@@ -166,11 +170,15 @@ pub enum Rule {
     TestImport,
     /// The test's name points at it (`test_store.py` and `store.py`, `test_parse` and `parse`).
     TestNaming,
+    /// A documentation link names the path.
+    DocLink,
+    /// A code span in documentation names it.
+    DocMention,
 }
 
 impl Rule {
     /// Every rule, in order (its position is its stored code).
-    pub const ALL: [Rule; 20] = [
+    pub const ALL: [Rule; 22] = [
         Rule::Structure,
         Rule::Import,
         Rule::LocalScope,
@@ -191,6 +199,8 @@ impl Rule {
         Rule::TestCall,
         Rule::TestImport,
         Rule::TestNaming,
+        Rule::DocLink,
+        Rule::DocMention,
     ];
 
     /// What the rule means, for people.
@@ -220,6 +230,10 @@ impl Rule {
             Rule::TestCall => "the test calls, constructs or references it",
             Rule::TestImport => "the test file imports it",
             Rule::TestNaming => "the test's name follows the naming convention for it (name match only)",
+            Rule::DocLink => "a documentation link names the path",
+            Rule::DocMention => {
+                "a code span in documentation names it (a unique qualified name is resolved, a bare name a candidate)"
+            }
         }
     }
 

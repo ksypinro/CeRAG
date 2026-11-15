@@ -26,7 +26,7 @@ pub(super) fn def() -> super::ToolDef {
     let mut props = vec![
         ("query", string("Name, path, exact text, regex or description.")),
         ("mode", enumeration("auto: by query shape.", MODES, "auto")),
-        ("paths", strings("Path globs, e.g. src/**/*.rs.", None)),
+        ("paths", strings("Path globs or project names.", None)),
         ("languages", strings("e.g. rust, python.", None)),
         ("exclude", strings("Classes to leave out.", Some(EXCLUDE))),
         ("kinds", strings("Symbol kinds, e.g. function.", None)),
@@ -357,6 +357,23 @@ fn hit_item(view: &View<'_>, h: &Hit, detail: Detail) -> Result<Item, ToolError>
         Some(h.score),
         Some(visible(&reason)),
     );
+    // Project and licence on request (GRA-072, CON-040).
+    if detail == Detail::Full {
+        let graph = view.graph().ok().flatten();
+        let p = graph.as_ref().and_then(|g| {
+            g.projects
+                .project_of(&h.path)
+                .map(|i| &g.projects.projects[i as usize])
+        });
+        it.project = p.map(|p| visible(&p.name));
+        it.licence = view
+            .facts(&h.path)
+            .ok()
+            .flatten()
+            .and_then(|f| f.licence)
+            .or_else(|| p.and_then(|p| p.licence.clone()))
+            .map(|l| visible(&l));
+    }
     if let Some(sym) = &h.symbol {
         let nth = view
             .facts(&h.path)
@@ -409,8 +426,26 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         };
     }
     if !a.paths.is_empty() {
-        let mut b = globset::GlobSetBuilder::new();
+        // A project name (or root) stands for every file under the project's root (GRA-072).
+        let graph = r.view.graph().ok().flatten();
+        let mut globs: Vec<String> = Vec::new();
         for g in &a.paths {
+            let projects = graph.as_ref().map(|t| t.projects.find(g)).unwrap_or_default();
+            if projects.is_empty() || g.contains(['*', '?', '[']) {
+                globs.push(g.clone());
+            } else {
+                for p in projects {
+                    let root = &graph.as_ref().expect("found in it").projects.projects[p as usize].root;
+                    globs.push(if root.is_empty() {
+                        "**".into()
+                    } else {
+                        format!("{root}/**")
+                    });
+                }
+            }
+        }
+        let mut b = globset::GlobSetBuilder::new();
+        for g in &globs {
             b.add(
                 globset::GlobBuilder::new(g)
                     .literal_separator(true)

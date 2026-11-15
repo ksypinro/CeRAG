@@ -39,6 +39,12 @@ pub struct LinkStats {
     pub test_cases: u32,
     /// `TESTS` edges.
     pub tests_edges: u32,
+    /// `DOCUMENTS` edges.
+    pub docs_edges: u32,
+    /// Configuration-key uses by code.
+    pub config_uses: u32,
+    /// Projects.
+    pub projects: u32,
 }
 
 /// Columnar nodes.
@@ -159,6 +165,10 @@ pub struct LinkTable {
     pub tests: crate::tests::TestIndex,
     /// Ownership (BP-16).
     pub ownership: crate::owners::Ownership,
+    /// Projects, dependencies, build targets, visibility rules, configuration keys (BP-17).
+    pub projects: cerag_projects::ProjectGraph,
+    /// Configuration keys used by code (`CONFIGURES`, BP-17).
+    pub configures: Vec<crate::docs::ConfigUse>,
     /// Counts.
     pub stats: LinkStats,
     #[serde(skip)]
@@ -262,13 +272,29 @@ impl LinkTable {
         self.ownership.of(file)
     }
 
-    /// The manifest package of a file (`<manager> <name>`), or empty.
+    /// The project of a file (GRA-072): its name in the project graph, or, for tables without one, the
+    /// manifest package (`<manager> <name>`); empty when none.
     pub fn file_project(&self, file: u32) -> &str {
+        if !self.projects.projects.is_empty() {
+            return self
+                .files
+                .get(file as usize)
+                .and_then(|p| self.projects.project_of(p))
+                .map(|p| self.projects.projects[p as usize].name.as_str())
+                .unwrap_or("");
+        }
         self.file_package
             .get(file as usize)
             .and_then(|&p| self.packages.get(p as usize))
             .map(String::as_str)
             .unwrap_or("")
+    }
+
+    /// The project index of a file, in [`Self::projects`].
+    pub fn project_index(&self, file: u32) -> Option<u32> {
+        self.files
+            .get(file as usize)
+            .and_then(|p| self.projects.project_of(p))
     }
 
     /// One edge.
@@ -371,6 +397,8 @@ impl LinkTable {
             file_package: Vec::new(),
             tests: Default::default(),
             ownership: Default::default(),
+            projects: Default::default(),
+            configures: Vec::new(),
             stats,
             index: HashMap::new(),
         };

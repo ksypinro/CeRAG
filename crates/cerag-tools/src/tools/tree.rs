@@ -197,5 +197,7 @@ fn entry_item(view: &View<'_>, path: &str, agg: &Agg, kind: &str) -> Item {
         },
         score: None,
         reason: None,
+        project: None,
+        licence: None,
     }
 }

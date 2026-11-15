@@ -12,6 +12,7 @@
 //!    still has the same answer, so a body-only edit re-resolves only the edited file (INC-011, INC-092).
 //! 5. **Link table** ([`table`]): columnar, per generation, with a reverse index; [`traverse`] walks it.
 
+pub mod docs;
 pub mod model;
 pub mod modules;
 pub mod owners;
@@ -143,6 +144,10 @@ fn empty_facts(language: &str) -> FactSegment {
         regions: Vec::new(),
         parse_status: ParseStatus::default(),
         line_table: vec![0],
+        licence: None,
+        sections: Vec::new(),
+        links: Vec::new(),
+        keys: Vec::new(),
     }
 }
 
@@ -174,11 +179,13 @@ fn parallel<T: Send, R: Send>(items: Vec<T>, threads: usize, f: impl Fn(T) -> R 
     })
 }
 
-/// Links a generation's files. `manifests` holds the content of manifest files ([`is_manifest`]).
+/// Links a generation's files. `manifests` holds the content of manifest files ([`is_manifest`]);
+/// `projects` is the generation's project graph (BP-17), stored with the table.
 pub fn link<S: SegmentStore>(
     store: &S,
     inputs: &[FileInput],
     manifests: &BTreeMap<String, Vec<u8>>,
+    project_graph: &cerag_projects::ProjectGraph,
 ) -> Result<LinkReport, LinkError> {
     let started = Instant::now();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -401,6 +408,14 @@ pub fn link<S: SegmentStore>(
     stats.test_cases = test_index.cases.len() as u32;
     stats.tests_edges = test_edges.len() as u32;
     edges.extend(test_edges);
+    // 6. Documentation links and configuration-key uses (BP-17).
+    let config_keys: std::collections::HashSet<&str> =
+        project_graph.config_keys.iter().map(|k| k.key.as_str()).collect();
+    let (doc_edges, configures) = docs::derive(&table.files, &config_keys);
+    stats.docs_edges = doc_edges.len() as u32;
+    stats.config_uses = configures.len() as u32;
+    stats.projects = project_graph.projects.len() as u32;
+    edges.extend(doc_edges);
     let projects: Vec<String> = table.files.iter().map(|f| f.project.clone()).collect();
     let mut t = LinkTable::assemble(
         model::extractor(),
@@ -414,8 +429,10 @@ pub fn link<S: SegmentStore>(
         stats,
     );
     t.tests = test_index;
-    // 6. Ownership (ING-042).
+    // 7. Ownership (ING-042).
     t.ownership = owners::evaluate(&t.files, manifests);
+    t.projects = project_graph.clone();
+    t.configures = configures;
     Ok(LinkReport {
         table: t,
         resolved_files,

@@ -31,6 +31,7 @@ pub(super) fn def() -> super::ToolDef {
             integer("1: direct tests; more adds tests of callers.", 1, 3, 1),
         ),
         ("limit", integer("Tests.", 1, 100, 20)),
+        ("project", string("Only tests in this project (name or root).")),
     ];
     props.extend(common(true));
     super::ToolDef {
@@ -52,6 +53,8 @@ struct Args {
     depth: u32,
     #[serde(default = "twenty")]
     limit: usize,
+    #[serde(default)]
+    project: Option<String>,
     #[serde(default)]
     cursor: Option<String>,
     #[serde(flatten)]
@@ -257,6 +260,7 @@ pub(super) fn test_item(view: &View<'_>, t: &LinkTable, h: &Hit) -> crate::envel
     if t.node_kind(n) != NodeKind::File {
         it.id = Some(node_id(t, n));
     }
+    it.project = graph_common::project_name(t, n);
     it
 }
 
@@ -307,7 +311,20 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             notes.push("the caller search stopped early; lower `depth`".into());
         }
     }
-    let hits = find(&t, &targets);
+    let scope = match graph_common::project_scope(&t, a.project.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return Err(e.with_scope(r.scope)),
+    };
+    let mut hits = find(&t, &targets);
+    if let Some(ps) = &scope {
+        hits.retain(|h| graph_common::node_project(&t, h.node).is_some_and(|p| ps.contains(&p)));
+    } else {
+        notes.extend(graph_common::crossing_note(
+            &t,
+            &starts,
+            hits.iter().map(|h| h.node),
+        ));
+    }
     if starts
         .iter()
         .all(|&s| t.tests.is_test_file(t.nodes.file[s as usize]))

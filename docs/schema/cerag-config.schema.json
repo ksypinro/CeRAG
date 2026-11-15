@@ -89,6 +89,14 @@
         "source": "CODEOWNERS"
       }
     },
+    "projects": {
+      "description": "Project roots beyond the ones manifests declare (GRA-072).",
+      "$ref": "#/$defs/ProjectsConfig",
+      "default": {
+        "exclude": [],
+        "roots": []
+      }
+    },
     "retrieval": {
       "description": "Retrieval profile and semantic-search settings.",
       "$ref": "#/$defs/RetrievalConfig",
@@ -838,6 +846,46 @@
           "const": "B8"
         }
       ]
+    },
+    "ProjectRoot": {
+      "description": "A configured project root.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The project's name; empty keeps the manifest's name or uses the directory's.",
+          "type": "string",
+          "default": ""
+        },
+        "path": {
+          "description": "The directory, relative to the repository root.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProjectsConfig": {
+      "description": "Project roots (BP-17). Manifests define projects; these settings add roots that have none, rename\nprojects, or stop a directory's manifests from making projects (for unusual monorepo layouts).",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Directories whose manifests do not make projects; their files join the enclosing project.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "roots": {
+          "description": "Extra or renamed project roots. A root that already has a project renames it; otherwise it\nbecomes a project of its own.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProjectRoot"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "PullRequestMode": {
       "description": "How open pull requests are indexed.",

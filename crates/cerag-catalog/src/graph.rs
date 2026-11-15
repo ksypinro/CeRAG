@@ -22,6 +22,10 @@ pub const GRAPH_CACHE_INDEX: &str = "graph-cache";
 /// Manifest files larger than this are not read for module resolution.
 const MANIFEST_CAP: u64 = 4 << 20;
 
+/// Project files (manifests, lockfiles, build, licence and configuration files) read per build, in
+/// bytes; beyond it the rest are skipped.
+const PROJECT_READ_CAP: u64 = 256 << 20;
+
 /// What a graph build did.
 #[derive(Debug, Clone, Copy)]
 pub struct GraphReport {
@@ -43,8 +47,12 @@ pub fn build<S: SegmentStore>(
     store: &S,
     files: &[(String, FileRecord)],
 ) -> Result<GraphReport, IndexError> {
+    use cerag_classify::class;
     let mut inputs = Vec::new();
     let mut manifests = BTreeMap::new();
+    let mut project_files = BTreeMap::new();
+    let mut read_total: u64 = 0;
+    let mut overrides = cerag_projects::Overrides::default();
     for (path, rec) in files {
         if is_manifest(path) && rec.size <= MANIFEST_CAP {
             match repo.read_blob(&rec.blob_oid, MANIFEST_CAP) {
@@ -54,16 +62,57 @@ pub fn build<S: SegmentStore>(
                 Err(e) => tracing::debug!(error = %e, "manifest not readable for linking"),
             }
         }
+        // Project files (BP-17): never sensitive, secret-bearing, binary or ignored ones.
+        let withheld = rec.class_flags
+            & (class::SENSITIVE | class::HAS_SECRETS | class::BINARY | class::IGNORED | class::LFS_POINTER)
+            != 0;
+        if cerag_projects::is_project_file(path)
+            && !withheld
+            && rec.size <= cerag_projects::cap_for(path)
+            && read_total + rec.size <= PROJECT_READ_CAP
+        {
+            match manifests.get(path) {
+                Some(b) => {
+                    project_files.insert(path.clone(), b.clone());
+                }
+                None => match repo.read_blob(&rec.blob_oid, cerag_projects::cap_for(path)) {
+                    Ok(bytes) => {
+                        read_total += bytes.len() as u64;
+                        project_files.insert(path.clone(), bytes);
+                    }
+                    Err(e) => tracing::debug!(error = %e, "project file not readable"),
+                },
+            }
+        }
+        if path == cerag_core::config::FILE_NAME
+            && let Ok(bytes) = repo.read_blob(&rec.blob_oid, MANIFEST_CAP)
+            && let Ok(cfg) = cerag_core::config::parse_yaml(&String::from_utf8_lossy(&bytes))
+        {
+            overrides = cerag_projects::Overrides {
+                roots: cfg
+                    .projects
+                    .roots
+                    .into_iter()
+                    .map(|r| cerag_projects::RootOverride {
+                        path: r.path,
+                        name: r.name,
+                    })
+                    .collect(),
+                exclude: cfg.projects.exclude,
+            };
+        }
         if let Some((_, key)) = rec.segments.iter().find(|(n, _)| n == FACTS_SEGMENT) {
             inputs.push(FileInput {
                 path: path.clone(),
                 facts: *key,
-                test: rec.class_flags & cerag_classify::class::TEST != 0,
+                test: rec.class_flags & class::TEST != 0,
             });
         }
     }
-    let report =
-        cerag_link::link(store, &inputs, &manifests).map_err(|e| IndexError::Corrupt(e.to_string()))?;
+    let paths: Vec<String> = files.iter().map(|(p, _)| p.clone()).collect();
+    let projects = cerag_projects::analyse(&paths, &project_files, &overrides);
+    let report = cerag_link::link(store, &inputs, &manifests, &projects)
+        .map_err(|e| IndexError::Corrupt(e.to_string()))?;
     let key =
         cerag_link::store_table(store, &report.table).map_err(|e| IndexError::Corrupt(e.to_string()))?;
     let mut cache_keys = report.cache.clone();

@@ -17,6 +17,7 @@ cerag-facts.workspace = true
 cerag-git.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true
+cerag-projects.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true
 rusqlite.workspace = true

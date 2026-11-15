@@ -39,6 +39,18 @@ fn header(it: &Item, extra: &str) -> String {
     if !classes.is_empty() {
         let _ = write!(s, "  ({})", classes.join(", "));
     }
+    match (&it.project, &it.licence) {
+        (Some(p), Some(l)) => {
+            let _ = write!(s, "  {{{p} · {l}}}");
+        }
+        (Some(p), None) => {
+            let _ = write!(s, "  {{{p}}}");
+        }
+        (None, Some(l)) => {
+            let _ = write!(s, "  {{{l}}}");
+        }
+        (None, None) => {}
+    }
     s
 }
 
@@ -193,8 +205,33 @@ pub fn item(out: &mut String, it: &Item) {
             );
             let _ = writeln!(out, "    {subject}");
         }
-        Data::Project { path, ecosystem, .. } => {
+        Data::Project {
+            path,
+            ecosystem,
+            name,
+            version,
+            licence,
+            targets,
+            dependencies,
+            ..
+        } => {
             let _ = writeln!(out, "{}", header(it, &format!("project {path} · {ecosystem}")));
+            if let Some(n) = name {
+                let mut line = format!("    {n}");
+                if let Some(v) = version {
+                    line.push_str(&format!(" {v}"));
+                }
+                if let Some(l) = licence {
+                    line.push_str(&format!(" · {l}"));
+                }
+                if let Some(d) = dependencies {
+                    line.push_str(&format!(" · {d} dependencies"));
+                }
+                if let Some(t) = targets {
+                    line.push_str(&format!(" · {t}"));
+                }
+                let _ = writeln!(out, "{line}");
+            }
         }
         Data::MapFile {
             role,
@@ -273,8 +310,17 @@ pub fn item(out: &mut String, it: &Item) {
             depth,
             via,
             package,
+            version,
+            licence,
+            manifest,
         } => {
-            let pkg = package.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
+            let mut pkg = package.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
+            if let Some(v) = version {
+                pkg.push_str(&format!(" {v}"));
+            }
+            if let Some(l) = licence {
+                pkg.push_str(&format!(" · {l}"));
+            }
             let _ = writeln!(
                 out,
                 "{}",
@@ -290,6 +336,41 @@ pub fn item(out: &mut String, it: &Item) {
             if !via.is_empty() {
                 let _ = writeln!(out, "    via {}", via.join(", "));
             }
+            if let Some(m) = manifest {
+                let _ = writeln!(out, "    declared in {m}");
+            }
+        }
+        Data::Package {
+            name,
+            dependency_kind,
+            direction,
+            project,
+            requirement,
+            version,
+            scope,
+            direct,
+            licence,
+            manifest,
+            ..
+        } => {
+            let ver = version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
+            let how = if *direct { "direct" } else { "transitive" };
+            let lic = licence.as_deref().map(|l| format!(" · {l}")).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("{direction} {dependency_kind} · {scope} · {how}{lic}")
+                )
+            );
+            let req = if requirement.is_empty() {
+                String::new()
+            } else {
+                format!(" (requires {requirement})")
+            };
+            let _ = writeln!(out, "    {name}{ver}{req}");
+            let _ = writeln!(out, "    {project} · declared in {manifest}");
         }
         Data::SymbolChange {
             commit,

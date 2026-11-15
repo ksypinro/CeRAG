@@ -122,13 +122,13 @@ fn references_list_uses_with_role_tier_line_and_caller() {
             "tests/test_api.py#test_create"
         ]
     );
-    // By package: the pyproject names one.
+    // By project: the pyproject names it (BP-17's project graph).
     let by = ok(
         &e,
         "references",
         json!({"symbol": "shop/api.py#create", "group_by": "project"}),
     );
-    assert!(matches!(&by.results[0].data, Data::References { group, .. } if group == "pypi shop"));
+    assert!(matches!(&by.results[0].data, Data::References { group, .. } if group == "shop"));
     // Roles filter.
     let calls = ok(
         &e,

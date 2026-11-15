@@ -8,7 +8,7 @@
 //! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon; BP-57
 //! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
 //! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
-//! `cochange`.
+//! `cochange`; BP-17 adds `graph projects` and project arguments.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -70,8 +70,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
   graph SYMBOL|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by
                  [--depth N] [--min-tier T]
                  Follow the code graph from a symbol or file
-  dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
-                 Files and external modules a path imports, or the files that import it
+  dependencies [PROJECT|PACKAGE|PATH] [--direction out|in] [--transitive] [--no-external]
+                 A project's projects and packages with versions and licences, the projects
+                 that use a package, or the files and external modules a path imports
   tests SYMBOL|PATH [--depth N] [--limit N]
                  Tests that exercise a symbol or file, ranked, with how to run them
   impact SYMBOL|PATH [--depth N] [--min-tier candidate|resolved] [--limit N]
@@ -192,7 +193,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
         [
             "graph",
-            op @ ("stats" | "show" | "path" | "unresolved" | "cycles"),
+            op @ ("stats" | "show" | "path" | "unresolved" | "cycles" | "projects"),
             rest @ ..,
         ] => {
             let mut argv = vec![*op];

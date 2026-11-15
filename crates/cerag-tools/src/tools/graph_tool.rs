@@ -39,6 +39,7 @@ pub(super) fn def() -> super::ToolDef {
             ),
         ),
         ("limit", integer("Nodes.", 1, 200, 50)),
+        ("project", string("Only nodes in this project (name or root).")),
     ];
     props.extend(common(true));
     super::ToolDef {
@@ -63,6 +64,8 @@ struct Args {
     min_tier: Option<String>,
     #[serde(default = "fifty")]
     limit: usize,
+    #[serde(default)]
+    project: Option<String>,
     #[serde(default)]
     cursor: Option<String>,
     #[serde(flatten)]
@@ -146,11 +149,23 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         time: Duration::from_millis(500),
         min_tier: min,
     };
-    let tr = traverse::bfs(&t, &starts, &kinds, dir, lim);
+    let scope = match graph_common::project_scope(&t, a.project.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return Err(e.with_scope(r.scope)),
+    };
+    let mut tr = traverse::bfs(&t, &starts, &kinds, dir, lim);
+    let crossing = graph_common::crossing_note(&t, &starts, tr.reached.iter().map(|x| x.node));
+    if let Some(ps) = &scope {
+        tr.reached
+            .retain(|x| graph_common::node_project(&t, x.node).is_some_and(|p| ps.contains(&p)));
+    }
     let offset = resume(engine, "graph", raw, a.cursor.as_deref(), &r.view.generation_id())?;
     let total = tr.reached.len() as u64;
     let (cap, cap_note) = a.common.cap();
     let mut notes: Vec<String> = cap_note.into_iter().collect();
+    if scope.is_none() {
+        notes.extend(crossing);
+    }
     if let Some(why) = tr.truncated {
         notes.push(match why {
             "depth" => format!(
@@ -211,6 +226,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         if t.node_kind(n) != NodeKind::File {
             it.id = Some(node_id(&t, n));
         }
+        it.project = graph_common::project_name(&t, n);
         if !page.push(it) {
             break;
         }

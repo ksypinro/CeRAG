@@ -180,7 +180,7 @@ fn classifier_flag_marks_test_files() {
     let lib = t.files.iter().position(|f| f == "src/lib.rs").unwrap() as u32;
     assert!(!t.tests.is_test_file(lib));
     let inputs = common::inputs_flagged(&store, &files(), &["src/lib.rs"]);
-    let r = cerag_link::link(&store, &inputs, &Default::default()).unwrap();
+    let r = cerag_link::link(&store, &inputs, &Default::default(), &Default::default()).unwrap();
     let t = &r.table;
     assert!(t.tests.is_test_file(lib));
     assert!(found(t).contains(&("src/lib.rs".into(), "adds".into())));

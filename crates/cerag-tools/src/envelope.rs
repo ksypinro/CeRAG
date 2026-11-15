@@ -260,8 +260,23 @@ pub enum Data {
         path: String,
         /// Manifest file.
         manifest: String,
-        /// Ecosystem.
+        /// Ecosystem; several are joined with `+` (`npm+pnpm`).
         ecosystem: String,
+        /// Name, from the project graph (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Declared version (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+        /// Licence (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        licence: Option<String>,
+        /// Build targets by kind, e.g. `library 1, binary 2, test 3` (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        targets: Option<String>,
+        /// Direct dependencies: projects and packages (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dependencies: Option<u32>,
     },
     /// One file of the repository map with its top symbols as signatures.
     MapFile {
@@ -325,8 +340,45 @@ pub enum Data {
         depth: u32,
         /// Up to five files on the other side of the dependency.
         via: Vec<String>,
-        /// The manifest package of the target, when known.
+        /// The manifest package of the target, when known; for an external module, the declared
+        /// dependency it comes from (BP-17).
         package: Option<String>,
+        /// For an external module: the resolved version of its package (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+        /// For an external module: its package's licence, when known (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        licence: Option<String>,
+        /// For an external module: the manifest and line that declare its package (BP-17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        manifest: Option<String>,
+    },
+    /// A project or package dependency from manifests and lockfiles (BP-17, GRA-070).
+    Package {
+        /// Package or project name.
+        name: String,
+        /// `project` (inside the repository) or `package`.
+        dependency_kind: String,
+        /// `out`: the target depends on it; `in`: it depends on the target.
+        direction: String,
+        /// The project on the target's side: the declaring project for `out`, the dependent for `in`.
+        project: String,
+        /// The declared requirement (`^1.2`, `>=2`, a path); empty for transitive dependencies.
+        requirement: String,
+        /// Resolved version, from a lockfile or an exact declaration.
+        version: Option<String>,
+        /// `prod`, `dev`, `build`, `test`, `optional` or `peer`.
+        scope: String,
+        /// Declared by the project (false: reached through other packages, from the lockfile).
+        direct: bool,
+        /// Licence, when known: the project's for `project`, the lockfile's for `package`.
+        licence: Option<String>,
+        /// Source registry or URL.
+        registry: Option<String>,
+        /// Integrity hash from the lockfile.
+        integrity: Option<String>,
+        /// The manifest (or lockfile) and line that declare it.
+        manifest: String,
     },
     /// A syntax-level change to a symbol in one commit (BP-16).
     SymbolChange {
@@ -457,6 +509,13 @@ pub struct Item {
     pub score: Option<f64>,
     /// Why it matched.
     pub reason: Option<String>,
+    /// The project of the result's file (GRA-072). `search` fills it with `detail: full`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The licence expression of the result's file: its SPDX header, else its project's (CON-040).
+    /// `search` fills it with `detail: full`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
 }
 
 /// A tool result (TOOL-006, TOOL-011, TOOL-012).
