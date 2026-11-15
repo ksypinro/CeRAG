@@ -177,6 +177,10 @@ pub fn diff(old: Option<(&[u8], &FactSegment)>, new: Option<(&[u8], &FactSegment
         regions: Vec::new(),
         parse_status: Default::default(),
         line_table: vec![0],
+        licence: None,
+        sections: Vec::new(),
+        links: Vec::new(),
+        keys: Vec::new(),
     };
     let (osrc, ofacts) = old.unwrap_or((&[], &empty));
     let (nsrc, nfacts) = new.unwrap_or((&[], &empty));

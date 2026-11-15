@@ -185,7 +185,7 @@
             "type": "string"
           },
           "paths": {
-            "description": "Path globs, e.g. src/**/*.rs.",
+            "description": "Path globs or project names.",
             "items": {
               "type": "string"
             },
@@ -639,6 +639,10 @@
             "description": "Symbol name, when there is no id.",
             "type": "string"
           },
+          "project": {
+            "description": "Only nodes in this project (name or root).",
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           },
@@ -686,7 +690,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists the files and external modules a file or directory imports, or the files that import it, with counts, from the code graph. Use it to see what code relies on; graph follows symbol-level calls. Example: {\"target\": \"src/web\", \"direction\": \"out\"}",
+      "description": "Lists what a project, directory or file depends on, or what depends on it: projects and packages with versions, licences and the declaring manifest line from manifests and lockfiles, or imports between files. Use it to see what code relies on or which projects use a package; graph follows symbol-level calls. Example: {\"target\": \"services/billing\", \"direction\": \"out\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -704,7 +708,7 @@
             "type": "string"
           },
           "external": {
-            "description": "Include modules outside the repository (default true).",
+            "description": "Include packages and modules outside the repository (default true).",
             "type": "boolean"
           },
           "limit": {
@@ -727,11 +731,11 @@
             "type": "boolean"
           },
           "target": {
-            "description": "File or directory; empty for the whole repository.",
+            "description": "Project name or root, package name, file or directory; empty: whole repository.",
             "type": "string"
           },
           "transitive": {
-            "description": "Follow imports beyond the first step (depth 5).",
+            "description": "Follow imports beyond the first step (depth 5), or add lockfile transitive packages.",
             "type": "boolean"
           }
         },
@@ -784,6 +788,10 @@
           },
           "name": {
             "description": "Symbol name, when there is no id.",
+            "type": "string"
+          },
+          "project": {
+            "description": "Only tests in this project (name or root).",
             "type": "string"
           },
           "ref": {
@@ -857,6 +865,10 @@
             "description": "Symbol name, when there is no id.",
             "type": "string"
           },
+          "project": {
+            "description": "Only results in this project (name or root).",
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           },
@@ -921,5 +933,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.2.0"
+  "version": "1.3.0"
 }

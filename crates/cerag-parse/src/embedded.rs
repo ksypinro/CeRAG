@@ -441,6 +441,11 @@ fn remap(r: &mut Range, shift: u32, map: Option<&[u32]>) {
 pub fn extract_host(reg: &Registry, host: Host, bytes: &[u8], opts: &ExtractOptions) -> FactSegment {
     let mut seg = empty_segment(host.name(), 3, &extractor(), Precision::Syntax, bytes);
     let src = String::from_utf8_lossy(bytes);
+    if host == Host::Markdown {
+        let (sections, links) = crate::docs::markdown(&src);
+        seg.sections = sections;
+        seg.links = links;
+    }
     let found = match host {
         Host::Markdown => markdown(reg, &src),
         Host::Html => html(reg, &src),
@@ -508,6 +513,7 @@ pub fn extract_host(reg: &Registry, host: Host, bytes: &[u8], opts: &ExtractOpti
         seg.comments.extend(part.comments);
         seg.strings.extend(part.strings);
     }
+    crate::docs::annotate(&mut seg, bytes);
     seg
 }
 

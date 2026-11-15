@@ -1,4 +1,5 @@
-//! `cerag graph stats|show|path|unresolved|cycles`: inspect the syntactic graph of a generation (BP-14).
+//! `cerag graph stats|show|path|unresolved|cycles|projects`: inspect the graph of a generation (BP-14,
+//! BP-17).
 //! `cerag graph SYMBOL --relation R` is the `graph` tool (BP-15), routed to the tool commands.
 
 use crate::index_cmd::{fail, open};
@@ -8,7 +9,7 @@ use cerag_link::{LinkTable, Tier};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles [--repo DIR] [--name REPO] \
+const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles|projects [PROJECT] [--repo DIR] [--name REPO] \
 [--ref REF] [--depth N] [--limit N]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
 
 struct Args {
@@ -138,6 +139,22 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 s.tests_edges,
                 t.ownership.rules.len()
             );
+            let pg = &t.projects;
+            println!(
+                "projects {} · dependencies {} ({} direct) · packages {} · targets {} · visibility rules {} · config keys {} (used by code {}) · DOCUMENTS edges {}",
+                pg.projects.len(),
+                pg.dependencies.len(),
+                pg.dependencies.iter().filter(|d| d.direct).count(),
+                pg.packages.len(),
+                pg.targets.len(),
+                pg.visibility.len(),
+                pg.config_keys.len(),
+                s.config_uses,
+                s.docs_edges
+            );
+            for w in pg.warnings.iter().take(10) {
+                println!("warning: {w}");
+            }
         }
         "unresolved" => {
             for u in t.unresolved.iter().take(a.limit) {
@@ -152,6 +169,7 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 );
             }
         }
+        "projects" => projects(&t, a.names.first().map(String::as_str), a.limit),
         "cycles" => {
             for c in &t.cycles {
                 let paths: Vec<&str> = c.iter().map(|&n| t.node_path(n)).collect();
@@ -227,4 +245,91 @@ pub fn graph(argv: &[&str]) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// `cerag graph projects [PROJECT]`: every project, or one project's dependencies, targets and rules.
+fn projects(t: &LinkTable, which: Option<&str>, limit: usize) {
+    let pg = &t.projects;
+    let Some(name) = which else {
+        for (i, p) in pg.projects.iter().enumerate() {
+            let direct = pg.deps_of(i as u32).filter(|d| d.direct).count();
+            let all = pg.deps_of(i as u32).count();
+            println!(
+                "{:<40} {:<24} {:<8} {} · {} targets · {direct} direct / {all} dependencies{}",
+                p.name,
+                if p.root.is_empty() { "." } else { &p.root },
+                p.family.name(),
+                p.ecosystems.join("+"),
+                pg.targets_of(i as u32).count(),
+                p.licence
+                    .as_deref()
+                    .map(|l| format!(" · {l}"))
+                    .unwrap_or_default()
+            );
+        }
+        return;
+    };
+    for i in pg.find(name) {
+        let p = &pg.projects[i as usize];
+        println!(
+            "▸ {} ({}) at {} · {} · {} · manifest {}{}",
+            p.name,
+            p.kind,
+            if p.root.is_empty() { "." } else { &p.root },
+            p.family.name(),
+            p.ecosystems.join("+"),
+            p.manifest,
+            p.version
+                .as_deref()
+                .map(|v| format!(" · version {v}"))
+                .unwrap_or_default()
+        );
+        if let Some(l) = &p.licence {
+            println!("  licence {l} ({})", p.licence_source.as_deref().unwrap_or(""));
+        }
+        for (_, tg) in pg.targets_of(i) {
+            println!(
+                "  target {} {} · {} ({} {})",
+                tg.kind.name(),
+                tg.name,
+                tg.path,
+                tg.source,
+                tg.rule
+            );
+        }
+        for d in pg.deps_of(i).take(limit) {
+            let to = match d.internal {
+                Some(q) => format!("project {}", pg.projects[q as usize].name),
+                None => d.name.clone(),
+            };
+            println!(
+                "  {} {} {to} {} {}  ({}:{})",
+                if d.direct { "dep" } else { "via" },
+                d.scope.name(),
+                d.requirement,
+                d.version.as_deref().unwrap_or("-"),
+                d.manifest,
+                d.line
+            );
+        }
+        for (q, d) in pg.dependents_of(i) {
+            println!(
+                "  used by {} ({}:{})",
+                pg.projects[q as usize].name, d.manifest, d.line
+            );
+        }
+        for v in pg.visibility.iter().filter(|v| {
+            let dir = v.source.rfind('/').map(|i| &v.source[..i]).unwrap_or("");
+            pg.project_of(&format!("{dir}/x")) == Some(i) || pg.project_of(&v.source) == Some(i)
+        }) {
+            println!(
+                "  rule {} {} -> {}  ({}:{})",
+                v.kind,
+                v.subject,
+                v.targets.join(", "),
+                v.source,
+                v.line
+            );
+        }
+    }
 }

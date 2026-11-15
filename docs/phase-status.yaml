@@ -122,7 +122,7 @@ exited:
       - "The graph tools need an index: a live scan has no graph, and they say so. Linking a live scan on the fly is not done"
       - "`explain rank` reads the search's recorded decision lists (top 50 per path, top 100 fused); a file ranked below those is reported as found but not placed"
   - phase: BP-16
-    merged: pending
+    merged: 2026-11-15
     open_items:
       - "Exit criterion not measured: test discovery precision at least 0.95 on pilot repositories needs D12. On the fixture labels (16 cases in 9 frameworks across 8 languages) precision and recall are 1.000, but the labels were written alongside the detectors"
       - "History follows renames in all fixtures (symbol and file renames, moves between files, co-change aliases); the fixtures are small, synthetic Git histories"
@@ -133,3 +133,14 @@ exited:
       - "GoogleTest and Catch2 cases are all named after their macro (`TEST`), so they get no run command; parameterised and generated tests count as one case"
       - "Ownership is a per-file rule in the link table, not OWNED_BY edges; GitLab section semantics (optional sections, approval counts) are not modelled"
       - "Tools 1.2.0 keeps the core profile at 2,999 of 3,000 tokens by shortening the `history` description and parameters; the next core addition needs a real-tokenizer recalibration (BP-29)"
+  - phase: BP-17
+    merged: pending
+    open_items:
+      - "Exit criteria not measured: every pilot-repository file in the right project, checked by the pilots' owners, and dependency lists equal to the lockfiles, both need D12. On the fixtures (one monorepo covering npm, pnpm, Yarn, pip, Poetry, uv, Pipenv, Maven, Gradle, Go, Cargo, CMake, Conan, vcpkg, NuGet and Bazel) every file is in its deepest project and every locked package appears with its locked version; the fixtures were written with the parsers"
+      - "Static parsing only: Gradle logic, CMake logic, Bazel macros and non-literal setup.py arguments are partly or not understood. cargo metadata, go list, Bazel query and the CMake file API need the sandbox (BP-36)"
+      - "Licences of external packages are known only where the lockfile records them (npm). No registry is contacted, so most packages have no licence"
+      - "Maven parent POMs outside the repository, BOM imports and profile properties are not resolved"
+      - "Visibility and layering rules are extracted, not enforced; checking changes against them is BP-38 and BP-39"
+      - "CONFIGURES is a relation beside the graph (configuration keys are not nodes yet), and matches literal key names only"
+      - "DOCUMENTS edges come from Markdown links and code spans; reStructuredText and AsciiDoc are not chunked. Headings are stored as facts sections, not symbols: ING-022's symbol vocabulary has no section kind"
+      - "Facts version 3 and link format 4 make the first index after upgrading re-parse and re-link everything; older graphs read as absent until then"

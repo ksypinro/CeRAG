@@ -55,3 +55,6 @@
 {"query": "Before I refactor encode_frame, show what depends on it two levels out", "tool": "impact", "args": {"name": "encode_frame", "depth": 2}}
 {"query": "How has the function handle_request changed over time, commit by commit?", "tool": "history", "args": {"target": "app/server.py#handle_request", "mode": "diff"}}
 {"query": "Which files usually change together with src/router.rs?", "tool": "history", "args": {"target": "src/router.rs", "mode": "cochange"}}
+{"query": "Which projects in this monorepo use lodash, and at what version?", "tool": "dependencies", "args": {"target": "lodash", "direction": "in"}}
+{"query": "List the packages the billing service depends on, with versions and licences", "tool": "dependencies", "args": {"target": "services/billing"}}
+{"query": "Search for the retry policy only inside the payments project", "tool": "search", "args": {"query": "retry policy", "paths": ["payments"]}}

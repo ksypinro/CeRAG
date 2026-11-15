@@ -47,6 +47,11 @@ fn setup() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
         "class HttpServer:\n    \"\"\"Serves HTTP.\"\"\"\n\n    def handle_request(self, req):\n        return req\n",
     )
     .unwrap();
+    std::fs::write(
+        src.join("pyproject.toml"),
+        "[project]\nname = \"srv\"\nversion = \"1.0\"\ndependencies = [\"flask==3.0.2\"]\n",
+    )
+    .unwrap();
     std::fs::create_dir_all(src.join("tests")).unwrap();
     std::fs::write(
         src.join("tests/test_server.py"),
@@ -180,6 +185,10 @@ fn cli_and_call_return_the_same_structured_result() {
         ],
     );
     assert!(code == 0 && out.contains("added ·"), "{out}");
+    let (code, out, _) = cerag(&home, &["graph", "projects", "--repo", repo, "--name", "t"]);
+    assert!(code == 0 && out.contains("srv") && out.contains("pip"), "{out}");
+    let (code, out, _) = cerag(&home, &["dependencies", "srv", "--repo", repo, "--name", "t"]);
+    assert!(code == 0 && out.contains("flask 3.0.2"), "{out}");
     let (code, out, _) = cerag(&home, &["tree", "--repo", repo, "--name", "t"]);
     assert!(
         code == 0 && out.contains("pkg@") && out.contains("dir · 1 files"),

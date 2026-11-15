@@ -196,6 +196,8 @@ pub fn item(
         score: score.map(round_score),
         reason,
         id: None,
+        project: None,
+        licence: None,
     }
 }
 

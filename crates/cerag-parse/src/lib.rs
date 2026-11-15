@@ -10,6 +10,7 @@
 //!
 //! See `docs/parsing.md`.
 
+mod docs;
 pub mod embedded;
 pub mod extract;
 pub mod grammars;
@@ -32,6 +33,13 @@ pub fn extract_text(
     bytes: &[u8],
     opts: &ExtractOptions,
 ) -> Result<FactSegment, ExtractError> {
+    let mut seg = extract_inner(lang, bytes, opts)?;
+    docs::annotate(&mut seg, bytes);
+    Ok(seg)
+}
+
+/// Facts without the blob-level annotations.
+fn extract_inner(lang: &Language, bytes: &[u8], opts: &ExtractOptions) -> Result<FactSegment, ExtractError> {
     let base = if bytes.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
     let src = &bytes[base..];
     if lang.grammar.is_some() {

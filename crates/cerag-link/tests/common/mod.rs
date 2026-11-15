@@ -15,7 +15,25 @@ pub fn link_files(store: &MemoryStore, files: &[(String, String)]) -> LinkReport
         .filter(|(p, _)| is_manifest(p))
         .map(|(p, s)| (p.clone(), s.as_bytes().to_vec()))
         .collect();
-    link(store, &inputs, &manifests).unwrap()
+    link(store, &inputs, &manifests, &Default::default()).unwrap()
+}
+
+/// Parses `files` into `store` and links them with their project graph (BP-17).
+pub fn link_with_projects(store: &MemoryStore, files: &[(String, String)]) -> LinkReport {
+    let inputs = inputs_flagged(store, files, &[]);
+    let manifests = files
+        .iter()
+        .filter(|(p, _)| is_manifest(p))
+        .map(|(p, s)| (p.clone(), s.as_bytes().to_vec()))
+        .collect();
+    let paths: Vec<String> = files.iter().map(|(p, _)| p.clone()).collect();
+    let project_files = files
+        .iter()
+        .filter(|(p, _)| cerag_projects::is_project_file(p))
+        .map(|(p, s)| (p.clone(), s.as_bytes().to_vec()))
+        .collect();
+    let g = cerag_projects::analyse(&paths, &project_files, &Default::default());
+    link(store, &inputs, &manifests, &g).unwrap()
 }
 
 /// Parses `files` into `store`; `tests` are marked as tests, as the classifier would.
@@ -26,12 +44,15 @@ pub fn inputs_flagged(store: &MemoryStore, files: &[(String, String)], tests: &[
         if is_manifest(path) {
             continue;
         }
-        let Some(lang) = reg.detect(path, Some(src.as_bytes()), &Overrides::default()) else {
-            continue;
+        // Registry languages, and host formats (Markdown) as ingest parses them.
+        let language = match reg.detect(path, Some(src.as_bytes()), &Overrides::default()) {
+            Some(l) => Some(l.name.clone()),
+            None if cerag_parse::embedded::Host::of(path).is_some() => None,
+            None => continue,
         };
         let facts = run_job(&Job {
             path: path.clone(),
-            language: Some(lang.name.clone()),
+            language,
             bytes: src.as_bytes().to_vec(),
             occurrences: true,
             timeout_ms: 10_000,
