@@ -166,7 +166,7 @@ exited:
       - "Session accounting counts context packs only; other tools' results are not visible to the snapshot token (CTX-070 says as far as CERAG can observe)"
       - "Near-duplicate fingerprints made FACTS_VERSION 4 and LINK_VERSION 5: the first index after upgrading re-parses and re-links everything"
   - phase: BP-20
-    merged: pending
+    merged: 2026-11-15
     open_items:
       - "Support judge agreement with people (the card's second exit criterion) is not reported: it needs model runs, deferred under the cost cap, and people's labels. The calibration set (38 claims about this repository's code) was labelled by the implementer and needs review by a second person before it is the reference. The lexical baseline agrees with those labels at 63.2% accuracy, kappa 0.23"
       - "Claim detection for the grounding policy is a heuristic: a block makes a repository claim when it holds a citation, an inline code span, a file path, or an identifier written as code. Prose that names code in plain words (\"the retry loop\") is not detected. Its precision and recall against labelled answers are not measured"
@@ -174,3 +174,13 @@ exited:
       - "Citations to paths with spaces are found only when backticked; in prose they are cut at the first space"
       - "The T2 grader in the eval package still uses its file-existence stub (`grading.check_citations`); switching it to `cerag validate` needs an index of the task's workspace in the harness"
       - "The support check online on a sample (CTX-064's optional part) is not built"
+  - phase: BP-21
+    merged: pending
+    open_items:
+      - "M2 offline gate not met (docs/eval/m2-gate.md). GRA-081 is measured for three languages and met by none: Rust precision 0.978 and recall 0.839, Python 0.986 and 0.764, JavaScript 0.920 and 0.627 (resolved tier, methods and types)"
+      - "Six Tier 1 languages are not measured (Go, Java, Kotlin, C, C++, C#): their indexers or runtimes are not installed here. TypeScript is not measured: no TypeScript source was available"
+      - "Samples are local stand-ins, not pilot repositories (D12): this repository, pip 25.2 and npm's lib. Six matching rules for the comparison were set after reading examples on these same samples (listed in docs/accuracy.md); they change what counts as a match, not the graph"
+      - "Context recall and precision at 16k tokens on T2 and T3 against gold context are not measured: they need labelled tasks from the pilot repositories"
+      - "T2 and T3 runs for profiles B2 and B2 with packs, and the share of evaluation failures attributable to graph imprecision (GRA-026), need model runs: deferred under the cost cap to BP-58"
+      - "Accuracy regression runs are not scheduled nightly yet (the card's ongoing cost); the command and the reports are ready"
+      - "Graph statistics alarms use fixed thresholds (25% edges per file, 10 points of resolved share or unresolved rate, half of an edge kind); they are not calibrated on generation histories"

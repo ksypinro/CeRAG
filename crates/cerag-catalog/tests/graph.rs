@@ -154,3 +154,74 @@ fn generations_and_overlays_carry_a_graph_and_gc_keeps_the_link_cache() {
         "the ingest already linked this tree, and its cache was kept"
     );
 }
+
+/// Graph statistics are stored with every generation, and a graph that changes far more than its files
+/// raises an alarm at index time (GRA-083).
+#[test]
+fn graph_regressions_raise_alarms() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    let module = |i: usize, calls: bool| -> String {
+        let mut s = format!("def f{i}():\n    return {i}\n\n\ndef g{i}():\n");
+        if calls {
+            for j in 0..25 {
+                s.push_str(&format!("    f{}()\n", (i + j) % 60));
+            }
+        }
+        s.push_str("    return 0\n");
+        s
+    };
+    let header = |i: usize| -> String {
+        (0..60)
+            .filter(|&j| j != i)
+            .map(|j| format!("from m{j} import f{j}\n"))
+            .collect()
+    };
+    for i in 0..60 {
+        write(
+            &src,
+            &format!("m{i}.py"),
+            &format!("{}{}", header(i), module(i, true)),
+        );
+    }
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = Repo::open(&src).unwrap();
+    let idx = Index::open(tmp.path().join("idx")).unwrap();
+    let first = ingest(&repo, &idx.store, &idx.catalog, &opts()).unwrap();
+    let s1 = graph::load_summary(&idx.store, &first.generation).expect("summary stored");
+    assert!(s1.total_edges() >= 1_000, "{s1:?}");
+    assert!(first.warnings.iter().all(|w| !w.contains("regression")));
+    // A small change: no alarm.
+    write(
+        &src,
+        "m0.py",
+        &format!("{}{}# note\n", header(0), module(0, true)),
+    );
+    git(&src, &["commit", "-qam", "two"]);
+    let second = ingest(&repo, &idx.store, &idx.catalog, &opts()).unwrap();
+    assert!(
+        second.warnings.iter().all(|w| !w.contains("regression")),
+        "{:?}",
+        second.warnings
+    );
+    // Same files, the calls and imports gone: the graph collapses, which looks like a regression.
+    for i in 0..60 {
+        write(&src, &format!("m{i}.py"), &module(i, false));
+    }
+    git(&src, &["commit", "-qam", "three"]);
+    let third = ingest(&repo, &idx.store, &idx.catalog, &opts()).unwrap();
+    let alarms: Vec<&String> = third
+        .warnings
+        .iter()
+        .filter(|w| w.contains("graph regression alarm"))
+        .collect();
+    assert!(!alarms.is_empty(), "{:?}", third.warnings);
+    assert!(alarms.iter().any(|a| a.contains("edges per file")), "{alarms:?}");
+    assert!(
+        alarms[0].contains(&second.generation.id),
+        "names the generation compared against"
+    );
+}

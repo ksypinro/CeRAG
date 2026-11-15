@@ -1,0 +1,236 @@
+{
+ "report": {
+  "documents_not_in_graph": 0,
+  "examples": {},
+  "impact": {
+   "lexical": {
+    "fn_": 1,
+    "fp": 1026,
+    "tp": 724
+   },
+   "missed_sites_any": 185,
+   "missed_sites_resolved": 559,
+   "resolved": {
+    "fn_": 299,
+    "fp": 0,
+    "tp": 426
+   },
+   "sites": 1817,
+   "symbols": 300,
+   "with_candidates": {
+    "fn_": 51,
+    "fp": 108,
+    "tp": 674
+   }
+  },
+  "languages": {
+   "py": {
+    "candidate": {
+     "correct": 1002,
+     "external": 906,
+     "local": 537,
+     "related": 319,
+     "unjudged": 391,
+     "wrong_target": 2744
+    },
+    "candidate_sets": {
+     "contains_truth": 1002,
+     "sites": 1493,
+     "targets": 4065
+    },
+    "files": 153,
+    "recall_all": {
+     "any": 6883,
+     "gold": 16965,
+     "resolved": 5881
+    },
+    "recall_by_symbol": {
+     "method": {
+      "any": 2731,
+      "gold": 2992,
+      "resolved": 1998
+     },
+     "other": {
+      "any": 813,
+      "gold": 818,
+      "resolved": 813
+     },
+     "parameter": {
+      "any": 0,
+      "gold": 7702,
+      "resolved": 0
+     },
+     "term": {
+      "any": 1524,
+      "gold": 3454,
+      "resolved": 1255
+     },
+     "type": {
+      "any": 1815,
+      "gold": 1999,
+      "resolved": 1815
+     }
+    },
+    "recall_code": {
+     "any": 4546,
+     "gold": 4991,
+     "resolved": 3813
+    },
+    "resolved": {
+     "correct": 5909,
+     "external": 18,
+     "local": 41,
+     "related": 0,
+     "unjudged": 14,
+     "wrong_target": 23
+    },
+    "resolved_by_kind": {
+     "CALLS": {
+      "correct": 1510,
+      "external": 0,
+      "local": 1,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 2
+     },
+     "EXTENDS": {
+      "correct": 111,
+      "external": 0,
+      "local": 0,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 0
+     },
+     "IMPORTS": {
+      "correct": 1619,
+      "external": 5,
+      "local": 0,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 0
+     },
+     "INSTANTIATES": {
+      "correct": 392,
+      "external": 0,
+      "local": 0,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 0
+     },
+     "REFERENCES": {
+      "correct": 2277,
+      "external": 13,
+      "local": 40,
+      "related": 0,
+      "unjudged": 14,
+      "wrong_target": 21
+     }
+    }
+   }
+  },
+  "tool": "scip-python 0.6.8"
+ },
+ "totals": {
+  "candidate": {
+   "correct": 1002,
+   "external": 906,
+   "local": 537,
+   "related": 319,
+   "unjudged": 391,
+   "wrong_target": 2744
+  },
+  "candidate_sets": {
+   "contains_truth": 1002,
+   "sites": 1493,
+   "targets": 4065
+  },
+  "files": 153,
+  "recall_all": {
+   "any": 6883,
+   "gold": 16965,
+   "resolved": 5881
+  },
+  "recall_by_symbol": {
+   "method": {
+    "any": 2731,
+    "gold": 2992,
+    "resolved": 1998
+   },
+   "other": {
+    "any": 813,
+    "gold": 818,
+    "resolved": 813
+   },
+   "parameter": {
+    "any": 0,
+    "gold": 7702,
+    "resolved": 0
+   },
+   "term": {
+    "any": 1524,
+    "gold": 3454,
+    "resolved": 1255
+   },
+   "type": {
+    "any": 1815,
+    "gold": 1999,
+    "resolved": 1815
+   }
+  },
+  "recall_code": {
+   "any": 4546,
+   "gold": 4991,
+   "resolved": 3813
+  },
+  "resolved": {
+   "correct": 5909,
+   "external": 18,
+   "local": 41,
+   "related": 0,
+   "unjudged": 14,
+   "wrong_target": 23
+  },
+  "resolved_by_kind": {
+   "CALLS": {
+    "correct": 1510,
+    "external": 0,
+    "local": 1,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 2
+   },
+   "EXTENDS": {
+    "correct": 111,
+    "external": 0,
+    "local": 0,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 0
+   },
+   "IMPORTS": {
+    "correct": 1619,
+    "external": 5,
+    "local": 0,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 0
+   },
+   "INSTANTIATES": {
+    "correct": 392,
+    "external": 0,
+    "local": 0,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 0
+   },
+   "REFERENCES": {
+    "correct": 2277,
+    "external": 13,
+    "local": 40,
+    "related": 0,
+    "unjudged": 14,
+    "wrong_target": 21
+   }
+  }
+ }
+}

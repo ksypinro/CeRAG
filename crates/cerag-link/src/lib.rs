@@ -14,13 +14,16 @@
 //! 6. **Global passes** over the table: tests, documentation, ownership, importance ([`rank`]) and
 //!    near-duplicate clusters ([`similar`]).
 
+pub mod accuracy;
 pub mod docs;
 pub mod model;
 pub mod modules;
 pub mod owners;
 pub mod rank;
 pub mod resolve;
+pub mod scip;
 pub mod similar;
+pub mod stats;
 pub mod summary;
 pub mod symtab;
 pub mod table;
