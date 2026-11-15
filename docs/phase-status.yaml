@@ -187,7 +187,8 @@ exited:
   - phase: BP-22
     merged: pending
     open_items:
-      - "The Postgres catalogue and the MinIO round trip are written and tested against nothing live: Docker on the development machine did not respond, so `pg_conformance.rs` skipped. Run it with deploy/compose/compose.yaml and CERAG_TEST_POSTGRES, CERAG_TEST_S3 before relying on Postgres"
+      - "Postgres is verified against Postgres 17 in the compose container (9 tests, three parallel runs; rollback 5 to 30 ms). The suite is not in CI: it needs CERAG_TEST_POSTGRES and a database. MinIO is not exercised: minio/minio is no longer on Docker Hub; object storage is tested against an in-process S3 server that verifies every signature"
+      - "Point-in-time recovery: WAL archiving was fixed and works in the compose file, but no base-backup-and-replay drill has run; the restore drill uses the logical dump"
       - "Exit criteria are post-development (hosted, Section 1.5): staging serving the pilot repositories from object storage, managed Postgres point-in-time recovery, a hosted KMS. Measured locally: rollback is a pointer move under a second (SQLite, and in the restore drill), and a restore drill into a fresh environment passes against an in-process S3 server"
       - "No TLS: the object-storage client speaks plain HTTP and Postgres uses NoTls (SEC-061 in transit). Linking rustls needs another dependency"
       - "Query nodes, index workers, the scheduled garbage-collection job and Terraform arrive with BP-23 and later; the Helm chart holds the migration job and the storage configuration"

@@ -152,3 +152,91 @@ fn minio_round_trip() {
     }
     assert!(store.list().unwrap().is_empty());
 }
+
+/// The server path end to end: a repository indexed with the Postgres catalogue and encrypted object
+/// storage, rolled back, and garbage-collected.
+#[test]
+fn pg_index_into_object_storage() {
+    use cerag_cas::SegmentStore;
+    use cerag_server::cache::CachedStore;
+    use cerag_server::crypt::{DataKey, EncryptedStore, FileKeys, LocalKms};
+    use cerag_server::s3::{S3, S3Store};
+    let Some(catalog) = fresh("index") else { return };
+    let fake = support::fake_s3();
+    let dir = tempfile::tempdir().unwrap();
+    let r = support::repo(&dir.path().join("src"));
+    let s3 = S3::new(fake.config.clone()).unwrap();
+    s3.ensure_bucket().unwrap();
+    let cached = CachedStore::new(
+        S3Store::new(s3, catalog.tenant_id()),
+        dir.path().join("cache"),
+        64 << 20,
+    )
+    .unwrap();
+    let key = DataKey::load_or_create(
+        &LocalKms::new(dir.path().join("kms")),
+        "kek-test",
+        catalog.tenant_id(),
+        &FileKeys(dir.path().join("wrapped")),
+    )
+    .unwrap();
+    let store = EncryptedStore::new(cached, key);
+    let first = cerag_catalog::ingest_into(
+        &r,
+        &store,
+        &catalog,
+        &support::opts("github.com/acme/shop", "HEAD~1"),
+    )
+    .unwrap();
+    let second = cerag_catalog::ingest_into(
+        &r,
+        &store,
+        &catalog,
+        &support::opts("github.com/acme/shop", "HEAD"),
+    )
+    .unwrap();
+    assert!(second.moved);
+    // Indexing the same commit again publishes nothing new.
+    let again = cerag_catalog::ingest_into(
+        &r,
+        &store,
+        &catalog,
+        &support::opts("github.com/acme/shop", "HEAD"),
+    )
+    .unwrap();
+    assert!(!again.moved);
+    let head = catalog.resolve("github.com/acme/shop", "HEAD").unwrap().unwrap();
+    let g = catalog.generation(&head.generation).unwrap().unwrap();
+    assert_eq!(
+        cerag_catalog::manifest::files(&store, &g.root().unwrap())
+            .unwrap()
+            .len(),
+        2
+    );
+    let t = std::time::Instant::now();
+    let back = catalog.rollback("github.com/acme/shop", "HEAD", None).unwrap();
+    eprintln!("postgres rollback after indexing: {:?}", t.elapsed());
+    assert_eq!(back.generation, first.generation.id);
+    catalog
+        .rollback("github.com/acme/shop", "HEAD", Some(&second.generation.id))
+        .unwrap();
+    let before = store.list().unwrap().len();
+    let report = cerag_catalog::gc::collect(
+        &catalog,
+        &store,
+        cerag_catalog::GcPolicy {
+            keep: 1,
+            grace: std::time::Duration::ZERO,
+        },
+    )
+    .unwrap();
+    assert_eq!(report.forgotten, vec![first.generation.id.clone()]);
+    assert!(report.swept > 0 && store.list().unwrap().len() < before);
+    assert_eq!(
+        cerag_catalog::manifest::files(&store, &g.root().unwrap())
+            .unwrap()
+            .len(),
+        2
+    );
+    catalog.purge().unwrap();
+}

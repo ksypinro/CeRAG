@@ -402,7 +402,8 @@ impl PgCatalog {
         })
     }
 
-    /// Removes everything of this tenant (tests and offboarding).
+    /// Removes everything of this tenant, the tenant included (tests and offboarding). The handle is
+    /// unusable afterwards.
     pub fn purge(&self) -> Result<()> {
         let t = self.tenant.clone();
         self.with(|c| {
@@ -415,6 +416,7 @@ impl PgCatalog {
                 "DELETE FROM overlay WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM generation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM repository WHERE tenant_id = $1::text::uuid",
+                "DELETE FROM tenant WHERE id = $1::text::uuid",
             ] {
                 tx.execute(sql, &[&t]).map_err(be)?;
             }

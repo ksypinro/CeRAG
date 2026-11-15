@@ -18,6 +18,12 @@ services:
       POSTGRES_USER: cerag
       POSTGRES_PASSWORD: cerag
       POSTGRES_DB: cerag
+    # The archive volume is created root-owned; hand it to postgres before the entrypoint drops root.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - chown postgres:postgres /wal-archive && exec docker-entrypoint.sh "$$@"
+      - --
     command:
       - postgres
       - -c
@@ -39,8 +45,9 @@ services:
       timeout: 2s
       retries: 30
 
+  # minio/minio is no longer published on Docker Hub; set MINIO_IMAGE to the registry you use.
   minio:
-    image: minio/minio
+    image: ${MINIO_IMAGE:-minio/minio}
     command: server /data --console-address :9001
     environment:
       MINIO_ROOT_USER: cerag
@@ -51,7 +58,7 @@ services:
     volumes:
       - objects:/data
     healthcheck:
-      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 2s
       timeout: 2s
       retries: 30

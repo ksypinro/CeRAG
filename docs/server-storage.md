@@ -110,7 +110,10 @@ rebuilt from Git.
 
 | Claim | Evidence |
 |---|---|
-| Both backends pass one conformance suite: publish, conflicts, rollback by ref and extractor, retention, 8 concurrent publishers × 25 rounds, backup and restore | `crates/cerag-catalog/tests/store_conformance.rs` (SQLite, runs in CI); `crates/cerag-server/tests/pg_conformance.rs` (Postgres, with `CERAG_TEST_POSTGRES`) |
+| Both backends pass one conformance suite: publish, conflicts, rollback by ref and extractor, retention, 8 concurrent publishers × 25 rounds, backup and restore | `crates/cerag-catalog/tests/store_conformance.rs` (SQLite, runs in CI); `crates/cerag-server/tests/pg_conformance.rs` (Postgres 17 in the compose container: 9 tests pass, three runs in parallel; with `CERAG_TEST_POSTGRES`) |
+| On Postgres: tenants are isolated (the same generation in two tenants is two rows); a dump restores from Postgres into SQLite and back; migrations are idempotent and safe to run at once; a repository is indexed into encrypted object storage, rolled back and garbage-collected | `pg_conformance.rs` |
+| Rollback on Postgres is a pointer move: 5 to 30 ms measured, against the one-second target | `pg_conformance.rs` (printed timings) |
+| WAL archiving works in the compose deployment | Checked by hand: `pg_switch_wal()` archives segments to `/wal-archive` (`pg_stat_archiver`) |
 | SigV4 matches the AWS test vector; dates and encoding | `cerag-server` `s3` unit tests |
 | Every request to object storage is signed correctly; segments round-trip; listings page; another tenant's prefix is separate; nothing is stored in plaintext | `object_store.rs` `segments_round_trip_through_object_storage` (an in-process S3 server that verifies each signature) |
 | An index is built into encrypted object storage, backed up, restored into a fresh environment, and rolled back in under a second | `object_store.rs` `an_index_is_built_into_object_storage_and_restored_into_a_fresh_environment` |
@@ -122,9 +125,12 @@ rebuilt from Git.
 
 ## Not done in this phase
 
-- **Postgres and MinIO are not exercised.** The Postgres catalogue and the MinIO round trip have tests
-  but have not run against live services: Docker on the development machine did not respond.
-  `deploy/compose/compose.yaml` starts both. Then set `CERAG_TEST_POSTGRES` and `CERAG_TEST_S3`.
+- **MinIO is not exercised.** The MinIO round trip is written but has not run against a live service:
+  `minio/minio` is no longer on Docker Hub. The object-storage path is tested against an in-process S3
+  server that verifies every request's signature. The Postgres suite runs against the compose
+  container.
+- **Point-in-time recovery is not drilled.** WAL archiving works, but no base-backup-and-replay drill
+  has been run. The restore drill uses the logical dump.
 - **TLS (SEC-061 in transit).** The object-storage client speaks plain HTTP: no TLS stack is linked yet.
   Postgres connections use `NoTls`.
 - **Hosted pieces are post-development (Section 1.5):**
