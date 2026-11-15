@@ -488,6 +488,33 @@ pub fn item(out: &mut String, it: &Item) {
                 let _ = writeln!(out, "    {}", c.name);
             }
         }
+        Data::CitationCheck(c) => {
+            let mut extra = format!("{} · {} · answer line {}", c.status, c.form, c.answer_line);
+            if c.uncommitted {
+                extra.push_str(" · uncommitted");
+            }
+            if c.implicit {
+                extra.push_str(" · no commit stated");
+            }
+            if !c.quotes.is_empty() {
+                extra.push_str(&format!(" · quote {}", c.quotes.join(", ")));
+            }
+            let _ = writeln!(out, "{}", header(it, &extra));
+            if c.status != "valid" {
+                let _ = writeln!(out, "    {}", c.message);
+            }
+        }
+        Data::UncitedClaim(u) => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("uncited {} · answer line {}", u.block, u.answer_line)
+                )
+            );
+            let _ = writeln!(out, "    {}", u.excerpt);
+        }
         Data::Owner { owner, files, rule } => {
             let _ = writeln!(
                 out,

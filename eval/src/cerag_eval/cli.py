@@ -26,7 +26,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import attribution, gate, issues, replay, toolsel
+from . import attribution, gate, issues, replay, support, toolsel
 from . import env as envmod
 from . import miner
 from .adapters import ClaudeCodeAdapter, CodexAdapter, ShellHarnessAdapter
@@ -273,6 +273,29 @@ def cmd_toolsel(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_support(a: argparse.Namespace) -> int:
+    items = support.load_set(a.set)
+    client = None
+    if a.model:
+        if a.price_in is None or a.price_out is None:
+            print("--price-in and --price-out are required: a paid call needs a price before it is sent", file=sys.stderr)
+            return 2
+        guard = BudgetGuard(Ledger(a.ledger), Prices(a.price_in, a.price_out), step=a.step,
+                            step_ceiling_usd=a.step_ceiling, run=str(a.out))
+        client = GuardedClient(AnthropicClient(a.model), guard)
+    r = support.evaluate(items, client)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "support-agreement.json").write_text(json.dumps(r, indent=2, sort_keys=True) + "\n")
+    for k in ("baseline", "judge"):
+        if k in r:
+            x = r[k]
+            print(f"{k}: accuracy {x['accuracy']:.1%}, kappa {x['kappa']:.2f} over {x['n']} items "
+                  f"({x['unanswered']} unanswered)")
+    print(f"labelled by: {', '.join(r['labellers'])}; report: {out / 'support-agreement.json'}")
+    return 0
+
+
 def cmd_review(a: argparse.Namespace) -> int:
     rows = list(read_jsonl(Path(a.runs) / "results.jsonl"))
     path = attribution.review_sample(rows, Path(a.runs), per_config=a.per_config)
@@ -391,6 +414,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--workers", type=int, default=4)
     s.add_argument("--out", required=True)
     s.set_defaults(fn=cmd_toolsel)
+
+    s = sub.add_parser("support", help="agreement of the citation support judge with labelled claims (CTX-064)")
+    s.add_argument("--set", default="eval/sets/support-calibration.jsonl")
+    s.add_argument("--model", help="judge model (Anthropic Messages API); without it, the lexical baseline only")
+    s.add_argument("--price-in", type=float, help="USD per million input tokens")
+    s.add_argument("--price-out", type=float, help="USD per million output tokens")
+    s.add_argument("--ledger", help="spend ledger (default $CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.add_argument("--step", default="main", help="budget step: smoke, main or confirmation")
+    s.add_argument("--step-ceiling", type=float, help="most this step may spend in total, in USD")
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=cmd_support)
 
     s = sub.add_parser("review", help="write a failure-attribution sample for manual review (EVAL-005)")
     s.add_argument("--runs", required=True)
