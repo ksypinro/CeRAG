@@ -605,10 +605,11 @@ pub fn ingest_with<S: SegmentStore>(
             l
         },
         extractor_set: format!(
-            "{};facts/{};link/{}",
+            "{};facts/{};link/{}.{}",
             cerag_classify::extractor_id(),
             cerag_parse::Registry::builtin().hash(),
-            cerag_link::LINK_VERSION
+            cerag_link::LINK_VERSION,
+            cerag_link::table::TABLE_VERSION
         ),
         config_hash,
         model_versions: BTreeMap::new(),

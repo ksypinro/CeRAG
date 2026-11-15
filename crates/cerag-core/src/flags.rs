@@ -75,6 +75,14 @@ pub const REGISTRY: &[FlagSpec] = &[
         affects_index: false,
     },
     FlagSpec {
+        name: "retrieval.personalized_ranking",
+        owner: "BP-18",
+        description: "Rank by Personalized PageRank from focus files and query matches (GRA-092).",
+        default: true,
+        scope: FlagScope::Repository,
+        affects_index: false,
+    },
+    FlagSpec {
         name: "retrieval.rerank",
         owner: "BP-30",
         description: "Rerank fused candidates with a cross-encoder (profile B4).",

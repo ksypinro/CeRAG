@@ -1,10 +1,10 @@
 //! Warm, in-process latency of each tool against an indexed repository (NFR-001).
 //!
 //! ```text
-//! cargo run --release -p cerag-tools --example latency -- REPO_DIR [INDEX_DIR] [RUNS]
+//! cargo run --release -p cerag-tools --example latency -- REPO_DIR [INDEX_DIR] [RUNS] [TOOL]
 //! ```
 //!
-//! `INDEX_DIR` defaults to `$CERAG_HOME/index`. The repository must have been indexed with `cerag index`.
+//! `INDEX_DIR` defaults to `$CERAG_HOME/index`; `TOOL` runs only that tool's cases. The repository must have been indexed with `cerag index`.
 
 use cerag_tools::cursor::CursorKey;
 use cerag_tools::{CallContext, Engine, Profile, RepoTarget};
@@ -28,6 +28,7 @@ fn main() {
         format!("{home}/index")
     });
     let runs: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(50);
+    let only = args.get(3).cloned();
     let idx = cerag_catalog::Index::open(&index).unwrap();
     let engine = Engine::new(
         idx,
@@ -114,6 +115,15 @@ fn main() {
             "8000 tokens",
             Box::new(|_| json!({"budget_tokens": 8000})),
         ),
+        (
+            "repo_map",
+            "8000, focus",
+            Box::new(|i| {
+                let p = pick(&paths, i);
+                let dir = p.rfind('/').map(|j| p[..j].to_string()).unwrap_or_default();
+                json!({"budget_tokens": 8000, "focus": dir})
+            }),
+        ),
     ];
     println!(
         "{} files, {} names, {runs} runs per case",
@@ -122,6 +132,9 @@ fn main() {
     );
     println!("{:<10} {:<18} {:>9} {:>9}", "tool", "case", "p50 ms", "p95 ms");
     for (tool, case, args) in &cases {
+        if only.as_deref().is_some_and(|o| o != *tool) {
+            continue;
+        }
         let mut t = Vec::new();
         for i in 0..runs {
             let a = args(i);

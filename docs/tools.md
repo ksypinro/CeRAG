@@ -1,4 +1,4 @@
-# Read tools, the MCP server and the CLI (BP-11, BP-15, BP-16, BP-17)
+# Read tools, the MCP server and the CLI (BP-11, BP-15 to BP-18)
 
 What every agent sees: thirteen read-only tools behind one result envelope, eight of them in the `core`
 profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
@@ -18,7 +18,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 
 | Tool | Core | Purpose | Key arguments |
 |---|---|---|---|
-| `repo_map` | ● | Projects, languages, entry points, key files with signatures, fitted to a budget | `focus`, `budget_tokens` |
+| `repo_map` | ● | Projects, languages, entry points, key files with signatures, ranked by importance or by relatedness to `focus` (BP-18, `docs/ranking.md`), fitted to a budget | `focus`, `budget_tokens` |
 | `tree` | ● | List a directory with classes, sizes and file counts | `path`, `depth`, `include_classes` |
 | `search` | ● | Find code or text; `auto` routes by the query's shape | `query`, `mode`, `paths`, `languages`, `exclude`, `kinds`, `ignore_case`, `limit`, `detail` |
 | `outline` | ● | Symbols of a file, or top-level symbols of a directory | `path`, `depth`, `kinds`, `detail` |
@@ -357,6 +357,9 @@ cerag tools [--profile P] [--json]
 | `history` log | 35.9 | 43.1 | 100 / 800 |
 | `history` blame (40 lines) | 7.8 | 9.1 | 100 / 800 |
 | `repo_map`, 8,000 tokens | 228.8 | 267.1 | 200 / 1,000 |
+
+BP-18 re-measured `repo_map` with graph ranking: 74 ms p50 and 96 ms p95 on 4,183 files, 304 ms and
+361 ms on 14,726 files (`docs/ranking.md`).
 
 The first run was 8 to 50 times slower: every call decoded the generation's lexical shards from the
 segment store. The engine now keeps decoded shards for the four most recent generations; generations are

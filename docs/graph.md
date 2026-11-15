@@ -42,8 +42,11 @@ and co-change are in `crates/cerag-history` (below).
 - **Test index** and **ownership** (BP-16, below).
 - **Project graph** (projects, dependencies, packages, build targets, visibility rules, configuration
   keys) and configuration-key uses by code (BP-17, `docs/projects.md`).
+- **Importance** of every file and node, PageRank over resolved uses, and the weighted file graph
+  (BP-18, `docs/ranking.md`).
 
-The link format is version 4 (`LINK_VERSION`); facts are version 3 (SPDX licence, Markdown sections and
+The link step is version 4 (`LINK_VERSION`, which keys its caches) and the stored table is format 5
+(`TABLE_VERSION`); facts are version 3 (SPDX licence, Markdown sections and
 links, key-like string literals). A table from an older version does not decode; it reads
 as no graph, and the tools ask for `cerag index` again.
 

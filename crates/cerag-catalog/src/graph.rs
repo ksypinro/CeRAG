@@ -53,6 +53,7 @@ pub fn build<S: SegmentStore>(
     let mut project_files = BTreeMap::new();
     let mut read_total: u64 = 0;
     let mut overrides = cerag_projects::Overrides::default();
+    let mut flags = BTreeMap::new();
     for (path, rec) in files {
         if is_manifest(path) && rec.size <= MANIFEST_CAP {
             match repo.read_blob(&rec.blob_oid, MANIFEST_CAP) {
@@ -88,6 +89,7 @@ pub fn build<S: SegmentStore>(
             && let Ok(bytes) = repo.read_blob(&rec.blob_oid, MANIFEST_CAP)
             && let Ok(cfg) = cerag_core::config::parse_yaml(&String::from_utf8_lossy(&bytes))
         {
+            flags = cfg.flags.clone();
             overrides = cerag_projects::Overrides {
                 roots: cfg
                     .projects
@@ -111,8 +113,9 @@ pub fn build<S: SegmentStore>(
     }
     let paths: Vec<String> = files.iter().map(|(p, _)| p.clone()).collect();
     let projects = cerag_projects::analyse(&paths, &project_files, &overrides);
-    let report = cerag_link::link(store, &inputs, &manifests, &projects)
+    let mut report = cerag_link::link(store, &inputs, &manifests, &projects)
         .map_err(|e| IndexError::Corrupt(e.to_string()))?;
+    report.table.flags = flags;
     let key =
         cerag_link::store_table(store, &report.table).map_err(|e| IndexError::Corrupt(e.to_string()))?;
     let mut cache_keys = report.cache.clone();
