@@ -1,12 +1,13 @@
-# The syntactic graph (BP-14)
+# The syntactic graph (BP-14, BP-16)
 
 The link step turns per-file facts into a graph: definitions, references, calls, instantiations, imports
 and the type hierarchy. Every edge carries a precision tier. The graph is rebuilt incrementally for
 every generation and every working-tree overlay. [ADR 0017](adr/0017-link-step.md) records the
 design.
 
-Code: `crates/cerag-link` (`summary`, `modules`, `symtab`, `resolve`, `table`, `traverse`),
-`crates/cerag-catalog/src/graph.rs`, `crates/cerag-cli/src/graph_cmd.rs`.
+Code: `crates/cerag-link` (`summary`, `modules`, `symtab`, `resolve`, `tests`, `owners`, `table`,
+`traverse`), `crates/cerag-catalog/src/graph.rs`, `crates/cerag-cli/src/graph_cmd.rs`. History, diffs
+and co-change are in `crates/cerag-history` (below).
 
 ## Model
 
@@ -19,7 +20,8 @@ Code: `crates/cerag-link` (`summary`, `modules`, `symtab`, `resolve`, `table`, `
 - **Overloads** sharing a qualified name get `~2`, `~3`.
 
 **Edges** (GRA-002 subset): `CONTAINS`, `DEFINES`, `IMPORTS`, `REFERENCES`, `CALLS`,
-`INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `OVERRIDES`. Each carries the following (GRA-003):
+`INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `OVERRIDES`, and `TESTS` (BP-16, below). Each carries the
+following (GRA-003):
 - source, destination and type;
 - tier;
 - evidence: file, byte range and line;
@@ -37,6 +39,69 @@ Code: `crates/cerag-link` (`summary`, `modules`, `symtab`, `resolve`, `table`, `
   candidates`) (GRA-031).
 - **Definition-use pairs** for locals and parameters (GRA-034).
 - **Import cycles** between files (GRA-030).
+- **Test index** and **ownership** (BP-16, below).
+
+The link format is version 3 (`LINK_VERSION`). A table from an older version does not decode; it reads
+as no graph, and the tools ask for `cerag index` again.
+
+## Tests (GRA-050, BP-16)
+
+**Test files** are those the classifier marks as tests (BP-07), plus path conventions: `tests/`,
+`src/test/`, `__tests__/`, `spec/`, `test_*.py`, `*_test.*`, `*_tests.*`, `*.test.*`, `*.spec.*`, and
+`*Test`, `*Tests`, `*IT`, `Test*` for Java, Kotlin and C#.
+
+**Test cases**, per framework, are found in each file's summary (cached with it):
+
+| Framework | Cases |
+|---|---|
+| pytest, unittest | `test*` functions and methods; `unittest` when the file imports it |
+| Go | `Test*`, `Benchmark*`, `Fuzz*`, `Example*` in `_test.go` files |
+| Rust | functions with `#[test]`, `#[tokio::test]` or `#[rstest]` just before them |
+| JUnit, TestNG, Kotlin | methods annotated `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` |
+| xUnit, NUnit, MSTest | methods with `[Fact]`, `[Theory]`, `[Test]`, `[TestCase]`, `[TestMethod]`, `[DataTestMethod]` |
+| GoogleTest, Catch2, Boost.Test | `TEST`, `TEST_F`, `TEST_P`, `TEST_CASE`, `SCENARIO`, `BOOST_AUTO_TEST_CASE` blocks (they parse as functions) |
+| Jest, Vitest, Mocha | `it`, `test` and `describe` calls: the file is the test case |
+
+Test classes are containers, not cases. A test file with no recognised case keeps its file node as the
+case when its framework is known.
+
+**`TESTS` edges** run from a test case (or test file) to non-test code, in a global pass after
+resolution. The source of the evidence sets the tier and the rule:
+
+| Rule | Tier | When |
+|---|---|---|
+| `test_call` | the use's tier (`resolved` or `candidate`) | the test case, or code inside it, calls, constructs or references the target |
+| `test_import` | `candidate` | the test file imports the target |
+| `test_naming` | `inferred` | the test file's name points at the target file (`test_store.py` and `store.py`, `StoreTest.java` and `Store.java`, `store.test.ts` and `store.ts`, preferring a mirrored tree), or a case's name points at a symbol of that file (`test_parse_config` and `parse_config`) |
+
+One edge is kept per test and target, with the strongest tier. Test helpers (non-case functions in a
+test file) are not tests, and nothing in a test file is a target.
+
+## Ownership (ING-042, BP-16)
+
+- **`CODEOWNERS`** is read from `.github/`, the root, `docs/` or `.gitlab/`, the first one found.
+  Patterns follow `.gitignore` rules. The last rule matching the file or any of its directories wins.
+  A pattern with no owners makes the path unowned. GitLab section headers are skipped.
+- **`OWNERS`** files apply where no `CODEOWNERS` rule matches: the nearest one in the file's directory
+  or above. Comment, `set`, `per-file` and `file:` lines are skipped.
+- **Stored per generation** in the table: owner names, rules (file, line, pattern), and each file's
+  rule. Ownership files are read like manifests but are left out of the manifest hash, so editing them
+  does not re-resolve any file.
+
+## History (GRA-062, GRA-063, ING-096, BP-16)
+
+`crates/cerag-history` reads Git through `Repo::changes` (`git log --raw -M`, renames by similarity):
+
+- **Syntax-level diff.** Symbols of two versions of a file are matched by qualified name and position.
+  Each change is `added`, `removed`, `signature` (normalised), `body`, `formatting` (whitespace only),
+  `renamed` (same kind and body without the name) or `moved` (removed from one file and added to
+  another in the same commit). A container is compared without its members, and a container whose
+  members were added or removed is not reported as reformatted.
+- **Symbol history** follows the symbol across its renames, its file's renames and moves between
+  files, and stops at the commit that added it.
+- **Co-change** counts commits that changed each pair of files over a window, following renames to
+  current names. Commits that change more than 50 files are left out. Support is the number of shared
+  commits; confidence is support over the target's commits.
 
 ## Resolution
 
@@ -109,8 +174,8 @@ files whose queries it changed.
 - a neighbourhood summary.
 
 Every operation takes a depth, a node count, a time limit and a minimum tier (GRA-011), and reports
-when it was truncated. The `references`, `graph` and `dependencies` tools (BP-15, `docs/tools.md`) are
-built on them. `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself.
+when it was truncated. The `references`, `graph` and `dependencies` tools (BP-15), and `tests` and
+`impact` (BP-16, `docs/tools.md`), are built on them. `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself.
 
 ## Evidence
 
@@ -125,6 +190,10 @@ built on them. `cerag graph stats|show|path|unresolved|cycles` inspects the grap
 | Module resolution per family (Python roots, tsconfig and workspaces, Go modules, Rust module tree, includes) | `crates/cerag-link/src/modules.rs` unit tests |
 | Generations and overlays carry a graph; garbage collection keeps the link cache | `crates/cerag-catalog/tests/graph.rs` |
 | Member qualifiers in facts, for every Tier 1 language | `crates/cerag-parse/tests/qualifiers.rs` |
+| Test discovery per framework (precision and recall 1.000 on the fixture labels), the classifier flag, `TESTS` edges by call, import and naming, ownership in the table | `crates/cerag-link/tests/discovery.rs` |
+| Test paths and subject names by convention; last-match `CODEOWNERS` rules, ownerless patterns, `OWNERS` fallback | `crates/cerag-link/src/tests.rs`, `owners.rs` unit tests |
+| Syntax diff kinds; symbol history across symbol and file renames and moves; file history; co-change with renames and bulk commits | `crates/cerag-history/tests/history.rs` |
+| Rename records with similarity and blobs from `git log --raw` | `crates/cerag-git/tests/history.rs` `changes_list_files_with_renames_and_blobs` |
 
 ## Accuracy
 
@@ -188,6 +257,10 @@ and turning each file's result into compact rows inside the workers gave the num
 re-checks every cached file's queries and rebuilds the table. That costs 0.96 s at 2,927 files and
 13.5 s at 10,600, which is proportional to the repository, not to the change.
 
+**With tests (BP-16)**, on the 4,183-file corpus: 320 test files, 1,771 test cases and 21,738 `TESTS`
+edges (2.3% of all edges). A full link takes 3.2 s (3.3 s before) and the indexer peaks at 494 MB
+(434 MB before). `cerag graph stats` prints the test counts.
+
 ## Known limits
 
 - **Types through variables.** `x = Foo(); x.bar()` gives `bar` as a candidate set, not `Foo.bar`. Only
@@ -199,3 +272,9 @@ re-checks every cached file's queries and rebuilds the table. That costs 0.96 s 
 - **Dynamic calls.** Reflection, dynamic imports and string-keyed dispatch are unresolved call sites
   with their name. Their string keys are not extracted yet.
 - **Standard library.** Standard-library and third-party names are unresolved or external, not linked.
+- **Tests.** Discovery is measured on fixtures written with the rules (BP-16's 0.95 precision target
+  needs pilot repositories, D12). `TESTS` edges come from direct uses only: a test that reaches code
+  through a helper or fixture links to the helper's targets only when the helper is inside the test
+  case. Parameterised and generated tests are one case each. GoogleTest cases are all named `TEST`.
+- **History** reads at most 300 commits per `diff` call and 2,000 for co-change, and parses old versions
+  in the tool process with a 2-second limit, as the live scan does, not in the sandboxed parse workers.

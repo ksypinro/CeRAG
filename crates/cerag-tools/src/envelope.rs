@@ -328,6 +328,87 @@ pub enum Data {
         /// The manifest package of the target, when known.
         package: Option<String>,
     },
+    /// A syntax-level change to a symbol in one commit (BP-16).
+    SymbolChange {
+        /// Commit ID.
+        commit: String,
+        /// Author name.
+        author: String,
+        /// Author date, ISO 8601 UTC.
+        date: String,
+        /// Subject line.
+        subject: String,
+        /// The file in that commit.
+        path: String,
+        /// Qualified name; empty when no symbol changed (only other lines, or the language is not
+        /// parsed).
+        symbol: String,
+        /// `added`, `removed`, `signature`, `body`, `formatting`, `renamed`, `moved`, or `lines`.
+        change: String,
+        /// The old name of a rename, or the old path of a move.
+        from: Option<String>,
+        /// Line of the symbol in that commit's version (0 when unknown).
+        line: u32,
+    },
+    /// A file that changes together with the target (BP-16).
+    CoChange {
+        /// Path (its current name).
+        path: String,
+        /// Commits that changed both.
+        support: u32,
+        /// Support over the target's commits.
+        confidence: f64,
+        /// The latest commit that changed both.
+        last_commit: String,
+    },
+    /// A test that exercises the target (BP-16).
+    Test {
+        /// Symbol id of the test case, or the test file's path for file-level frameworks.
+        id: String,
+        /// Name.
+        name: String,
+        /// File.
+        path: String,
+        /// Line of its name.
+        line: u32,
+        /// `pytest`, `unittest`, `go`, `cargo`, `junit`, `xunit`, `nunit`, `mstest`, `jest`,
+        /// `vitest`, `gtest`, `catch2`, or empty.
+        framework: String,
+        /// Why it is listed, strongest first.
+        signals: Vec<String>,
+        /// A command that runs it, when the framework allows naming one test.
+        run: Option<String>,
+    },
+    /// Code that a change to the target may affect (BP-16).
+    Impact {
+        /// Symbol id, or the path of a file.
+        id: String,
+        /// Name.
+        name: String,
+        /// `file` or a symbol kind.
+        node_kind: String,
+        /// Where it is.
+        path: String,
+        /// Line of its name.
+        line: u32,
+        /// Steps from the target.
+        depth: u32,
+        /// The weakest tier on the path.
+        tier: String,
+        /// The connecting path from the target: `relation id` steps.
+        via: Vec<String>,
+        /// Owners of its file.
+        owners: Vec<String>,
+    },
+    /// An owner of affected code (BP-16).
+    Owner {
+        /// `@org/team`, `@user` or an e-mail address.
+        owner: String,
+        /// Affected files it owns.
+        files: u32,
+        /// The rule that names it: `path:line` of `CODEOWNERS` or `OWNERS`.
+        rule: String,
+    },
 }
 
 /// How much a symbol is used, from the graph (BP-15). Counts only edges this index can see; with

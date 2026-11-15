@@ -688,6 +688,257 @@
             "depth",
             "via"
           ]
+        },
+        {
+          "description": "A syntax-level change to a symbol in one commit (BP-16).",
+          "type": "object",
+          "properties": {
+            "author": {
+              "description": "Author name.",
+              "type": "string"
+            },
+            "change": {
+              "description": "`added`, `removed`, `signature`, `body`, `formatting`, `renamed`, `moved`, or `lines`.",
+              "type": "string"
+            },
+            "commit": {
+              "description": "Commit ID.",
+              "type": "string"
+            },
+            "date": {
+              "description": "Author date, ISO 8601 UTC.",
+              "type": "string"
+            },
+            "from": {
+              "description": "The old name of a rename, or the old path of a move.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "symbol_change"
+            },
+            "line": {
+              "description": "Line of the symbol in that commit's version (0 when unknown).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "path": {
+              "description": "The file in that commit.",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Subject line.",
+              "type": "string"
+            },
+            "symbol": {
+              "description": "Qualified name; empty when no symbol changed (only other lines, or the language is not\nparsed).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "commit",
+            "author",
+            "date",
+            "subject",
+            "path",
+            "symbol",
+            "change",
+            "line"
+          ]
+        },
+        {
+          "description": "A file that changes together with the target (BP-16).",
+          "type": "object",
+          "properties": {
+            "confidence": {
+              "description": "Support over the target's commits.",
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "co_change"
+            },
+            "last_commit": {
+              "description": "The latest commit that changed both.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path (its current name).",
+              "type": "string"
+            },
+            "support": {
+              "description": "Commits that changed both.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "support",
+            "confidence",
+            "last_commit"
+          ]
+        },
+        {
+          "description": "A test that exercises the target (BP-16).",
+          "type": "object",
+          "properties": {
+            "framework": {
+              "description": "`pytest`, `unittest`, `go`, `cargo`, `junit`, `xunit`, `nunit`, `mstest`, `jest`,\n`vitest`, `gtest`, `catch2`, or empty.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Symbol id of the test case, or the test file's path for file-level frameworks.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "test"
+            },
+            "line": {
+              "description": "Line of its name.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "description": "Name.",
+              "type": "string"
+            },
+            "path": {
+              "description": "File.",
+              "type": "string"
+            },
+            "run": {
+              "description": "A command that runs it, when the framework allows naming one test.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "signals": {
+              "description": "Why it is listed, strongest first.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "path",
+            "line",
+            "framework",
+            "signals"
+          ]
+        },
+        {
+          "description": "Code that a change to the target may affect (BP-16).",
+          "type": "object",
+          "properties": {
+            "depth": {
+              "description": "Steps from the target.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "id": {
+              "description": "Symbol id, or the path of a file.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "impact"
+            },
+            "line": {
+              "description": "Line of its name.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "description": "Name.",
+              "type": "string"
+            },
+            "node_kind": {
+              "description": "`file` or a symbol kind.",
+              "type": "string"
+            },
+            "owners": {
+              "description": "Owners of its file.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "path": {
+              "description": "Where it is.",
+              "type": "string"
+            },
+            "tier": {
+              "description": "The weakest tier on the path.",
+              "type": "string"
+            },
+            "via": {
+              "description": "The connecting path from the target: `relation id` steps.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "node_kind",
+            "path",
+            "line",
+            "depth",
+            "tier",
+            "via",
+            "owners"
+          ]
+        },
+        {
+          "description": "An owner of affected code (BP-16).",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "Affected files it owns.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "owner"
+            },
+            "owner": {
+              "description": "`@org/team`, `@user` or an e-mail address.",
+              "type": "string"
+            },
+            "rule": {
+              "description": "The rule that names it: `path:line` of `CODEOWNERS` or `OWNERS`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "owner",
+            "files",
+            "rule"
+          ]
         }
       ]
     },

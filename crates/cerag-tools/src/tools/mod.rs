@@ -5,6 +5,7 @@ mod dependencies;
 pub(crate) mod graph_common;
 mod graph_tool;
 mod history;
+mod impact;
 mod index_status;
 mod open;
 mod outline;
@@ -13,6 +14,7 @@ mod repo_map;
 mod search;
 mod symbol;
 mod target;
+mod tests_tool;
 mod tree;
 
 use crate::engine::{CallContext, Engine};
@@ -22,7 +24,7 @@ use serde_json::{Value, json};
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.1.0";
+pub const TOOLS_VERSION: &str = "1.2.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -84,6 +86,8 @@ fn table() -> Vec<(ToolDef, Run)> {
         (history::def(), history::run as Run),
         (graph_tool::def(), graph_tool::run as Run),
         (dependencies::def(), dependencies::run as Run),
+        (tests_tool::def(), tests_tool::run as Run),
+        (impact::def(), impact::run as Run),
         (index_status::def(), index_status::run as Run),
     ]
 }

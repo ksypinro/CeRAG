@@ -33,3 +33,11 @@ long-lived `git cat-file --batch` process per repository.
 `cerag-git` hides the implementation, so `gix` can replace individual operations later where profiling
 shows Git calls dominate. BP-16 revisits this for blame and rename-aware history, where the plan expected
 `gix` to matter most.
+
+## Review (BP-16)
+
+Kept. Rename-aware history, syntax-level diffs and co-change read history through one
+`git log -z --raw -M --no-abbrev` process per call (`Repo::changes`) and old blobs through the existing
+`cat-file --batch` reader. Mining 2,000 commits is one process, and the answer is cached per HEAD, so
+process start-up does not dominate. Blame still runs `git blame --porcelain`. Revisit with `gix` if a
+persisted history index (the plan's backfill) makes per-commit tree diffs the bottleneck.

@@ -45,3 +45,13 @@
 {"query": "What external packages does the services/billing directory import?", "tool": "dependencies", "args": {"target": "services/billing", "direction": "out"}}
 {"query": "Which modules depend on src/core/db.py?", "tool": "dependencies", "args": {"target": "src/core/db.py", "direction": "in"}}
 {"query": "Everything src/web relies on, transitively, inside the repo", "tool": "dependencies", "args": {"target": "src/web", "transitive": true, "external": false}}
+{"query": "Which tests cover Store.save in src/store.py?", "tool": "tests", "args": {"symbol": "src/store.py#Store.save"}}
+{"query": "I changed parse_config; what tests should I run?", "tool": "tests", "args": {"name": "parse_config"}}
+{"query": "Find the unit tests for src/billing/invoice.go, including tests of its callers", "tool": "tests", "args": {"symbol": "src/billing/invoice.go", "depth": 2}}
+{"query": "Is there any test that exercises the RateLimiter class?", "tool": "tests", "args": {"name": "RateLimiter"}}
+{"query": "If I change the signature of Session.commit, what breaks and who needs to review it?", "tool": "impact", "args": {"name": "Session.commit"}}
+{"query": "What is the blast radius of editing src/core/db.py?", "tool": "impact", "args": {"symbol": "src/core/db.py"}}
+{"query": "Which tests and owners are affected by changing lib/auth.ts#verifyToken, exact links only?", "tool": "impact", "args": {"symbol": "lib/auth.ts#verifyToken", "min_tier": "resolved"}}
+{"query": "Before I refactor encode_frame, show what depends on it two levels out", "tool": "impact", "args": {"name": "encode_frame", "depth": 2}}
+{"query": "How has the function handle_request changed over time, commit by commit?", "tool": "history", "args": {"target": "app/server.py#handle_request", "mode": "diff"}}
+{"query": "Which files usually change together with src/router.rs?", "tool": "history", "args": {"target": "src/router.rs", "mode": "cochange"}}

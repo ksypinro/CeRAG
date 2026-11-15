@@ -478,6 +478,79 @@ impl Repo {
         Ok(entries)
     }
 
+    /// The newest `max` commits reachable from `commit`, newest first, each with the files it changed and
+    /// renames detected by similarity (`-M`, ING-008). With `path`, only commits touching it, followed
+    /// across renames. Merge commits list no files.
+    pub fn changes(&self, commit: &str, path: Option<&str>, max: usize) -> Result<Vec<CommitChanges>> {
+        check_oid(commit, "log")?;
+        let mut args: Vec<String> = vec![
+            "log".into(),
+            "-z".into(),
+            "--raw".into(),
+            "-M".into(),
+            "--no-abbrev".into(),
+            "--no-color".into(),
+            "--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%s".into(),
+            format!("--max-count={max}"),
+        ];
+        if path.is_some() {
+            args.push("--follow".into());
+        }
+        args.push("--end-of-options".into());
+        args.push(commit.into());
+        args.push("--".into());
+        if let Some(p) = path {
+            args.push(p.into());
+        }
+        let out = run(Some(&self.path), "log", &args)?;
+        let mut commits = Vec::new();
+        for rec in out.split(|b| *b == 0x1e).filter(|r| !r.is_empty()) {
+            let mut tokens = rec
+                .split(|b| *b == 0)
+                .map(|t| String::from_utf8_lossy(t).trim_start_matches('\n').to_string());
+            let header = tokens.next().unwrap_or_default();
+            let f: Vec<&str> = header.split('\x1f').collect();
+            let [id, parents, author, time, subject] = f.as_slice() else {
+                continue;
+            };
+            let mut files = Vec::new();
+            while let Some(meta) = tokens.next() {
+                let Some(meta) = meta.strip_prefix(':') else {
+                    continue;
+                };
+                let parts: Vec<&str> = meta.split(' ').collect();
+                let [_, _, old_blob, new_blob, status] = parts.as_slice() else {
+                    continue;
+                };
+                let kind = status.chars().next().unwrap_or('M');
+                let similarity = status[1..].parse().ok();
+                let first = tokens.next().unwrap_or_default();
+                let (path, old_path) = if matches!(kind, 'R' | 'C') {
+                    (tokens.next().unwrap_or_default(), Some(first))
+                } else {
+                    (first, None)
+                };
+                files.push(FileChange {
+                    status: kind,
+                    path,
+                    old_path,
+                    similarity,
+                    old_blob: old_blob.to_string(),
+                    new_blob: new_blob.to_string(),
+                });
+            }
+            commits.push(CommitChanges {
+                id: id.to_string(),
+                parents: parents.split_whitespace().map(String::from).collect(),
+                author: author.to_string(),
+                time: time.parse().unwrap_or(0),
+                subject: subject.to_string(),
+                files,
+            });
+        }
+        Ok(commits)
+    }
+
     /// Who last changed each line of `path` at `commit`, lines `start..=end`, as runs of consecutive
     /// lines from one commit (TOOL-020 `history`, mode `blame`).
     pub fn blame(&self, commit: &str, path: &str, start: u32, end: u32) -> Result<Vec<BlameRange>> {
@@ -583,6 +656,43 @@ pub struct LogQuery<'a> {
     /// Only commits before this date.
     pub until: Option<&'a str>,
 }
+
+/// How a file changed in a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    /// `A`, `M`, `D`, `R` (rename), `C` (copy) or `T` (type change).
+    pub status: char,
+    /// Path after the change (for a deletion, the deleted path).
+    pub path: String,
+    /// Path before a rename or copy.
+    pub old_path: Option<String>,
+    /// Rename or copy similarity, percent (ING-008).
+    pub similarity: Option<u8>,
+    /// Blob before (zeros for an addition).
+    pub old_blob: String,
+    /// Blob after (zeros for a deletion).
+    pub new_blob: String,
+}
+
+/// One commit and the files it changed, from [`Repo::changes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitChanges {
+    /// Commit ID.
+    pub id: String,
+    /// Parent IDs.
+    pub parents: Vec<String>,
+    /// Author name.
+    pub author: String,
+    /// Author time, Unix seconds.
+    pub time: i64,
+    /// First line of the message.
+    pub subject: String,
+    /// Files changed against the first parent (none for merges).
+    pub files: Vec<FileChange>,
+}
+
+/// The ID Git uses for "no blob".
+pub const NULL_OID: &str = "0000000000000000000000000000000000000000";
 
 /// One commit from [`Repo::log`].
 #[derive(Debug, Clone, PartialEq, Eq)]

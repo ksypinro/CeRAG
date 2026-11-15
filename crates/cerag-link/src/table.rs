@@ -33,6 +33,12 @@ pub struct LinkStats {
     pub refs_unresolved: u32,
     /// Import cycles found (GRA-030).
     pub import_cycles: u32,
+    /// Test files.
+    pub test_files: u32,
+    /// Test cases.
+    pub test_cases: u32,
+    /// `TESTS` edges.
+    pub tests_edges: u32,
 }
 
 /// Columnar nodes.
@@ -149,6 +155,10 @@ pub struct LinkTable {
     pub packages: Vec<String>,
     /// The package of each file, an index into `packages`.
     pub file_package: Vec<u32>,
+    /// Test discovery (BP-16).
+    pub tests: crate::tests::TestIndex,
+    /// Ownership (BP-16).
+    pub ownership: crate::owners::Ownership,
     /// Counts.
     pub stats: LinkStats,
     #[serde(skip)]
@@ -245,6 +255,11 @@ impl LinkTable {
     /// A node's path.
     pub fn node_path(&self, n: u32) -> &str {
         &self.files[self.nodes.file[n as usize] as usize]
+    }
+
+    /// The owners of a file and the rule that names them (`CODEOWNERS` or `OWNERS`).
+    pub fn owners_of(&self, file: u32) -> Option<(&crate::owners::OwnerRule, Vec<&str>)> {
+        self.ownership.of(file)
     }
 
     /// The manifest package of a file (`<manager> <name>`), or empty.
@@ -354,6 +369,8 @@ impl LinkTable {
             externals,
             packages: Vec::new(),
             file_package: Vec::new(),
+            tests: Default::default(),
+            ownership: Default::default(),
             stats,
             index: HashMap::new(),
         };

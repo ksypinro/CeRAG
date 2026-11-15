@@ -5,17 +5,25 @@
 use cerag_cas::{MemoryStore, SegmentKey, SegmentStore};
 use cerag_link::{FileInput, LinkReport, is_manifest, link};
 use cerag_parse::{Job, Overrides, Registry, worker::run_job};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Parses `files` (path, content) into `store` and links them.
 pub fn link_files(store: &MemoryStore, files: &[(String, String)]) -> LinkReport {
+    let inputs = inputs_flagged(store, files, &[]);
+    let manifests = files
+        .iter()
+        .filter(|(p, _)| is_manifest(p))
+        .map(|(p, s)| (p.clone(), s.as_bytes().to_vec()))
+        .collect();
+    link(store, &inputs, &manifests).unwrap()
+}
+
+/// Parses `files` into `store`; `tests` are marked as tests, as the classifier would.
+pub fn inputs_flagged(store: &MemoryStore, files: &[(String, String)], tests: &[&str]) -> Vec<FileInput> {
     let reg = Registry::builtin();
     let mut inputs = Vec::new();
-    let mut manifests = BTreeMap::new();
     for (path, src) in files {
         if is_manifest(path) {
-            manifests.insert(path.clone(), src.as_bytes().to_vec());
             continue;
         }
         let Some(lang) = reg.detect(path, Some(src.as_bytes()), &Overrides::default()) else {
@@ -34,9 +42,10 @@ pub fn link_files(store: &MemoryStore, files: &[(String, String)]) -> LinkReport
         inputs.push(FileInput {
             path: path.clone(),
             facts: key,
+            test: tests.contains(&path.as_str()),
         });
     }
-    link(store, &inputs, &manifests).unwrap()
+    inputs
 }
 
 /// Every file under `dir`, as (relative path, content).

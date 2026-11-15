@@ -6,7 +6,9 @@
 //! `status`, `snapshot`, `snapshots` and `restore`; BP-11 moves `search` and `outline` onto the tool API
 //! and adds `open`, `tree`, `symbol`, `history`, `repo-map`, `index-status`, `call`, `tools` and `mcp`;
 //! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon; BP-57
-//! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`.
+//! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
+//! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
+//! `cochange`.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -57,8 +59,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  A file's symbols, or the top-level symbols of a directory's files
   symbol NAME|ID [--kind K]... [--path GLOB]
                  A symbol's definition, signature and documentation
-  history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N]
-                 Commits that changed a target, or blame for a range
+  history [TARGET] [--mode log|blame|diff|cochange] [--blame] [--since DATE] [--until DATE] [--limit N]
+                 Commits that changed a target, blame for a range, symbol changes per commit,
+                 or files that change with it
   repo-map [FOCUS] [--budget TOKENS]
                  Projects, entry points and key files with their signatures
   index-status   What the index covers, its freshness and capabilities
@@ -69,6 +72,10 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Follow the code graph from a symbol or file
   dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
                  Files and external modules a path imports, or the files that import it
+  tests SYMBOL|PATH [--depth N] [--limit N]
+                 Tests that exercise a symbol or file, ranked, with how to run them
+  impact SYMBOL|PATH [--depth N] [--min-tier candidate|resolved] [--limit N]
+                 Tests, owners and dependent code a change may affect
   call TOOL [JSON]
                  Any tool with raw JSON arguments
   tools [--profile core|full] [--json]
@@ -195,6 +202,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["graph", rest @ ..] => tools_cmd::run("graph", rest),
         ["references", rest @ ..] => tools_cmd::run("references", rest),
         ["dependencies", rest @ ..] => tools_cmd::run("dependencies", rest),
+        ["tests", rest @ ..] => tools_cmd::run("tests", rest),
+        ["impact", rest @ ..] => tools_cmd::run("impact", rest),
         ["replay", rest @ ..] => debug_cmd::replay(rest),
         ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
         ["debug", "info", rest @ ..] => debug_cmd::info(rest),

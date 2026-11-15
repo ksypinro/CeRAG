@@ -58,6 +58,7 @@ pub fn build<S: SegmentStore>(
             inputs.push(FileInput {
                 path: path.clone(),
                 facts: *key,
+                test: rec.class_flags & cerag_classify::class::TEST != 0,
             });
         }
     }

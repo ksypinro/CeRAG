@@ -247,7 +247,7 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
                 ("--limit", "limit", Kind::Int),
             ],
             "target",
-            "cerag history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N] [--json]",
+            "cerag history [TARGET] [--mode log|blame|diff|cochange] [--blame] [--since DATE] [--until DATE] [--limit N] [--json]",
         ),
         "repo_map" => (
             &[
@@ -290,6 +290,20 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             "target",
             "cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external] [--limit N] [--json]",
         ),
+        "tests" => (
+            &[("--depth", "depth", Kind::Int), ("--limit", "limit", Kind::Int)],
+            "symbol",
+            "cerag tests ID|NAME|PATH [--depth 1-3] [--limit N] [--json]",
+        ),
+        "impact" => (
+            &[
+                ("--depth", "depth", Kind::Int),
+                ("--min-tier", "min_tier", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "symbol",
+            "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--limit N] [--json]",
+        ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };
     // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.
@@ -317,7 +331,7 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
     }
     // A symbol id (`path#Name`) or a path (with a `/`; `./setup.py` for the root) goes to `symbol`;
     // anything else is a name.
-    if (tool == "references" || tool == "graph")
+    if matches!(tool, "references" | "graph" | "tests" | "impact")
         && let Some(v) = p.args.remove("symbol")
     {
         let is_id = v.as_str().is_some_and(|s| s.contains('#') || s.contains('/'));
@@ -356,7 +370,7 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             .insert("query".into(), json!(format!(r"\b{}\b", regex_escape(&q))));
         p.args.insert("mode".into(), json!("regex"));
     }
-    if (tool == "references" || tool == "graph")
+    if matches!(tool, "references" | "graph" | "tests" | "impact")
         && !p.args.contains_key("symbol")
         && !p.args.contains_key("name")
     {

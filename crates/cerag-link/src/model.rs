@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// The version of the link step's output. It is part of every memo key and of the extractor recorded on
 /// each edge (GRA-003).
-pub const LINK_VERSION: u32 = 2;
+pub const LINK_VERSION: u32 = 3;
 
 /// The extractor recorded on edges.
 pub fn extractor() -> String {
@@ -67,11 +67,13 @@ pub enum EdgeKind {
     Implements,
     /// Method to the supertype method it overrides.
     Overrides,
+    /// A test case (or a test file) to the code it exercises (GRA-050).
+    Tests,
 }
 
 impl EdgeKind {
     /// Every kind, in order.
-    pub const ALL: [EdgeKind; 9] = [
+    pub const ALL: [EdgeKind; 10] = [
         EdgeKind::Contains,
         EdgeKind::Defines,
         EdgeKind::Imports,
@@ -81,6 +83,7 @@ impl EdgeKind {
         EdgeKind::Extends,
         EdgeKind::Implements,
         EdgeKind::Overrides,
+        EdgeKind::Tests,
     ];
 
     /// Upper-case name as in GRA-002.
@@ -95,6 +98,7 @@ impl EdgeKind {
             EdgeKind::Extends => "EXTENDS",
             EdgeKind::Implements => "IMPLEMENTS",
             EdgeKind::Overrides => "OVERRIDES",
+            EdgeKind::Tests => "TESTS",
         }
     }
 
@@ -156,11 +160,17 @@ pub enum Rule {
     Hierarchy,
     /// A method with the same name in a supertype.
     Override,
+    /// A test case uses it.
+    TestCall,
+    /// A test file imports it.
+    TestImport,
+    /// The test's name points at it (`test_store.py` and `store.py`, `test_parse` and `parse`).
+    TestNaming,
 }
 
 impl Rule {
     /// Every rule, in order (its position is its stored code).
-    pub const ALL: [Rule; 17] = [
+    pub const ALL: [Rule; 20] = [
         Rule::Structure,
         Rule::Import,
         Rule::LocalScope,
@@ -178,6 +188,9 @@ impl Rule {
         Rule::ModuleReference,
         Rule::Hierarchy,
         Rule::Override,
+        Rule::TestCall,
+        Rule::TestImport,
+        Rule::TestNaming,
     ];
 
     /// What the rule means, for people.
@@ -204,6 +217,9 @@ impl Rule {
             Rule::ModuleReference => "a reference to the module as a whole",
             Rule::Hierarchy => "a supertype the type's declaration names",
             Rule::Override => "a supertype member with the same name",
+            Rule::TestCall => "the test calls, constructs or references it",
+            Rule::TestImport => "the test file imports it",
+            Rule::TestNaming => "the test's name follows the naming convention for it (name match only)",
         }
     }
 

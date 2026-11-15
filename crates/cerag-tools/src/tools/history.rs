@@ -1,11 +1,19 @@
-//! `history`: commits that changed a path or range, and blame (TOOL-020, modes `log` and `blame`).
+//! `history`: commits that changed a path or range, blame, syntax-level diffs and co-change (TOOL-020).
+//!
+//! - `log`: commits that changed the target, following file renames.
+//! - `blame`: the last commit per line.
+//! - `diff` (BP-16): per commit, which symbols changed and how (added, removed, signature, body,
+//!   formatting, renamed, moved). For a symbol id, the symbol's own history across renames and moves.
+//!   Old versions are parsed in this process with a time limit, as the live scan parses the work tree.
+//! - `cochange` (BP-16): files that change together with the target, over the newest
+//!   [`COCHANGE_COMMITS`] commits, following renames and skipping bulk commits (GRA-063).
 //!
 //! Commit messages and author names are labelled `X`: local mode cannot tell whether their author is
-//! inside the organisation. Rename-aware history of symbols, diffs and co-change arrive with the history
-//! graph (BP-16).
+//! inside the organisation.
 
 use super::{parse, target};
 use crate::common::{Common, Finish, Page, cite, finish, overhead, resume};
+use crate::engine::COCHANGE_COMMITS;
 use crate::engine::{CallContext, Engine};
 use crate::envelope::{Data, Envelope, ErrorCode, Item, ToolError};
 use crate::schema::{common, enumeration, integer, object, string};
@@ -22,13 +30,9 @@ pub(super) fn def() -> super::ToolDef {
         ),
         (
             "mode",
-            enumeration(
-                "Commits that changed it, or last commit per line.",
-                &["log", "blame"],
-                "log",
-            ),
+            enumeration("Mode.", &["log", "blame", "diff", "cochange"], "log"),
         ),
-        ("since", string("Date, e.g. 2026-01-31 or 2 weeks ago.")),
+        ("since", string("Date, e.g. 2 weeks ago.")),
         ("until", string("Date.")),
         ("limit", integer("Commits.", 1, 100, 20)),
     ];
@@ -36,7 +40,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "history",
         title: "See how code changed",
-        description: "Lists commits that changed a file, range or symbol, following renames (log), or the last commit per line (blame). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+        description: "Commits that changed a file, range or symbol, following renames (log); last commit per line (blame); symbol changes (diff); co-changed files (cochange). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
         input: object(props, &[]),
         core: true,
     }
@@ -178,6 +182,142 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 })
                 .collect()
         }
+        "diff" => {
+            let Some(t) = &target else {
+                return Err(
+                    ToolError::param("target", "diff needs a file or a symbol id", &[]).with_scope(r.scope),
+                );
+            };
+            let want = offset as usize + a.limit + 1;
+            if t.symbol.is_none() && t.range.is_some() {
+                notes.push(
+                    "diff lists every symbol change in the file; pass a symbol id for one symbol".into(),
+                );
+            }
+            let key = format!(
+                "{commit}\0{}\0{}\0{want}",
+                t.file.path,
+                t.symbol.as_ref().map(|s| s.0.as_str()).unwrap_or("")
+            );
+            let compute = || -> Result<Vec<Item>, ToolError> {
+                let mut out = Vec::new();
+                if let Some((handle, _)) = &t.symbol {
+                    let q = crate::common::parse_symbol_id(handle)
+                        .map(|(_, q, _)| q.to_string())
+                        .unwrap_or_default();
+                    let ev = cerag_history::symbol_history(
+                        repo,
+                        &commit,
+                        &t.file.path,
+                        &q,
+                        want,
+                        DIFF_COMMITS,
+                        &parse_blob,
+                    )
+                    .map_err(|e| {
+                        ToolError::new(ErrorCode::Unavailable, format!("history failed: {}", visible(&e)))
+                    })?;
+                    for e in ev {
+                        let (change, from) = change_parts(&e.change);
+                        out.push(change_item(
+                            &e.commit,
+                            &e.author,
+                            e.time,
+                            &e.subject,
+                            &e.path,
+                            &e.qualified,
+                            change,
+                            from,
+                            0,
+                        ));
+                    }
+                } else {
+                    let ev = cerag_history::file_history(
+                        repo,
+                        &commit,
+                        &t.file.path,
+                        want.min(DIFF_COMMITS),
+                        &parse_blob,
+                    )
+                    .map_err(|e| {
+                        ToolError::new(ErrorCode::Unavailable, format!("history failed: {}", visible(&e)))
+                    })?;
+                    for e in ev {
+                        if e.changes.is_empty() {
+                            out.push(change_item(
+                                &e.commit, &e.author, e.time, &e.subject, &e.path, "", "lines", None, 0,
+                            ));
+                        }
+                        for c in &e.changes {
+                            let (change, from) = change_parts(&c.change);
+                            out.push(change_item(
+                                &e.commit,
+                                &e.author,
+                                e.time,
+                                &e.subject,
+                                &e.path,
+                                &c.qualified,
+                                change,
+                                from,
+                                c.line,
+                            ));
+                        }
+                    }
+                }
+                Ok(out)
+            };
+            match engine.diff_cached(key, compute) {
+                Ok(v) => v.as_ref().clone(),
+                Err(e) => return Err(e.with_scope(r.scope)),
+            }
+        }
+        "cochange" => {
+            let Some(t) = &target else {
+                return Err(ToolError::param("target", "cochange needs a file", &[]).with_scope(r.scope));
+            };
+            let co = engine.cochange(repo, &commit).map_err(|e| {
+                ToolError::new(ErrorCode::Unavailable, format!("history failed: {}", visible(&e)))
+            })?;
+            let own = co.changes_of(&t.file.path);
+            notes.push(format!(
+                "mined {} commits (at most {COCHANGE_COMMITS}); {} bulk commits of more than {} files were skipped; the target changed in {own} of them",
+                co.commits,
+                co.bulk_skipped,
+                cerag_history::cochange::DEFAULT_BULK
+            ));
+            if own < 2 {
+                notes.push("too few commits changed the target to say what changes with it".into());
+            }
+            co.coupled(&t.file.path, 2)
+                .into_iter()
+                .map(|c| {
+                    let classes = r
+                        .view
+                        .file(&c.path)
+                        .ok()
+                        .flatten()
+                        .map(|f| f.classes)
+                        .unwrap_or(0);
+                    let mut it = crate::common::item(
+                        &r.view,
+                        &c.path,
+                        classes,
+                        Data::CoChange {
+                            path: visible(&c.path),
+                            support: c.support,
+                            confidence: (c.confidence * 1000.0).round() / 1000.0,
+                            last_commit: c.last_commit.clone(),
+                        },
+                        0,
+                        0,
+                        Some((c.confidence * 100.0).round() / 100.0),
+                        None,
+                    );
+                    it.citation = cite(&c.path, 0, 0, &short(&c.last_commit));
+                    it
+                })
+                .collect()
+        }
         _ => {
             let path = target.as_ref().map(|t| t.file.path.clone());
             if target.as_ref().is_some_and(|t| t.range.is_some()) {
@@ -218,13 +358,18 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 .collect()
         }
     };
+    if matches!(a.mode.as_str(), "diff" | "cochange") && (a.since.is_some() || a.until.is_some()) {
+        notes.push("`since` and `until` apply to log and blame only".into());
+    }
     let mut total = items.len() as u64;
-    if a.mode != "blame" && total > offset + a.limit as u64 {
+    if a.mode == "log" && total > offset + a.limit as u64 {
         // One extra commit was read to know there are more; the exact count is not computed.
         total = offset + a.limit as u64 + 1;
     }
     if items.is_empty() {
-        notes.push(if a.since.is_some() || a.until.is_some() {
+        notes.push(if a.mode == "cochange" {
+            "no file changed together with the target in at least two commits".into()
+        } else if a.since.is_some() || a.until.is_some() {
             "no commits in that date range; widen `since` or `until`".into()
         } else {
             "no commits changed the target".into()
@@ -246,4 +391,61 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         page,
         Finish::items("history", raw, offset, total).notes(notes),
     ))
+}
+
+/// Commits a `diff` call reads at most.
+const DIFF_COMMITS: usize = 300;
+
+/// Parses an old version of a file in this process, with a time limit.
+fn parse_blob(path: &str, bytes: &[u8]) -> Option<cerag_facts::FactSegment> {
+    let reg = cerag_parse::Registry::builtin();
+    let lang = reg.detect(path, Some(bytes), &cerag_parse::Overrides::default())?;
+    let opts = cerag_parse::ExtractOptions {
+        timeout: std::time::Duration::from_secs(2),
+        occurrences: false,
+        ..cerag_parse::ExtractOptions::default()
+    };
+    cerag_parse::extract_text(lang, bytes, &opts).ok()
+}
+
+fn change_parts(c: &cerag_history::Change) -> (&'static str, Option<String>) {
+    match c {
+        cerag_history::Change::Renamed { from } | cerag_history::Change::Moved { from } => {
+            (c.name(), Some(visible(from)))
+        }
+        _ => (c.name(), None),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn change_item(
+    commit: &str,
+    author: &str,
+    time: i64,
+    subject: &str,
+    path: &str,
+    symbol: &str,
+    change: &str,
+    from: Option<String>,
+    line: u32,
+) -> Item {
+    Item {
+        citation: cite(path, line, line, &commit.chars().take(7).collect::<String>()),
+        id: None,
+        trust: TrustClass::External,
+        class: Vec::new(),
+        data: Data::SymbolChange {
+            commit: commit.to_string(),
+            author: visible(author),
+            date: cerag_git::iso_utc(time),
+            subject: visible(subject),
+            path: visible(path),
+            symbol: visible(symbol),
+            change: change.to_string(),
+            from,
+            line,
+        },
+        score: None,
+        reason: None,
+    }
 }

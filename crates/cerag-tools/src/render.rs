@@ -291,6 +291,101 @@ pub fn item(out: &mut String, it: &Item) {
                 let _ = writeln!(out, "    via {}", via.join(", "));
             }
         }
+        Data::SymbolChange {
+            commit,
+            author,
+            date,
+            subject,
+            symbol,
+            change,
+            from,
+            ..
+        } => {
+            let short: String = commit.chars().take(7).collect();
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("{change} · {short} · {}", date.get(..10).unwrap_or(date))
+                )
+            );
+            if !symbol.is_empty() {
+                let from = from
+                    .as_deref()
+                    .map(|f| format!(" (from {f})"))
+                    .unwrap_or_default();
+                let _ = writeln!(out, "    {symbol}{from}");
+            }
+            let _ = writeln!(out, "    {author}: {subject}");
+        }
+        Data::CoChange {
+            support,
+            confidence,
+            last_commit,
+            ..
+        } => {
+            let short: String = last_commit.chars().take(7).collect();
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("co-changed {support}× · confidence {confidence:.2} · last {short}")
+                )
+            );
+        }
+        Data::Test {
+            id,
+            framework,
+            signals,
+            run,
+            ..
+        } => {
+            let fw = if framework.is_empty() { "test" } else { framework };
+            let _ = writeln!(out, "{}", header(it, &format!("test · {fw}")));
+            let _ = writeln!(out, "    {id}");
+            let _ = writeln!(out, "    signals: {}", signals.join("; "));
+            if let Some(r) = run {
+                let _ = writeln!(out, "    run: {r}");
+            }
+        }
+        Data::Impact {
+            id,
+            node_kind,
+            depth,
+            tier,
+            via,
+            owners,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(it, &format!("impact {node_kind} · depth {depth} · {tier}"))
+            );
+            let _ = writeln!(out, "    {id}");
+            if !via.is_empty() {
+                let _ = writeln!(out, "    via {}", via.join(" <- "));
+            }
+            if !owners.is_empty() {
+                let _ = writeln!(out, "    owners {}", owners.join(" "));
+            }
+        }
+        Data::Owner { owner, files, rule } => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!(
+                        "owner · {files} affected file{}",
+                        if *files == 1 { "" } else { "s" }
+                    )
+                )
+            );
+            let _ = writeln!(out, "    {owner} · {rule}");
+        }
     }
 }
 
