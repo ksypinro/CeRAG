@@ -46,6 +46,9 @@ and co-change are in `crates/cerag-history` (below).
   (BP-18, `docs/ranking.md`).
 - **Near-duplicate clusters** of files and definitions, from MinHash fingerprints made at parse time
   (ING-052, BP-19, `docs/context.md`).
+- **A statistics summary** (the `graph-stats` index): edges by kind and tier and the unresolved rate,
+  compared with the ref's previous generation at index time to raise regression alarms (GRA-083,
+  BP-21, `docs/accuracy.md`).
 
 The link step is version 5 (`LINK_VERSION`, which keys its caches) and the stored table is format 6
 (`TABLE_VERSION`); facts are version 4 (SPDX licence, Markdown sections and

@@ -307,6 +307,7 @@ cerag tools [--profile P] [--json]
   a path (`./setup.py` for a root file); anything else is a name. `--name` is the repository's
   catalogue name, as everywhere.
 - **Inspection.** `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself (BP-14);
+  `cerag graph accuracy SCIP` measures it against a compiler-grade index (BP-21, `docs/accuracy.md`);
   `cerag graph projects [PROJECT]` the project graph (BP-17).
 - **Common flags.** Every read tool takes `--repo DIR`, `--name REPO`, `--ref NAME`,
   `--max-tokens N`, `--cursor C`, `--require-fresh`, `--worktree` (force a live scan) and `--json`.

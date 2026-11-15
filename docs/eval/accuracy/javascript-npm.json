@@ -1,0 +1,230 @@
+{
+ "report": {
+  "documents_not_in_graph": 0,
+  "examples": {},
+  "impact": {
+   "lexical": {
+    "fn_": 24,
+    "fp": 921,
+    "tp": 162
+   },
+   "missed_sites_any": 111,
+   "missed_sites_resolved": 248,
+   "resolved": {
+    "fn_": 186,
+    "fp": 0,
+    "tp": 0
+   },
+   "sites": 283,
+   "symbols": 61,
+   "with_candidates": {
+    "fn_": 103,
+    "fp": 117,
+    "tp": 83
+   }
+  },
+  "languages": {
+   "javascript": {
+    "candidate": {
+     "correct": 220,
+     "external": 183,
+     "local": 268,
+     "related": 0,
+     "unjudged": 2536,
+     "wrong_target": 124
+    },
+    "candidate_sets": {
+     "contains_truth": 217,
+     "sites": 275,
+     "targets": 344
+    },
+    "files": 117,
+    "recall_all": {
+     "any": 1821,
+     "gold": 3157,
+     "resolved": 1604
+    },
+    "recall_by_symbol": {
+     "method": {
+      "any": 499,
+      "gold": 530,
+      "resolved": 354
+     },
+     "namespace": {
+      "any": 186,
+      "gold": 201,
+      "resolved": 186
+     },
+     "other": {
+      "any": 0,
+      "gold": 199,
+      "resolved": 0
+     },
+     "parameter": {
+      "any": 0,
+      "gold": 937,
+      "resolved": 0
+     },
+     "term": {
+      "any": 1044,
+      "gold": 1109,
+      "resolved": 972
+     },
+     "type": {
+      "any": 92,
+      "gold": 181,
+      "resolved": 92
+     }
+    },
+    "recall_code": {
+     "any": 591,
+     "gold": 711,
+     "resolved": 446
+    },
+    "resolved": {
+     "correct": 1644,
+     "external": 13,
+     "local": 78,
+     "related": 0,
+     "unjudged": 55,
+     "wrong_target": 51
+    },
+    "resolved_by_kind": {
+     "CALLS": {
+      "correct": 512,
+      "external": 0,
+      "local": 22,
+      "related": 0,
+      "unjudged": 2,
+      "wrong_target": 31
+     },
+     "IMPORTS": {
+      "correct": 186,
+      "external": 0,
+      "local": 0,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 0
+     },
+     "INSTANTIATES": {
+      "correct": 0,
+      "external": 0,
+      "local": 0,
+      "related": 0,
+      "unjudged": 0,
+      "wrong_target": 4
+     },
+     "REFERENCES": {
+      "correct": 946,
+      "external": 13,
+      "local": 56,
+      "related": 0,
+      "unjudged": 53,
+      "wrong_target": 16
+     }
+    }
+   }
+  },
+  "tool": "scip-typescript 0.6.2"
+ },
+ "totals": {
+  "candidate": {
+   "correct": 220,
+   "external": 183,
+   "local": 268,
+   "related": 0,
+   "unjudged": 2536,
+   "wrong_target": 124
+  },
+  "candidate_sets": {
+   "contains_truth": 217,
+   "sites": 275,
+   "targets": 344
+  },
+  "files": 117,
+  "recall_all": {
+   "any": 1821,
+   "gold": 3157,
+   "resolved": 1604
+  },
+  "recall_by_symbol": {
+   "method": {
+    "any": 499,
+    "gold": 530,
+    "resolved": 354
+   },
+   "namespace": {
+    "any": 186,
+    "gold": 201,
+    "resolved": 186
+   },
+   "other": {
+    "any": 0,
+    "gold": 199,
+    "resolved": 0
+   },
+   "parameter": {
+    "any": 0,
+    "gold": 937,
+    "resolved": 0
+   },
+   "term": {
+    "any": 1044,
+    "gold": 1109,
+    "resolved": 972
+   },
+   "type": {
+    "any": 92,
+    "gold": 181,
+    "resolved": 92
+   }
+  },
+  "recall_code": {
+   "any": 591,
+   "gold": 711,
+   "resolved": 446
+  },
+  "resolved": {
+   "correct": 1644,
+   "external": 13,
+   "local": 78,
+   "related": 0,
+   "unjudged": 55,
+   "wrong_target": 51
+  },
+  "resolved_by_kind": {
+   "CALLS": {
+    "correct": 512,
+    "external": 0,
+    "local": 22,
+    "related": 0,
+    "unjudged": 2,
+    "wrong_target": 31
+   },
+   "IMPORTS": {
+    "correct": 186,
+    "external": 0,
+    "local": 0,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 0
+   },
+   "INSTANTIATES": {
+    "correct": 0,
+    "external": 0,
+    "local": 0,
+    "related": 0,
+    "unjudged": 0,
+    "wrong_target": 4
+   },
+   "REFERENCES": {
+    "correct": 946,
+    "external": 13,
+    "local": 56,
+    "related": 0,
+    "unjudged": 53,
+    "wrong_target": 16
+   }
+  }
+ }
+}

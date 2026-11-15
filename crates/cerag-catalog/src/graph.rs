@@ -19,6 +19,9 @@ pub const GRAPH_INDEX: &str = "graph";
 /// keeps alive with the generation.
 pub const GRAPH_CACHE_INDEX: &str = "graph-cache";
 
+/// The index naming the graph's statistics summary (GRA-083).
+pub const GRAPH_STATS_INDEX: &str = "graph-stats";
+
 /// Manifest files larger than this are not read for module resolution.
 const MANIFEST_CAP: u64 = 4 << 20;
 
@@ -27,12 +30,16 @@ const MANIFEST_CAP: u64 = 4 << 20;
 const PROJECT_READ_CAP: u64 = 256 << 20;
 
 /// What a graph build did.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct GraphReport {
     /// The stored table.
     pub key: SegmentKey,
     /// The stored list of cache segments.
     pub cache: SegmentKey,
+    /// The stored statistics summary (GRA-083).
+    pub summary_key: SegmentKey,
+    /// The statistics summary.
+    pub summary: cerag_link::stats::Summary,
     /// Counts.
     pub stats: LinkStats,
     /// Files re-resolved (the rest came from the cache).
@@ -122,9 +129,14 @@ pub fn build<S: SegmentStore>(
     cache_keys.sort();
     let cache = SegmentKey::of_content("cerag-link cache list v1", &cerag_cas::payload(&cache_keys)?);
     store.put(&cache, &cache_keys)?;
+    let summary = cerag_link::stats::summary(&report.table);
+    let summary_key = SegmentKey::of_content("cerag-link graph stats v1", &cerag_cas::payload(&summary)?);
+    store.put(&summary_key, &summary)?;
     Ok(GraphReport {
         key,
         cache,
+        summary_key,
+        summary,
         stats: report.table.stats,
         resolved_files: report.resolved_files,
         elapsed: report.elapsed,
@@ -142,11 +154,40 @@ pub fn build_for_root<S: SegmentStore>(
 }
 
 /// The index entries of a graph build for a generation record.
-pub fn indexes(g: &GraphReport) -> [(String, Vec<String>); 2] {
+pub fn indexes(g: &GraphReport) -> [(String, Vec<String>); 3] {
     [
         (GRAPH_INDEX.to_string(), vec![g.key.to_hex()]),
         (GRAPH_CACHE_INDEX.to_string(), vec![g.cache.to_hex()]),
+        (GRAPH_STATS_INDEX.to_string(), vec![g.summary_key.to_hex()]),
     ]
+}
+
+/// A generation's graph statistics summary, if it has one (GRA-083).
+pub fn load_summary<S: SegmentStore>(
+    store: &S,
+    generation: &crate::GenerationRecord,
+) -> Option<cerag_link::stats::Summary> {
+    let key = generation
+        .indexes
+        .get(GRAPH_STATS_INDEX)
+        .and_then(|v| v.first())
+        .and_then(|h| SegmentKey::from_hex(h))?;
+    store.get(&key).ok().flatten()
+}
+
+/// Alarms for a graph that changed far more than its files since `previous` (GRA-083).
+pub fn regression_alarms<S: SegmentStore>(
+    store: &S,
+    previous: &crate::GenerationRecord,
+    current: &cerag_link::stats::Summary,
+) -> Vec<String> {
+    match load_summary(store, previous) {
+        Some(prev) => cerag_link::stats::alarms(&prev, current, &Default::default())
+            .into_iter()
+            .map(|a| format!("graph regression alarm against generation {}: {a}", previous.id))
+            .collect(),
+        None => Vec::new(),
+    }
 }
 
 /// Loads a generation's link table, if it has one.

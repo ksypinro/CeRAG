@@ -1,5 +1,5 @@
 //! `cerag graph stats|show|path|unresolved|cycles|projects`: inspect the graph of a generation (BP-14,
-//! BP-17).
+//! BP-17). `cerag graph accuracy SCIP` measures it against a compiler-grade index (BP-21).
 //! `cerag graph SYMBOL --relation R` is the `graph` tool (BP-15), routed to the tool commands.
 
 use crate::index_cmd::{fail, open};
@@ -9,8 +9,8 @@ use cerag_link::{LinkTable, Tier};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles|projects [PROJECT] [--repo DIR] [--name REPO] \
-[--ref REF] [--depth N] [--limit N] [--max-files N]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
+const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles|projects [PROJECT]|accuracy SCIP [--repo DIR] [--name REPO] \
+[--ref REF] [--depth N] [--limit N] [--max-files N] [--sample N] [--json]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
 
 struct Args {
     op: String,
@@ -22,6 +22,9 @@ struct Args {
     min_tier: Tier,
     limit: usize,
     max_files: usize,
+    sample: usize,
+    examples: usize,
+    json: bool,
 }
 
 fn parse(argv: &[&str]) -> Result<Args, String> {
@@ -37,6 +40,9 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
         min_tier: Tier::Candidate,
         limit: 50,
         max_files: 20,
+        sample: 300,
+        examples: 0,
+        json: false,
     };
     while let Some(x) = it.next() {
         let mut v = || {
@@ -51,6 +57,9 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
             "--depth" => a.depth = v()?.parse().map_err(|_| "--depth needs a number")?,
             "--limit" => a.limit = v()?.parse().map_err(|_| "--limit needs a number")?,
             "--max-files" => a.max_files = v()?.parse().map_err(|_| "--max-files needs a number")?,
+            "--sample" => a.sample = v()?.parse().map_err(|_| "--sample needs a number")?,
+            "--json" => a.json = true,
+            "--examples" => a.examples = v()?.parse().map_err(|_| "--examples needs a number")?,
             "--min-tier" => {
                 let t = v()?;
                 a.min_tier = Tier::parse(&t).ok_or(format!("unknown tier `{t}`"))?;
@@ -123,7 +132,12 @@ pub fn graph(argv: &[&str]) -> ExitCode {
         min_tier: a.min_tier,
         ..Limits::default()
     };
-    println!("graph of {which} · {}", t.extractor);
+    // Machine-readable output stays parseable: the header goes to standard error with `--json`.
+    if a.json {
+        eprintln!("graph of {which} · {}", t.extractor);
+    } else {
+        println!("graph of {which} · {}", t.extractor);
+    }
     match a.op.as_str() {
         "stats" => {
             let s = t.stats;
@@ -175,6 +189,16 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 t.similar.clusters.len(),
                 t.similar.fingerprinted
             );
+            // The summary stored with each generation and compared for regressions (GRA-083).
+            let s = cerag_link::stats::summary(&t);
+            println!(
+                "edges by kind (resolved / candidate) · resolved share {:.1}% · unresolved references {:.1}%",
+                s.resolved_share() * 100.0,
+                s.unresolved_rate() * 100.0
+            );
+            for (k, (r, c)) in &s.edges {
+                println!("  {k:<13} {r:>9} / {c}");
+            }
             for w in pg.warnings.iter().take(10) {
                 println!("warning: {w}");
             }
@@ -193,6 +217,14 @@ pub fn graph(argv: &[&str]) -> ExitCode {
             }
         }
         "projects" => projects(&t, a.names.first().map(String::as_str), a.limit),
+        "accuracy" => {
+            let Some(scip) = a.names.first() else {
+                return fail("usage: cerag graph accuracy SCIP_FILE [--sample N] [--json]");
+            };
+            if let Err(e) = accuracy(&t, &a, scip, &commit) {
+                return fail(e);
+            }
+        }
         "rank-ablation" => {
             if let Err(e) = ablation(&t, &a.repo, &commit, a.limit.max(1) * 40, a.max_files) {
                 return fail(e);
@@ -489,5 +521,128 @@ fn ablation(
         );
     }
     let _ = outside_queries;
+    Ok(())
+}
+
+fn pct(x: Option<f64>) -> String {
+    x.map_or("-".into(), |v| format!("{:.3}", v))
+}
+
+/// `cerag graph accuracy SCIP`: the graph against a compiler-grade SCIP index of the same commit
+/// (BP-21, GRA-080, EVAL-024).
+fn accuracy(t: &LinkTable, a: &Args, scip: &str, commit: &str) -> Result<(), String> {
+    let bytes = std::fs::read(scip).map_err(|e| format!("{scip}: {e}"))?;
+    let idx = cerag_link::scip::decode(&bytes).map_err(|e| e.to_string())?;
+    let repo = cerag_git::Repo::open(&a.repo).map_err(|e| e.to_string())?;
+    let blobs: std::collections::HashMap<String, String> = repo
+        .ls_tree(commit)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|e| (e.path, e.oid))
+        .collect();
+    let opts = cerag_link::accuracy::Options {
+        impact_sample: a.sample,
+        corpus: None,
+        examples: a.examples,
+    };
+    let r = cerag_link::accuracy::compare(
+        t,
+        &idx,
+        |p| {
+            let oid = blobs.get(p)?;
+            repo.read_blob(oid, 16 << 20)
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        },
+        &opts,
+    );
+    if a.json {
+        let v = serde_json::json!({ "report": r, "totals": r.totals() });
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        return Ok(());
+    }
+    println!(
+        "ground truth: {} · {} documents not in the graph",
+        r.tool, r.documents_not_in_graph
+    );
+    for (lang, l) in r
+        .languages
+        .iter()
+        .chain(std::iter::once((&"all".to_string(), &r.totals())))
+    {
+        println!("\n== {lang}: {} files", l.files);
+        println!(
+            "resolved precision {} ({} with overrides) over {} judged edges ({} correct, {} related by OVERRIDES, {} wrong target, {} external, {} local; {} unjudged)",
+            pct(l.resolved.precision()),
+            pct(l.resolved.precision_lenient()),
+            l.resolved.judged(),
+            l.resolved.correct,
+            l.resolved.related,
+            l.resolved.wrong_target,
+            l.resolved.external,
+            l.resolved.local,
+            l.resolved.unjudged
+        );
+        for (k, j) in &l.resolved_by_kind {
+            println!("  {k:<13} precision {} over {}", pct(j.precision()), j.judged());
+        }
+        let cs = &l.candidate_sets;
+        println!(
+            "candidate sites {}: set holds the target at {} ({}), mean size {:.1}",
+            cs.sites,
+            cs.contains_truth,
+            pct((cs.sites > 0).then(|| cs.contains_truth as f64 / cs.sites as f64)),
+            if cs.sites > 0 {
+                cs.targets as f64 / cs.sites as f64
+            } else {
+                0.0
+            }
+        );
+        println!(
+            "recall, methods and types: {} resolved, {} any tier, of {} references",
+            pct(l.recall_code.recall_resolved()),
+            pct(l.recall_code.recall_any()),
+            l.recall_code.gold
+        );
+        for (k, f) in &l.recall_by_symbol {
+            println!(
+                "  {k:<15} {} resolved, {} any, of {}",
+                pct(f.recall_resolved()),
+                pct(f.recall_any()),
+                f.gold
+            );
+        }
+    }
+    let i = &r.impact;
+    for (k, v) in &r.examples {
+        println!("\nexamples: {k}");
+        for x in v {
+            println!("  {x}");
+        }
+    }
+    println!(
+        "\nimpact, depth 1, {} definitions used in other files:",
+        i.symbols
+    );
+    for (name, x) in [
+        ("graph, resolved", &i.resolved),
+        ("graph, with candidates", &i.with_candidates),
+        ("lexical baseline", &i.lexical),
+    ] {
+        println!(
+            "  {name:<24} precision {} recall {} F1 {}",
+            pct(x.precision()),
+            pct(x.recall()),
+            pct(x.f1())
+        );
+    }
+    println!(
+        "  use sites {}: missed {} with resolved edges ({}), {} with any edge ({})",
+        i.sites,
+        i.missed_sites_resolved,
+        pct((i.sites > 0).then(|| i.missed_sites_resolved as f64 / i.sites as f64)),
+        i.missed_sites_any,
+        pct((i.sites > 0).then(|| i.missed_sites_any as f64 / i.sites as f64))
+    );
     Ok(())
 }

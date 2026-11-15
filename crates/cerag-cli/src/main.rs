@@ -9,7 +9,7 @@
 //! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
 //! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
 //! `cochange`; BP-17 adds `graph projects` and project arguments; BP-18 adds `graph rank-ablation`; BP-19
-//! adds `context`; BP-20 adds `validate`.
+//! adds `context`; BP-20 adds `validate`; BP-21 adds `graph accuracy`.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -203,7 +203,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
         [
             "graph",
-            op @ ("stats" | "show" | "path" | "unresolved" | "cycles" | "projects" | "rank-ablation"),
+            op @ ("stats" | "show" | "path" | "unresolved" | "cycles" | "projects" | "rank-ablation"
+            | "accuracy"),
             rest @ ..,
         ] => {
             let mut argv = vec![*op];

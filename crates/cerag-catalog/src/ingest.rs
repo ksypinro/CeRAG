@@ -575,7 +575,7 @@ pub fn ingest_with<S: SegmentStore>(
     let Processed {
         mut files,
         stats,
-        warnings,
+        mut warnings,
         skipped,
         scanned,
         hard_cap,
@@ -628,12 +628,14 @@ pub fn ingest_with<S: SegmentStore>(
     // The graph layer (BP-14): reused from an identical generation, else linked (incrementally).
     let mut graph_report = None;
     let graph: Vec<(String, Vec<String>)> = match &existing {
-        Some(e) if e.indexes.contains_key(crate::graph::GRAPH_INDEX) => {
-            [crate::graph::GRAPH_INDEX, crate::graph::GRAPH_CACHE_INDEX]
-                .iter()
-                .filter_map(|k| e.indexes.get(*k).map(|v| (k.to_string(), v.clone())))
-                .collect()
-        }
+        Some(e) if e.indexes.contains_key(crate::graph::GRAPH_INDEX) => [
+            crate::graph::GRAPH_INDEX,
+            crate::graph::GRAPH_CACHE_INDEX,
+            crate::graph::GRAPH_STATS_INDEX,
+        ]
+        .iter()
+        .filter_map(|k| e.indexes.get(*k).map(|v| (k.to_string(), v.clone())))
+        .collect(),
         _ => {
             let span = cerag_telemetry::spans::internal("index", "link");
             let _e = span.enter();
@@ -645,8 +647,19 @@ pub fn ingest_with<S: SegmentStore>(
                 ms = g.elapsed.as_millis() as u64,
                 "linked"
             );
+            // Regression alarms against the ref's previous generation (GRA-083).
+            if let Some(prev) = current
+                .as_ref()
+                .and_then(|s| catalog.generation(&s.generation).ok().flatten())
+            {
+                for a in crate::graph::regression_alarms(store, &prev, &g.summary) {
+                    tracing::warn!(alarm = %a, "graph statistics");
+                    warnings.push(a);
+                }
+            }
+            let entries = crate::graph::indexes(&g).to_vec();
             graph_report = Some(g);
-            crate::graph::indexes(&g).to_vec()
+            entries
         }
     };
     let mut indexes = BTreeMap::from([("lexical".to_string(), shards)]);
