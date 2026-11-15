@@ -72,6 +72,8 @@ pub enum CatalogError {
     Corrupt(String),
     /// An injected failure (tests).
     Injected(String),
+    /// Another backend failed (Postgres, BP-22).
+    Backend(String),
 }
 
 impl std::fmt::Display for CatalogError {
@@ -91,6 +93,7 @@ impl std::fmt::Display for CatalogError {
             CatalogError::NotFound(w) => write!(f, "not found: {w}"),
             CatalogError::Corrupt(w) => write!(f, "catalogue corrupt: {w}"),
             CatalogError::Injected(w) => write!(f, "injected failure: {w}"),
+            CatalogError::Backend(w) => write!(f, "catalogue backend: {w}"),
         }
     }
 }
@@ -456,6 +459,121 @@ impl Catalog {
                 out.extend(seen);
             }
             Ok(out)
+        })
+    }
+
+    /// Repositories with at least one generation, sorted.
+    pub fn repos(&self) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut stmt = c.prepare("SELECT DISTINCT repo FROM generation ORDER BY repo")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// A logical copy of the catalogue (INC-064), in a stable order.
+    pub fn export(&self) -> Result<crate::store::Dump> {
+        use crate::store::{DUMP_VERSION, Dump, DumpMove, DumpObservation, DumpRef};
+        let ids = self.all_generation_ids()?;
+        let mut generations = Vec::with_capacity(ids.len());
+        for id in &ids {
+            if let Some(g) = self.generation(id)? {
+                generations.push(g);
+            }
+        }
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT repo, ref_name, generation, version FROM ref_pointer ORDER BY repo, ref_name",
+            )?;
+            let refs = stmt
+                .query_map([], |r| {
+                    Ok(DumpRef {
+                        repo: r.get(0)?,
+                        ref_name: r.get(1)?,
+                        generation: r.get(2)?,
+                        version: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut stmt = c.prepare(
+                "SELECT repo, ref_name, from_gen, to_gen, reason, at FROM ref_history ORDER BY seq",
+            )?;
+            let history = stmt
+                .query_map([], |r| {
+                    Ok(DumpMove {
+                        repo: r.get(0)?,
+                        ref_name: r.get(1)?,
+                        from: r.get(2)?,
+                        to: r.get(3)?,
+                        reason: r.get(4)?,
+                        at: r.get::<_, i64>(5)? as u64,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut stmt =
+                c.prepare("SELECT repo, ref_name, commit_id, at FROM ref_observation ORDER BY seq")?;
+            let observations = stmt
+                .query_map([], |r| {
+                    Ok(DumpObservation {
+                        repo: r.get(0)?,
+                        ref_name: r.get(1)?,
+                        commit: r.get(2)?,
+                        at: r.get::<_, i64>(3)? as u64,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut stmt = c.prepare("SELECT generation, reason FROM gc_root ORDER BY generation")?;
+            let pins = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(Dump {
+                version: DUMP_VERSION,
+                generations,
+                refs,
+                history,
+                observations,
+                pins,
+            })
+        })
+    }
+
+    /// Loads a dump into this catalogue, which must be empty. One transaction: a failure leaves it empty.
+    pub fn import(&self, dump: &crate::store::Dump) -> Result<()> {
+        dump.verify()?;
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let n: i64 = tx.query_row("SELECT COUNT(*) FROM generation", [], |r| r.get(0))?;
+            if n > 0 {
+                return Err(CatalogError::Corrupt("a dump is restored only into an empty catalogue".into()));
+            }
+            for g in &dump.generations {
+                insert_generation(&tx, g)?;
+            }
+            for r in &dump.refs {
+                tx.execute(
+                    "INSERT INTO ref_pointer (repo, ref_name, generation, version) VALUES (?1, ?2, ?3, ?4)",
+                    params![r.repo, r.ref_name, r.generation, r.version],
+                )?;
+            }
+            for h in &dump.history {
+                tx.execute(
+                    "INSERT INTO ref_history (repo, ref_name, from_gen, to_gen, reason, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![h.repo, h.ref_name, h.from, h.to, h.reason, h.at as i64],
+                )?;
+            }
+            for o in &dump.observations {
+                tx.execute(
+                    "INSERT INTO ref_observation (repo, ref_name, commit_id, at) VALUES (?1, ?2, ?3, ?4)",
+                    params![o.repo, o.ref_name, o.commit, o.at as i64],
+                )?;
+            }
+            for (g, reason) in &dump.pins {
+                tx.execute("INSERT INTO gc_root (generation, reason) VALUES (?1, ?2)", params![g, reason])?;
+            }
+            tx.commit()?;
+            Ok(())
         })
     }
 

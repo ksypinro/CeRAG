@@ -16,6 +16,7 @@ path = "src/main.rs"
 blake3.workspace = true
 cerag-api.workspace = true
 cerag-context.workspace = true
+cerag-server.workspace = true
 cerag-cas.workspace = true
 cerag-catalog.workspace = true
 cerag-classify.workspace = true

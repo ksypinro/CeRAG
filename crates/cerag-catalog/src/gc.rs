@@ -5,8 +5,8 @@
 //! older than the grace period is deleted. The grace period protects an ingest in progress, whose
 //! objects are written before its generation is published.
 
-use crate::catalog::Catalog;
 use crate::manifest::{self, Entry};
+use crate::store::CatalogStore;
 use crate::{IndexError, Result};
 use cerag_cas::{SegmentKey, SegmentStore};
 use std::collections::BTreeSet;
@@ -45,8 +45,9 @@ pub struct GcReport {
     pub young: usize,
 }
 
-/// Runs one collection.
-pub fn collect<S: SegmentStore>(catalog: &Catalog, store: &S, policy: GcPolicy) -> Result<GcReport> {
+/// Runs one collection, over any catalogue backend and segment store: the local index, or a server's
+/// Postgres catalogue and object storage (BP-22).
+pub fn collect<S: SegmentStore>(catalog: &dyn CatalogStore, store: &S, policy: GcPolicy) -> Result<GcReport> {
     let keep = catalog.retained(policy.keep.max(1))?;
     let forgotten = catalog.forget_except(&keep)?;
     let mut live: BTreeSet<SegmentKey> = BTreeSet::new();

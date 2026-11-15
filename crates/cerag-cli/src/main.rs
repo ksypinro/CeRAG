@@ -9,7 +9,8 @@
 //! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
 //! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
 //! `cochange`; BP-17 adds `graph projects` and project arguments; BP-18 adds `graph rank-ablation`; BP-19
-//! adds `context`; BP-20 adds `validate`; BP-21 adds `graph accuracy`.
+//! adds `context`; BP-20 adds `validate`; BP-21 adds `graph accuracy`; BP-22 adds `catalog backup`,
+//! `catalog restore` and `rollback --extractor`.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -40,6 +41,14 @@ Commands:
                  Point a ref back at its previous (or the given) generation
   gc [--keep N] [--grace-secs S]
                  Delete generations and objects no ref still needs
+  rollback --extractor EXTRACTOR [--scope repo|all]
+                 Roll back every ref whose generation that extractor built
+  catalog backup FILE
+                 Write the catalogue as a dump file (segments stay in the store)
+  catalog restore FILE
+                 Load a dump into an empty catalogue (a fresh CERAG_HOME)
+  catalog migrate POSTGRES_URL
+                 Apply the server catalogue's schema migrations
   explain file FILE [--repo DIR] [--ref NAME] [--name REPO]
                  Say what an indexed file is and why: classes, rules, policy, findings
   explain edge FROM TO | explain rank QUERY PATH | explain absent PATH [--json]
@@ -183,6 +192,9 @@ fn run(args: &[&str]) -> ExitCode {
         ["generations", rest @ ..] => index_cmd::generations(rest),
         ["rollback", rest @ ..] => index_cmd::rollback(rest),
         ["gc", rest @ ..] => index_cmd::gc(rest),
+        ["catalog", "backup", rest @ ..] => index_cmd::backup(rest),
+        ["catalog", "restore", rest @ ..] => index_cmd::restore(rest),
+        ["catalog", "migrate", rest @ ..] => index_cmd::migrate(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["explain", op @ ("edge" | "rank" | "absent"), rest @ ..] => tools_cmd::explain(op, rest),
         ["show", rest @ ..] => explain_cmd::show(rest),

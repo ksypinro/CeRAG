@@ -1,5 +1,8 @@
 # Storage: Git access, segments, manifests and generations (BP-06)
 
+Server deployments keep the same index on Postgres and object storage: see
+[server-storage.md](server-storage.md) (BP-22).
+
 This page describes how CERAG stores an index on disk and how a generation is published, rolled back and
 collected. The decisions behind it are in [ADR 0011](adr/0011-git-access.md) (Git access) and
 [ADR 0012](adr/0012-segment-encoding.md) (segment encoding).

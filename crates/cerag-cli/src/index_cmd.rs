@@ -211,12 +211,42 @@ pub fn generations(args: &[&str]) -> ExitCode {
 
 /// `cerag rollback [PATH] --ref NAME [--to GENERATION] [--name REPO]`
 pub fn rollback(args: &[&str]) -> ExitCode {
-    let c = match parse(args, &["ref", "to"]) {
+    let c = match parse(args, &["ref", "to", "extractor", "scope"]) {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
+    // Every ref whose generation an extractor built, in this repository or all (INC-061).
+    if let Some(extractor) = c.get("extractor") {
+        let idx = match open() {
+            Ok(i) => i,
+            Err(e) => return fail(e),
+        };
+        let repos = match c.get("scope") {
+            Some("all") => Vec::new(),
+            None | Some("repo") => match c.repo_name() {
+                Ok(n) => vec![n],
+                Err(e) => return fail(e),
+            },
+            Some(s) => return fail(format!("--scope is repo or all, not `{s}`")),
+        };
+        let start = std::time::Instant::now();
+        return match cerag_catalog::rollback_extractor(&idx.catalog, &repos, extractor) {
+            Ok(moved) => {
+                for (repo, r, from, to) in &moved {
+                    println!("{repo} {r}: {from} -> {to}");
+                }
+                println!(
+                    "{} refs rolled back in {:.1} ms",
+                    moved.len(),
+                    start.elapsed().as_secs_f64() * 1000.0
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
     let Some(ref_name) = c.get("ref") else {
-        return fail("rollback needs --ref NAME");
+        return fail("rollback needs --ref NAME, or --extractor EXTRACTOR [--scope repo|all]");
     };
     let (repo_name, idx) = match (c.repo_name(), open()) {
         (Ok(n), Ok(i)) => (n, i),
@@ -274,4 +304,98 @@ pub fn gc(args: &[&str]) -> ExitCode {
         }
         Err(e) => fail(e),
     }
+}
+
+/// `cerag catalog backup FILE`: the catalogue as a dump file (INC-064). Segments are not copied: they are
+/// content-addressed, and server deployments keep them in versioned object storage.
+pub fn backup(args: &[&str]) -> ExitCode {
+    let c = match parse(args, &[]) {
+        Ok(c) => c,
+        Err(e) => return fail(e),
+    };
+    if c.path == std::path::Path::new(".") {
+        return fail("usage: cerag catalog backup FILE");
+    }
+    let idx = match open() {
+        Ok(i) => i,
+        Err(e) => return fail(e),
+    };
+    let dump = match idx.catalog.export() {
+        Ok(d) => d,
+        Err(e) => return fail(e),
+    };
+    let bytes = match serde_json::to_vec(&dump) {
+        Ok(b) => b,
+        Err(e) => return fail(e),
+    };
+    let tmp = c.path.with_extension("partial");
+    if let Err(e) = std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &c.path)) {
+        return fail(format!("{}: {e}", c.path.display()));
+    }
+    println!(
+        "{}: {} generations, {} refs, {} history entries, {} pins ({} bytes)",
+        c.path.display(),
+        dump.generations.len(),
+        dump.refs.len(),
+        dump.history.len(),
+        dump.pins.len(),
+        bytes.len()
+    );
+    ExitCode::SUCCESS
+}
+
+/// `cerag catalog restore FILE`: loads a dump into an empty catalogue (a fresh `$CERAG_HOME`).
+pub fn restore(args: &[&str]) -> ExitCode {
+    let c = match parse(args, &[]) {
+        Ok(c) => c,
+        Err(e) => return fail(e),
+    };
+    if c.path == std::path::Path::new(".") {
+        return fail("usage: cerag catalog restore FILE");
+    }
+    let dump: cerag_catalog::Dump = match std::fs::read(&c.path)
+        .map_err(|e| e.to_string())
+        .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
+    {
+        Ok(d) => d,
+        Err(e) => return fail(format!("{}: {e}", c.path.display())),
+    };
+    let idx = match open() {
+        Ok(i) => i,
+        Err(e) => return fail(e),
+    };
+    match idx.catalog.import(&dump) {
+        Ok(()) => {
+            println!(
+                "restored {} generations and {} refs; segments come from the store (rebuild missing ones with `cerag index`)",
+                dump.generations.len(),
+                dump.refs.len()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// `cerag catalog migrate URL`: applies the server catalogue's schema migrations to Postgres (BP-22).
+/// Safe to run from several processes at once: migrations take an advisory lock.
+pub fn migrate(args: &[&str]) -> ExitCode {
+    let [url] = args else {
+        return fail("usage: cerag catalog migrate POSTGRES_URL");
+    };
+    let mut client = match postgres_client(url) {
+        Ok(c) => c,
+        Err(e) => return fail(e),
+    };
+    match cerag_server::pg::migrate(&mut client) {
+        Ok(v) => {
+            println!("catalogue schema at version {v}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
+}
+
+fn postgres_client(url: &str) -> Result<cerag_server::pg::Client, String> {
+    cerag_server::pg::Client::connect(url, cerag_server::pg::NoTls).map_err(|e| e.to_string())
 }

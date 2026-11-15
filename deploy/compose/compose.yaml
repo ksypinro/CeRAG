@@ -1,0 +1,62 @@
+# Local server storage for development and the BP-22 tests: the generation catalogue on Postgres and
+# segments in MinIO (S3-compatible). Nothing here is for production; hosted deployments use
+# deploy/helm/cerag with a managed Postgres and object storage.
+#
+#   docker compose -f deploy/compose/compose.yaml up -d
+#   export CERAG_TEST_POSTGRES="host=localhost port=5432 user=cerag password=cerag dbname=cerag"
+#   export CERAG_TEST_S3="http://localhost:9000,cerag,cerag-secret,cerag"
+#   cargo test -p cerag-server
+#
+# Postgres archives its write-ahead log to a volume every 60 seconds at most (archive_timeout), so a
+# point-in-time restore loses at most that much (NFR-032: recovery point at most 5 minutes).
+# MinIO keeps every object version once versioning is enabled on the bucket (INC-064).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: cerag
+      POSTGRES_PASSWORD: cerag
+      POSTGRES_DB: cerag
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=60
+      - -c
+      - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - wal-archive:/wal-archive
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cerag -d cerag"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: cerag
+      MINIO_ROOT_PASSWORD: cerag-secret
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - objects:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgdata:
+  wal-archive:
+  objects:
