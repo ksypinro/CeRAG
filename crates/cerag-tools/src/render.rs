@@ -453,6 +453,41 @@ pub fn item(out: &mut String, it: &Item) {
                 let _ = writeln!(out, "    owners {}", owners.join(" "));
             }
         }
+        Data::Context(c) => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!("{} · {} · {} · {}", c.item_kind, c.level, c.category, c.tier)
+                )
+            );
+            if !c.name.is_empty() {
+                let _ = writeln!(out, "    {}", c.name);
+            }
+            for l in c.text.lines() {
+                let _ = writeln!(out, "       | {l}");
+            }
+            if !c.similar.is_empty() {
+                let _ = writeln!(out, "    similar code at {} other locations", c.similar.len());
+            }
+        }
+        Data::Candidate(c) => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(
+                    it,
+                    &format!(
+                        "{} · omitted ({}) · {} · ~{} tokens",
+                        c.item_kind, c.excluded, c.category, c.tokens
+                    )
+                )
+            );
+            if !c.name.is_empty() {
+                let _ = writeln!(out, "    {}", c.name);
+            }
+        }
         Data::Owner { owner, files, rule } => {
             let _ = writeln!(
                 out,
@@ -496,6 +531,12 @@ fn scope_line(e: &Envelope) -> String {
 
 /// The whole envelope.
 pub fn envelope(e: &Envelope) -> String {
+    // A context pack is its own rendering, in the format the call asked for (CTX-041).
+    if let Some(p) = &e.pack
+        && !p.text.is_empty()
+    {
+        return p.text.clone();
+    }
     let mut out = String::new();
     let _ = writeln!(out, "{}", scope_line(e));
     if let Some(r) = &e.route {

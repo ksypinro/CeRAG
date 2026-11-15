@@ -119,6 +119,7 @@ measured.
 - Importance uses resolved edges only, so languages whose references resolve to candidates
   (dynamically typed Tier 2 languages) get little ranking signal.
 - `search` does not use importance or personalised ranking yet; GRA-092 lists it as a signal for
-  `search` and context expansion (BP-19), gated by the same ablation.
+  `search`, gated by the same ablation. Context packs (BP-19) use node importance as centrality in
+  their utility, not personalised ranking.
 - Symbol-level personalised ranking is not computed: the walk is over files, and symbols within a
   file are ordered by global importance.

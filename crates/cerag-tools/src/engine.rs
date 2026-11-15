@@ -98,6 +98,8 @@ pub struct Engine {
     pub repos: Vec<RepoTarget>,
     /// Always answer from a live scan of the working tree, ignoring the index (CLI `--worktree`).
     pub live_only: bool,
+    /// Context expansion rules (BP-19); `None`: `CERAG_CONTEXT_RULES`, else the compiled-in file.
+    pub context_rules: Option<Arc<cerag_context::Rules>>,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
     shards: crate::view::ShardCache,
@@ -150,6 +152,7 @@ impl Engine {
             policy: FreshnessPolicy::default(),
             repos,
             live_only: false,
+            context_rules: None,
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),
             shards: Default::default(),

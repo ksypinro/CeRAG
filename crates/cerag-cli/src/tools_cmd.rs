@@ -158,7 +158,10 @@ fn execute(p: &Parsed, tool: &str, args: Value) -> ExitCode {
             Err(e) => return fail(e),
         },
     };
-    let r = api.call(tool, &args, &CallContext::default(), None);
+    print(p, api.call(tool, &args, &CallContext::default(), None))
+}
+
+fn print(p: &Parsed, r: cerag_api::Response) -> ExitCode {
     if p.json {
         println!("{}", serde_json::to_string(&r.structured).unwrap_or_default());
     } else if r.is_error {
@@ -310,6 +313,24 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             "symbol",
             "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--project P] [--limit N] [--json]",
         ),
+        "context_pack" => (
+            &[
+                ("--class", "task_class", Kind::Str),
+                ("--seed", "seeds", Kind::List),
+                ("--focus", "focus", Kind::List),
+                ("--budget", "budget_tokens", Kind::Int),
+                ("--format", "format", Kind::Str),
+                ("--family", "model_family", Kind::Str),
+                ("--window", "context_window", Kind::Int),
+                ("--snapshot", "snapshot", Kind::Str),
+                ("--manifest", "manifest", Kind::Bool),
+                ("--rules", "__rules", Kind::Str),
+            ],
+            "task",
+            "cerag context [TASK] [--class T1-T6] [--seed ID|PATH|CITATION|key:NAME|diff:REV]... [--focus PATH]... \
+[--budget TOKENS] [--format markdown|tagged|json] [--family generic|claude|gpt|gemini] [--window TOKENS] \
+[--snapshot TOKEN] [--manifest] [--rules FILE] [--json]",
+        ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };
     // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.
@@ -390,6 +411,28 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
     if tool == "outline" && !p.args.contains_key("path") {
         eprintln!("cerag: a path is required\n{usage}");
         return ExitCode::from(2);
+    }
+    if tool == "context_pack" && !p.args.contains_key("task") && !p.args.contains_key("seeds") {
+        eprintln!("cerag: a task or a --seed is required\n{usage}");
+        return ExitCode::from(2);
+    }
+    // Another rule file is evaluated in this process, never by a daemon with its own rules (CTX-015).
+    if let Some(path) = p.args.remove("__rules") {
+        let path = PathBuf::from(path.as_str().unwrap_or_default());
+        let rules = match cerag_context::Rules::load(&path) {
+            Ok(r) => r,
+            Err(e) => return fail(e.to_string()),
+        };
+        let mut api = match api(&p) {
+            Ok(a) => a,
+            Err(e) => return fail(e),
+        };
+        match std::sync::Arc::get_mut(&mut api.engine) {
+            Some(e) => e.context_rules = Some(std::sync::Arc::new(rules)),
+            None => return fail("the engine is shared; run without a daemon"),
+        }
+        let args = Value::Object(p.args.clone());
+        return print(&p, api.call(tool, &args, &CallContext::default(), None));
     }
     let args = Value::Object(p.args.clone());
     execute(&p, tool, args)

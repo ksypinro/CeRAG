@@ -1,6 +1,7 @@
 //! The read tools, their pinned definitions, and dispatch (TOOL-001, TOOL-002, TOOL-020, TOOL-042,
 //! TOOL-066).
 
+mod context_pack;
 mod dependencies;
 pub(crate) mod graph_common;
 mod graph_tool;
@@ -21,10 +22,12 @@ use crate::engine::{CallContext, Engine};
 use crate::envelope::{Envelope, ErrorCode, ToolError};
 use serde_json::{Value, json};
 
+pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, context_pack_with};
+
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.3.0";
+pub const TOOLS_VERSION: &str = "1.4.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -88,6 +91,7 @@ fn table() -> Vec<(ToolDef, Run)> {
         (dependencies::def(), dependencies::run as Run),
         (tests_tool::def(), tests_tool::run as Run),
         (impact::def(), impact::run as Run),
+        (context_pack::def(), context_pack::run as Run),
         (index_status::def(), index_status::run as Run),
     ]
 }

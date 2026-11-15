@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// The version of the link step's output. It is part of every memo key and of the extractor recorded on
 /// each edge (GRA-003).
-pub const LINK_VERSION: u32 = 4;
+pub const LINK_VERSION: u32 = 5;
 
 /// The extractor recorded on edges.
 pub fn extractor() -> String {

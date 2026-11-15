@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// Format version of a stored [`LinkTable`]. It changes with the table's layout; [`crate::LINK_VERSION`]
 /// changes with what the link step computes (and keys its caches).
-pub const TABLE_VERSION: u32 = 5;
+pub const TABLE_VERSION: u32 = 6;
 
 /// Counts for a link.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +175,8 @@ pub struct LinkTable {
     pub configures: Vec<crate::docs::ConfigUse>,
     /// Importance of files and nodes (ING-051, BP-18).
     pub importance: crate::rank::Importance,
+    /// Near-duplicate clusters (ING-052, BP-19).
+    pub similar: crate::similar::Similarity,
     /// Repository feature-flag overrides from `.cerag.yaml` (query-time flags read them).
     pub flags: std::collections::BTreeMap<String, bool>,
     /// Counts.
@@ -416,6 +418,7 @@ impl LinkTable {
             projects: Default::default(),
             configures: Vec::new(),
             importance: Default::default(),
+            similar: Default::default(),
             flags: Default::default(),
             stats,
             index: HashMap::new(),

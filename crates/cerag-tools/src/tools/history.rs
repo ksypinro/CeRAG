@@ -401,7 +401,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
 const DIFF_COMMITS: usize = 300;
 
 /// Parses an old version of a file in this process, with a time limit.
-fn parse_blob(path: &str, bytes: &[u8]) -> Option<cerag_facts::FactSegment> {
+pub(super) fn parse_blob(path: &str, bytes: &[u8]) -> Option<cerag_facts::FactSegment> {
     let reg = cerag_parse::Registry::builtin();
     let lang = reg.detect(path, Some(bytes), &cerag_parse::Overrides::default())?;
     let opts = cerag_parse::ExtractOptions {

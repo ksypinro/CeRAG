@@ -23,6 +23,7 @@ cerag-classify = { path = "crates/cerag-classify" }
 cerag-facts = { path = "crates/cerag-facts" }
 cerag-lexical = { path = "crates/cerag-lexical" }
 cerag-link = { path = "crates/cerag-link" }
+cerag-context = { path = "crates/cerag-context" }
 cerag-history = { path = "crates/cerag-history" }
 cerag-projects = { path = "crates/cerag-projects" }
 cerag-daemon = { path = "crates/cerag-daemon" }

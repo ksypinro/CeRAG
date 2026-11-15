@@ -145,7 +145,7 @@ exited:
       - "DOCUMENTS edges come from Markdown links and code spans; reStructuredText and AsciiDoc are not chunked. Headings are stored as facts sections, not symbols: ING-022's symbol vocabulary has no section kind"
       - "Facts version 3 and link format 4 make the first index after upgrading re-parse and re-link everything; older graphs read as absent until then"
   - phase: BP-18
-    merged: pending
+    merged: 2026-11-15
     open_items:
       - "Personalised-ranking ablation recorded on this repository's history only (22 queries; Rust). Flag on, recall@20 is 0.241 and MRR 0.469 against 0.068 and 0.122 without it. The flag-on formula was changed after the first measurement (recall@20 0.170, MRR 0.351), on the same small set, so held-out confirmation on the pilot repositories (D12) is still needed. Homebrew/brew was tried and is not usable: its Ruby graph has 4 resolved file-to-file edges"
       - "Rankings have not been reviewed by pilot-repository owners (D12). Co-change is the proxy for relevance"
@@ -154,3 +154,14 @@ exited:
       - "`search` and context expansion do not use importance or personalised ranking yet (GRA-092 lists both; context expansion is BP-19). The recency and inbound-reference signals from BP-09's open items remain for `search`"
       - "Importance uses resolved edges only: languages whose references resolve as candidates get little signal. Personalised ranking is over files; symbols within a file use global importance"
       - "Map usefulness on T1 and T2 tasks (the card's fallback) needs model runs: deferred since BP-13"
+  - phase: BP-19
+    merged: pending
+    open_items:
+      - "Latency met with a wide margin: p95 94 ms for packs that fill 16,000 tokens (32 seeds, T3) at 14,726 files, 218 ms when the router seeds from task text. Single-seed packs are small (about 1,000 to 1,800 tokens) on these corpora. A class M repository (100,000 files) is not measured"
+      - "Context recall and precision on T2 and T3 (the card's second exit criterion) are BP-21's measurement and need labelled tasks and model runs, deferred under the cost cap"
+      - "Utility weights, category reserves and level values are the specification's defaults, untuned: tuning needs utilisation data (CTX-052, BP-34). The candidate-edge rules (at most three targets per site, no hubs, relevance ×0.3) and layout-based elision were chosen by reading packs from this repository, not by evaluation"
+      - "Not assembled: history and discussion items (CTX-014; the 5% reserve is redistributed), API-operation seeds (no API graph), replacement of generated code by its source (no GENERATED_FROM edges), vendored copies as package references (they are shown by name)"
+      - "Tokenizers are the per-family estimates and caller callbacks; exact tokenizers and provider counting endpoints arrive with BP-29. The budget property test covers the four estimators and two callbacks"
+      - "`context_pack` is in the full profile only: the core profile has no room (2,999 of 3,000 tokens). Whether it should replace a core tool needs the tool-selection evaluation with model runs"
+      - "Session accounting counts context packs only; other tools' results are not visible to the snapshot token (CTX-070 says as far as CERAG can observe)"
+      - "Near-duplicate fingerprints made FACTS_VERSION 4 and LINK_VERSION 5: the first index after upgrading re-parses and re-links everything"

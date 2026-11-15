@@ -1,0 +1,118 @@
+# Context assembler expansion rules and budget policy (BP-19, CTX-010 to CTX-015, CTX-032, CTX-036).
+#
+# Rules are data: change this file, run `cerag context --rules FILE` (or set CERAG_CONTEXT_RULES) and
+# evaluate, without a release. `version` changes whenever the meaning of a field changes.
+#
+# A step follows one relation from a seed:
+#   edge      the relation (see docs/context.md for the list)
+#   depth     steps along the same relation (default 1)
+#   render    the richest representation allowed: full, elided, snippet, signature or name
+#   max       most items the step adds per seed (default 8)
+#   priority  multiplies the utility of what the step adds
+#
+# Task-class overrides change a seed kind's steps: `only` keeps the named relations, `add` appends
+# steps, and an edge name with fields changes that step's fields.
+
+version: 1
+
+limits:
+  max_candidates: 400
+  max_depth: 3
+  # Used symbols of an item shown with its body, added at signature level (CTX-033).
+  uses_per_item: 8
+
+# Symbols in the top 0.5% by inbound uses, and with at least `hub_min_uses`, are hubs: shown by
+# signature only and never expanded (CTX-013).
+hub_threshold_percentile: 99.5
+hub_min_uses: 25
+
+seed_kinds:
+  function:
+    - { edge: ENCLOSED_BY,     render: elided,    priority: 0.9 }
+    - { edge: CALLS,           render: signature, max: 12, priority: 0.6 }
+    - { edge: CALLED_BY,       render: snippet,   max: 3,  priority: 0.5 }
+    - { edge: SIGNATURE_TYPES, render: elided,    max: 6,  priority: 0.55 }
+    - { edge: TESTED_BY,       render: snippet,   max: 2,  priority: 0.5 }
+    - { edge: READS_CONFIG,    render: snippet,   max: 4,  priority: 0.4 }
+    - { edge: OVERRIDES,       render: signature, max: 2,  priority: 0.6 }
+  type:
+    - { edge: CONTAINS,        render: signature, max: 30, priority: 0.7 }
+    - { edge: SUPERTYPES,      render: elided,    max: 4,  priority: 0.6 }
+    - { edge: SUBTYPES,        render: signature, max: 6,  priority: 0.45 }
+    - { edge: INSTANTIATED_BY, render: snippet,   max: 4,  priority: 0.45 }
+    - { edge: TESTED_BY,       render: snippet,   max: 2,  priority: 0.5 }
+  file:
+    - { edge: IMPORTS,         render: name,      max: 20, priority: 0.35 }
+    - { edge: IMPORTED_BY,     render: name,      max: 20, priority: 0.35 }
+    - { edge: OWNERS,          render: snippet,   max: 1,  priority: 0.3 }
+    - { edge: TESTED_BY,       render: signature, max: 4,  priority: 0.45 }
+  config:
+    - { edge: READERS,         render: snippet,   max: 8,  priority: 0.6 }
+    - { edge: DOCUMENTED_BY,   render: snippet,   max: 2,  priority: 0.4 }
+  test:
+    - { edge: TESTS,           render: elided,    max: 4,  priority: 0.7 }
+    - { edge: ENCLOSED_BY,     render: signature, priority: 0.6 }
+    - { edge: CALLS,           render: signature, max: 8,  priority: 0.45 }
+  other:
+    - { edge: ENCLOSED_BY,     render: signature, priority: 0.7 }
+    - { edge: REFERENCED_BY,   render: snippet,   max: 4,  priority: 0.45 }
+
+task_class_overrides:
+  # T1 search and navigation: nothing beyond the enclosing unit.
+  T1:
+    only: [ENCLOSED_BY, TESTS]
+  # T2 explanation: the data path down, and the documentation.
+  T2:
+    CALLS: { depth: 2 }
+    add:
+      - { edge: DOCUMENTED_BY, render: snippet, max: 2, priority: 0.4 }
+  # T3 impact analysis: reverse references, subtypes, tests and owners, deeper.
+  T3:
+    CALLED_BY: { depth: 3, max: 50 }
+    TESTED_BY: { max: 20 }
+    SUBTYPES: { max: 20 }
+    add:
+      - { edge: REFERENCED_BY, render: snippet, max: 20, priority: 0.45 }
+      - { edge: OVERRIDDEN_BY, render: signature, max: 10, priority: 0.5 }
+      - { edge: OWNERS, render: snippet, max: 1, priority: 0.3 }
+  # T4 review: callers, tests, owners of the changed code.
+  T4:
+    CALLED_BY: { max: 10 }
+    TESTED_BY: { max: 6 }
+    add:
+      - { edge: OWNERS, render: snippet, max: 1, priority: 0.3 }
+  # T5 debugging: the call path upward and configuration.
+  T5:
+    CALLED_BY: { depth: 3, max: 12 }
+    READS_CONFIG: { max: 8 }
+  # T6 change: T3 at shallow depth, plus conventions to copy.
+  T6:
+    CALLED_BY: { max: 8 }
+    TESTED_BY: { max: 2, render: full }
+    add:
+      - { edge: SIBLING_IMPL, render: snippet, max: 2, priority: 0.4 }
+      - { edge: OVERRIDDEN_BY, render: signature, max: 4, priority: 0.4 }
+
+budget:
+  # Category reserves, as shares of the budget (CTX-032). Unused reserve is redistributed.
+  reserves:
+    seeds: 0.45
+    definitions: 0.20
+    usages: 0.12
+    tests: 0.10
+    config_docs: 0.08
+    history: 0.05
+  # The value of each representation, as a share of an item's utility (CTX-031).
+  levels:
+    full: 1.0
+    elided: 0.75
+    signature: 0.4
+    name: 0.1
+  # Relevance kept per step from the seed.
+  depth_decay: 0.7
+  # Candidates below this utility are not included.
+  min_utility: 0.02
+  # Most omitted candidates listed with handles at the end of the pack (CTX-035).
+  overflow_entries: 20
+  # Files longer than this are never shown in full.
+  max_full_file_lines: 300

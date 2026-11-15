@@ -31,6 +31,17 @@
       "format": "uint64",
       "minimum": 0
     },
+    "pack": {
+      "description": "The pack header, for `context_pack` (BP-19).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PackHeader"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "results": {
       "description": "Labelled results.",
       "type": "array",
@@ -81,6 +92,99 @@
     "notes"
   ],
   "$defs": {
+    "ContextItem": {
+      "description": "One item of a context pack (BP-19, CTX-031, CTX-050).",
+      "type": "object",
+      "properties": {
+        "category": {
+          "description": "Budget category: `seeds`, `definitions`, `usages`, `tests`, `config_docs` or `history`.",
+          "type": "string"
+        },
+        "elided": {
+          "description": "Regions left out, with their lines.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Elided"
+          }
+        },
+        "end_line": {
+          "description": "Last line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item_kind": {
+          "description": "`file`, a symbol kind, `use`, `config`, `doc`, `owner` or `lines`.",
+          "type": "string"
+        },
+        "labels": {
+          "description": "Labels: `candidate edge`, `hub`, `generated`, `vendored`, `in focus`, `content withheld`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "level": {
+          "description": "Representation: `full`, `elided`, `signature` or `name`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "The rule that added it: `seed`, `<seed kind>.<EDGE>`, `uses` or `required`.",
+          "type": "string"
+        },
+        "similar": {
+          "description": "Citations of near-duplicate code elsewhere (CTX-022).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start_line": {
+          "description": "First line (0: the whole file).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "description": "Content lines without gutters, redacted and display-safe; elided regions are marker lines.",
+          "type": "string"
+        },
+        "tier": {
+          "description": "The weakest tier on the path from the seed.",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Tokens of the item as rendered in the pack.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line",
+        "item_kind",
+        "name",
+        "level",
+        "category",
+        "tier",
+        "rule",
+        "text",
+        "elided",
+        "similar",
+        "labels",
+        "tokens"
+      ]
+    },
     "Data": {
       "description": "The payload of a result (TOOL-008). Repository-derived strings appear only here.",
       "oneOf": [
@@ -1050,6 +1154,34 @@
           ]
         },
         {
+          "description": "An item of a context pack (BP-19).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "context"
+            }
+          },
+          "$ref": "#/$defs/ContextItem",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A candidate a context pack left out (BP-19).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "candidate"
+            }
+          },
+          "$ref": "#/$defs/PackCandidate",
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "An owner of affected code (BP-16).",
           "type": "object",
           "properties": {
@@ -1261,6 +1393,181 @@
           "type": "string",
           "const": "gemini"
         }
+      ]
+    },
+    "PackCandidate": {
+      "description": "A candidate a context pack left out (CTX-035, CTX-050): the overflow, and with `manifest` every\nexcluded candidate. Its citation is the handle to fetch it.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "description": "Budget category.",
+          "type": "string"
+        },
+        "end_line": {
+          "description": "Last line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "excluded": {
+          "description": "Why it was left out: `budget`, `covered by ...`, `near-duplicate of ...`, `merged into ...`,\n`below the utility threshold`.",
+          "type": "string"
+        },
+        "item_kind": {
+          "description": "Kind.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "The rule that added it.",
+          "type": "string"
+        },
+        "start_line": {
+          "description": "First line (0: the whole file).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tier": {
+          "description": "Tier.",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Tokens of its cheapest representation.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line",
+        "item_kind",
+        "name",
+        "category",
+        "rule",
+        "tier",
+        "tokens",
+        "excluded"
+      ]
+    },
+    "PackHeader": {
+      "description": "The header of a context pack (BP-19, CTX-043): `context_pack` results only.",
+      "type": "object",
+      "properties": {
+        "budget_tokens": {
+          "description": "Requested budget.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "candidates": {
+          "description": "Candidates considered.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ceiling_tokens": {
+          "description": "The effective-context ceiling the session is measured against.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "changed": {
+          "description": "Files of that snapshot whose content changed since; each is a result with reason `changed`.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "format": {
+          "description": "Format of the rendered pack.",
+          "type": "string"
+        },
+        "generation_changed": {
+          "description": "The `snapshot` passed in named another generation.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Pack id, a hash of the inputs, the generation and the rules (CTX-051).",
+          "type": "string"
+        },
+        "included": {
+          "description": "Items included.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "near_empty": {
+          "description": "The focus files already hold what the task needs; the pack is near-empty (CTX-075).",
+          "type": "boolean"
+        },
+        "omitted": {
+          "description": "Candidates left out.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "removed": {
+          "description": "Files of that snapshot no longer in the graph.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rules": {
+          "description": "Rule-file version and hash.",
+          "type": "string"
+        },
+        "session_tokens": {
+          "description": "Session tokens retrieved through packs, this one included (CTX-070).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "snapshot": {
+          "description": "Signed snapshot token: pass it as `snapshot` to the next `context_pack` call (CTX-004).",
+          "type": "string"
+        },
+        "task_class": {
+          "description": "Task class.",
+          "type": "string"
+        },
+        "tokenizer": {
+          "description": "Tokenizer that measured it.",
+          "type": "string"
+        },
+        "used_tokens": {
+          "description": "Tokens of the rendered pack, by `tokenizer`.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "task_class",
+        "format",
+        "budget_tokens",
+        "used_tokens",
+        "tokenizer",
+        "candidates",
+        "included",
+        "omitted",
+        "snapshot",
+        "generation_changed",
+        "changed",
+        "removed",
+        "session_tokens",
+        "ceiling_tokens",
+        "near_empty",
+        "rules"
       ]
     },
     "QueryClass": {

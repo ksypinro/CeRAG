@@ -58,3 +58,7 @@
 {"query": "Which projects in this monorepo use lodash, and at what version?", "tool": "dependencies", "args": {"target": "lodash", "direction": "in"}}
 {"query": "List the packages the billing service depends on, with versions and licences", "tool": "dependencies", "args": {"target": "services/billing"}}
 {"query": "Search for the retry policy only inside the payments project", "tool": "search", "args": {"query": "retry policy", "paths": ["payments"]}}
+{"query": "Give me everything I need to understand how checkout prices a cart, in at most 8k tokens", "tool": "context_pack", "args": {"task": "how checkout prices a cart", "seeds": ["app/service.py#checkout"], "budget_tokens": 8000}}
+{"query": "Assemble context for reviewing the changes since main", "tool": "context_pack", "args": {"task": "review the changes", "task_class": "T4", "seeds": ["diff:main"]}}
+{"query": "I'm about to add pagination to the list endpoint; collect the relevant code, callers and tests", "tool": "context_pack", "args": {"task": "add pagination to the list endpoint", "task_class": "T6"}}
+{"query": "Build a 16k-token context for debugging why DATABASE_URL is ignored", "tool": "context_pack", "args": {"task": "why DATABASE_URL is ignored", "task_class": "T5", "seeds": ["key:DATABASE_URL"], "budget_tokens": 16000}}
