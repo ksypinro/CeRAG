@@ -193,7 +193,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["doctor", rest @ ..] => doctor_cmd::doctor(rest),
         [
             "graph",
-            op @ ("stats" | "show" | "path" | "unresolved" | "cycles" | "projects"),
+            op @ ("stats" | "show" | "path" | "unresolved" | "cycles" | "projects" | "rank-ablation"),
             rest @ ..,
         ] => {
             let mut argv = vec![*op];

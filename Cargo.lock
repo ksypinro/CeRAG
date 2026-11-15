@@ -343,6 +343,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-cas",
+ "cerag-core",
  "cerag-facts",
  "cerag-parse",
  "cerag-projects",
@@ -350,6 +351,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]

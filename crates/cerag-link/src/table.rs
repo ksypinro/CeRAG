@@ -6,6 +6,10 @@ use cerag_facts::SymbolKind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Format version of a stored [`LinkTable`]. It changes with the table's layout; [`crate::LINK_VERSION`]
+/// changes with what the link step computes (and keys its caches).
+pub const TABLE_VERSION: u32 = 5;
+
 /// Counts for a link.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkStats {
@@ -131,7 +135,7 @@ pub struct Flow {
 }
 
 /// The link table of one generation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LinkTable {
     /// Format version.
     pub version: u32,
@@ -169,6 +173,10 @@ pub struct LinkTable {
     pub projects: cerag_projects::ProjectGraph,
     /// Configuration keys used by code (`CONFIGURES`, BP-17).
     pub configures: Vec<crate::docs::ConfigUse>,
+    /// Importance of files and nodes (ING-051, BP-18).
+    pub importance: crate::rank::Importance,
+    /// Repository feature-flag overrides from `.cerag.yaml` (query-time flags read them).
+    pub flags: std::collections::BTreeMap<String, bool>,
     /// Counts.
     pub stats: LinkStats,
     #[serde(skip)]
@@ -290,6 +298,14 @@ impl LinkTable {
             .unwrap_or("")
     }
 
+    /// A repository flag: its `.cerag.yaml` override, else its registered default.
+    pub fn flag(&self, name: &str) -> bool {
+        self.flags
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| cerag_core_flag_default(name))
+    }
+
     /// The project index of a file, in [`Self::projects`].
     pub fn project_index(&self, file: u32) -> Option<u32> {
         self.files
@@ -381,7 +397,7 @@ impl LinkTable {
             .filter(|&&t| t == tier_code(Tier::Candidate))
             .count() as u32;
         let mut t = LinkTable {
-            version: crate::model::LINK_VERSION,
+            version: TABLE_VERSION,
             extractor,
             files,
             nodes,
@@ -399,6 +415,8 @@ impl LinkTable {
             ownership: Default::default(),
             projects: Default::default(),
             configures: Vec::new(),
+            importance: Default::default(),
+            flags: Default::default(),
             stats,
             index: HashMap::new(),
         };
@@ -417,4 +435,8 @@ impl LinkTable {
         t.stats.import_cycles = t.cycles.len() as u32;
         t.with_index()
     }
+}
+
+fn cerag_core_flag_default(name: &str) -> bool {
+    cerag_core::flags::spec(name).map(|s| s.default).unwrap_or(false)
 }

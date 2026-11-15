@@ -16,6 +16,7 @@ pub mod docs;
 pub mod model;
 pub mod modules;
 pub mod owners;
+pub mod rank;
 pub mod resolve;
 pub mod summary;
 pub mod symtab;
@@ -433,6 +434,14 @@ pub fn link<S: SegmentStore>(
     t.ownership = owners::evaluate(&t.files, manifests);
     t.projects = project_graph.clone();
     t.configures = configures;
+    // 8. Importance (ING-051).
+    let rank_started = Instant::now();
+    t.importance = rank::compute(&t);
+    tracing::debug!(
+        elapsed_ms = rank_started.elapsed().as_millis() as u64,
+        rounds = ?t.importance.rounds,
+        "importance"
+    );
     Ok(LinkReport {
         table: t,
         resolved_files,
@@ -457,7 +466,9 @@ pub fn store_table<S: SegmentStore>(store: &S, t: &LinkTable) -> Result<SegmentK
 /// new index instead of failing.
 pub fn load_table<S: SegmentStore>(store: &S, key: &SegmentKey) -> Result<Option<LinkTable>, LinkError> {
     match store.get::<LinkTable>(key) {
-        Ok(t) => Ok(t.map(LinkTable::with_index).filter(|t| t.version == LINK_VERSION)),
+        Ok(t) => Ok(t
+            .map(LinkTable::with_index)
+            .filter(|t| t.version == table::TABLE_VERSION)),
         Err(cerag_cas::CasError::Codec(_)) => Ok(None),
         Err(e) => Err(e.into()),
     }

@@ -12,9 +12,11 @@ repository.workspace = true
 blake3.workspace = true
 ignore.workspace = true
 cerag-cas.workspace = true
+cerag-core.workspace = true
 cerag-facts.workspace = true
 cerag-projects.workspace = true
 serde.workspace = true
+tracing.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

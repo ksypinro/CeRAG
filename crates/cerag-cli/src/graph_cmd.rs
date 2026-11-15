@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cerag graph stats|show NAME|path FROM TO|unresolved|cycles|projects [PROJECT] [--repo DIR] [--name REPO] \
-[--ref REF] [--depth N] [--limit N]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
+[--ref REF] [--depth N] [--limit N] [--max-files N]; for callers, callees, hierarchy and imports use `cerag graph SYMBOL --relation R`";
 
 struct Args {
     op: String,
@@ -21,6 +21,7 @@ struct Args {
     depth: u32,
     min_tier: Tier,
     limit: usize,
+    max_files: usize,
 }
 
 fn parse(argv: &[&str]) -> Result<Args, String> {
@@ -35,6 +36,7 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
         depth: 1,
         min_tier: Tier::Candidate,
         limit: 50,
+        max_files: 20,
     };
     while let Some(x) = it.next() {
         let mut v = || {
@@ -48,6 +50,7 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
             "--ref" => a.reference = Some(v()?),
             "--depth" => a.depth = v()?.parse().map_err(|_| "--depth needs a number")?,
             "--limit" => a.limit = v()?.parse().map_err(|_| "--limit needs a number")?,
+            "--max-files" => a.max_files = v()?.parse().map_err(|_| "--max-files needs a number")?,
             "--min-tier" => {
                 let t = v()?;
                 a.min_tier = Tier::parse(&t).ok_or(format!("unknown tier `{t}`"))?;
@@ -59,7 +62,7 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
     Ok(a)
 }
 
-fn table(a: &Args) -> Result<(LinkTable, String), String> {
+fn table(a: &Args) -> Result<(LinkTable, String, String), String> {
     let name = match &a.name {
         Some(n) => n.clone(),
         None => std::fs::canonicalize(&a.repo)
@@ -79,7 +82,7 @@ fn table(a: &Args) -> Result<(LinkTable, String), String> {
                 .map_err(|e| e.to_string())?
         {
             return match graph::load(&idx.store, &g).map_err(|e| e.to_string())? {
-                Some(t) => Ok((t, format!("{} ({r})", g.id))),
+                Some(t) => Ok((t, format!("{} ({r})", g.id), g.commit.clone())),
                 None => Err(format!(
                     "generation {} has no graph; run `cerag index` again",
                     g.id
@@ -110,7 +113,7 @@ pub fn graph(argv: &[&str]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (t, which) = match table(&a) {
+    let (t, which, commit) = match table(&a) {
         Ok(x) => x,
         Err(e) => return fail(e),
     };
@@ -152,6 +155,20 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 s.config_uses,
                 s.docs_edges
             );
+            let linked = t
+                .importance
+                .file_edges
+                .iter()
+                .flat_map(|e| [e.0, e.1])
+                .collect::<std::collections::BTreeSet<u32>>()
+                .len();
+            println!(
+                "importance: file graph {} edges over {linked} of {} files · PageRank rounds {} (files), {} (nodes)",
+                t.importance.file_edges.len(),
+                t.files.len(),
+                t.importance.rounds.0,
+                t.importance.rounds.1
+            );
             for w in pg.warnings.iter().take(10) {
                 println!("warning: {w}");
             }
@@ -170,6 +187,11 @@ pub fn graph(argv: &[&str]) -> ExitCode {
             }
         }
         "projects" => projects(&t, a.names.first().map(String::as_str), a.limit),
+        "rank-ablation" => {
+            if let Err(e) = ablation(&t, &a.repo, &commit, a.limit.max(1) * 40, a.max_files) {
+                return fail(e);
+            }
+        }
         "cycles" => {
             for c in &t.cycles {
                 let paths: Vec<&str> = c.iter().map(|&n| t.node_path(n)).collect();
@@ -332,4 +354,134 @@ fn projects(t: &LinkTable, which: Option<&str>, limit: usize) {
             );
         }
     }
+}
+
+/// `cerag graph rank-ablation`: the personalised-ranking ablation (BP-18, GRA-092) on the repository's
+/// history. Each query is a commit that changed 2 to 20 indexed files and one directory among them:
+/// `repo_map` is focused on that directory, and the commit's other changed files are the relevant
+/// set (files that change together are related to the focus). Rankers:
+/// - `importance`: global PageRank alone;
+/// - `focus-boost`: what `repo_map` does with `retrieval.personalized_ranking` off;
+/// - `ppr`: Personalized PageRank from the directory's files alone;
+/// - `personalised`: what `repo_map` does with the flag on.
+///
+/// Reported: recall at 10 and 20, mean reciprocal rank, and recall at 20 of relevant files outside
+/// the focus (where personalisation can help). `--limit N` reads 40·N commits; `--max-files N` sets the
+/// largest commit (default 20).
+fn ablation(
+    t: &LinkTable,
+    repo: &std::path::Path,
+    commit: &str,
+    max_commits: usize,
+    max_files: usize,
+) -> Result<(), String> {
+    use cerag_link::rank::{PprLimits, personalized_files};
+    use std::collections::{BTreeSet, HashMap};
+    if t.importance.file.len() != t.files.len() {
+        return Err("this graph has no importance scores; run `cerag index` again".into());
+    }
+    let r = cerag_git::Repo::open(repo).map_err(|e| e.to_string())?;
+    let commits = r.changes(commit, None, max_commits).map_err(|e| e.to_string())?;
+    let fidx: HashMap<&str, u32> = t
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.as_str(), i as u32))
+        .collect();
+    let imp = |f: u32| t.importance.file[f as usize] as f64;
+    let dir_of = |p: &str| p.rfind('/').map(|i| p[..i].to_string()).unwrap_or_default();
+    let inside = |p: &str, d: &str| d.is_empty() || p.starts_with(&format!("{d}/"));
+    let names = ["importance", "focus-boost", "ppr", "personalised"];
+    let mut sums = [[0f64; 4]; 4]; // per ranker: recall@10, recall@20, rr, outside recall@20
+    let mut outside_queries = 0usize;
+    let mut queries = 0usize;
+    for c in &commits {
+        if c.parents.len() > 1 {
+            continue;
+        }
+        let changed: BTreeSet<u32> = c
+            .files
+            .iter()
+            .filter(|f| f.status != 'D')
+            .filter_map(|f| fidx.get(f.path.as_str()).copied())
+            .collect();
+        if !(2..=max_files).contains(&changed.len()) {
+            continue;
+        }
+        let dirs: BTreeSet<String> = changed.iter().map(|&f| dir_of(&t.files[f as usize])).collect();
+        for d in dirs.into_iter().take(3) {
+            let seeds: Vec<(u32, f64)> = (0..t.files.len() as u32)
+                .filter(|&f| inside(&t.files[f as usize], &d))
+                .map(|f| (f, 1.0))
+                .collect();
+            // Relevant: changed files the focus does not already contain.
+            let relevant: BTreeSet<u32> = changed
+                .iter()
+                .copied()
+                .filter(|&f| !inside(&t.files[f as usize], &d))
+                .collect();
+            if relevant.is_empty() || seeds.len() > 2_000 {
+                continue;
+            }
+            let (ppr, _) = personalized_files(&t.importance, t.files.len(), &seeds, PprLimits::default());
+            let max = ppr.first().map(|x| x.1).unwrap_or(1.0).max(f64::MIN_POSITIVE);
+            let rel: HashMap<u32, f64> = ppr.into_iter().map(|(f, s)| (f, s / max)).collect();
+            let base = |f: u32| 1.0 + (1.0 + imp(f)).ln();
+            let score = |ranker: usize, f: u32| -> f64 {
+                let inn = inside(&t.files[f as usize], &d);
+                let r = rel.get(&f).copied().unwrap_or(0.0);
+                match ranker {
+                    0 => imp(f),
+                    // repo_map with the flag off: files under the focus boosted.
+                    1 => base(f) * if inn { 4.0 } else { 0.5 },
+                    2 => r,
+                    // repo_map with the flag on: the personalised score, importance breaking ties.
+                    _ => r + 1e-3 * base(f),
+                }
+            };
+            queries += 1;
+            outside_queries += 1;
+            for (k, sum) in sums.iter_mut().enumerate() {
+                let mut order: Vec<u32> = (0..t.files.len() as u32).collect();
+                order.sort_by(|&a, &b| score(k, b).total_cmp(&score(k, a)).then(a.cmp(&b)));
+                // Only files outside the focus are ranked against the relevant set.
+                let order: Vec<u32> = order
+                    .into_iter()
+                    .filter(|&f| !inside(&t.files[f as usize], &d))
+                    .collect();
+                let hits = |n: usize| {
+                    order.iter().take(n).filter(|f| relevant.contains(f)).count() as f64
+                        / relevant.len() as f64
+                };
+                let rr = order
+                    .iter()
+                    .position(|f| relevant.contains(f))
+                    .map(|p| 1.0 / (p + 1) as f64)
+                    .unwrap_or(0.0);
+                sum[0] += hits(10);
+                sum[1] += hits(20);
+                sum[2] += rr;
+                sum[3] += hits(20);
+            }
+        }
+    }
+    println!(
+        "rank ablation: {queries} queries from {} commits (2 to {max_files} indexed files each)",
+        commits.len()
+    );
+    println!(
+        "{:<14} {:>10} {:>10} {:>8}",
+        "ranker", "recall@10", "recall@20", "MRR"
+    );
+    for (k, n) in names.iter().enumerate() {
+        let q = queries.max(1) as f64;
+        println!(
+            "{n:<14} {:>10.3} {:>10.3} {:>8.3}",
+            sums[k][0] / q,
+            sums[k][1] / q,
+            sums[k][2] / q
+        );
+    }
+    let _ = outside_queries;
+    Ok(())
 }
