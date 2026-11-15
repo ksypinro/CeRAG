@@ -527,7 +527,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists commits that changed a file, range or symbol, following renames (log), or the last commit per line (blame). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+      "description": "Commits that changed a file, range or symbol, following renames (log); last commit per line (blame); symbol changes (diff); co-changed files (cochange). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -550,10 +550,12 @@
           },
           "mode": {
             "default": "log",
-            "description": "Commits that changed it, or last commit per line.",
+            "description": "Mode.",
             "enum": [
               "log",
-              "blame"
+              "blame",
+              "diff",
+              "cochange"
             ],
             "type": "string"
           },
@@ -564,7 +566,7 @@
             "type": "boolean"
           },
           "since": {
-            "description": "Date, e.g. 2026-01-31 or 2 weeks ago.",
+            "description": "Date, e.g. 2 weeks ago.",
             "type": "string"
           },
           "target": {
@@ -752,6 +754,139 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Lists the tests that exercise a symbol or file, ranked, with the signals behind each (calls, imports, naming) and a command to run it. Use it before or after changing code to know which tests to run or update; impact covers everything a change affects. Example: {\"symbol\": \"src/store.py#Store.save\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "depth": {
+            "default": 1,
+            "description": "1: direct tests; more adds tests of callers.",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Tests.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Symbol name, when there is no id.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "symbol": {
+            "description": "Symbol id (path#Name) or file path.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_tests",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Find tests for code"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Estimates what a change to a symbol or file affects: affected tests, owners of affected files, then dependent code with the tier and connecting path of each. Use it before editing a widely used symbol or reviewing a change; tests lists only the tests, references only direct uses. Example: {\"symbol\": \"src/store.py#Store.save\", \"depth\": 2}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "depth": {
+            "default": 3,
+            "description": "Steps.",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Results.",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "min_tier": {
+            "default": "candidate",
+            "description": "resolved keeps exact links only.",
+            "enum": [
+              "candidate",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Symbol name, when there is no id.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "symbol": {
+            "description": "Symbol id (path#Name) or file path.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_impact",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Estimate change impact"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Reports what the index covers: the commit and generation that answer, freshness against HEAD, the working-tree overlay, files per language with each language's tier (1: full symbols, 3: text only), and which retrieval layers are built. Call it before planning, or when results look stale or missing. Example: {}",
       "inputSchema": {
         "additionalProperties": false,
@@ -786,5 +921,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

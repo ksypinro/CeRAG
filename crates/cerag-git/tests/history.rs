@@ -106,3 +106,69 @@ fn iso_dates() {
     assert_eq!(iso_utc(951_782_400), "2000-02-29T00:00:00Z");
     assert_eq!(iso_utc(1_794_548_839), "2026-11-13T05:47:19Z");
 }
+
+#[test]
+fn changes_list_files_with_renames_and_blobs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "{args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "first"]);
+    git(&["mv", "a.txt", "c.txt"]);
+    std::fs::write(dir.join("b.txt"), "b2\n").unwrap();
+    git(&["commit", "-q", "-am", "rename and edit"]);
+    std::fs::remove_file(dir.join("b.txt")).unwrap();
+    git(&["commit", "-q", "-am", "delete"]);
+    let repo = cerag_git::Repo::open(dir).unwrap();
+    let head = repo.resolve("HEAD").unwrap();
+    let c = repo.changes(&head, None, 10).unwrap();
+    assert_eq!(
+        c.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
+        ["delete", "rename and edit", "first"]
+    );
+    let d = &c[0].files[0];
+    assert_eq!(
+        (d.status, d.path.as_str(), d.new_blob.as_str()),
+        ('D', "b.txt", cerag_git::NULL_OID)
+    );
+    let mut second: Vec<_> = c[1]
+        .files
+        .iter()
+        .map(|f| (f.status, f.path.clone(), f.old_path.clone(), f.similarity))
+        .collect();
+    second.sort();
+    assert_eq!(
+        second,
+        [
+            ('M', "b.txt".into(), None, None),
+            ('R', "c.txt".into(), Some("a.txt".into()), Some(100))
+        ]
+    );
+    assert_eq!(c[2].files.len(), 2);
+    assert!(c[2].parents.is_empty() && c[1].parents.len() == 1);
+    // Followed across the rename.
+    let followed = repo.changes(&head, Some("c.txt"), 10).unwrap();
+    assert_eq!(
+        followed.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
+        ["rename and edit", "first"]
+    );
+}

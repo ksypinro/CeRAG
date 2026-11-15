@@ -311,6 +311,14 @@ dependencies = [
 [[package]]
 name = "cerag-history"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-facts",
+ "cerag-git",
+ "cerag-parse",
+ "serde",
+ "tempfile",
+]
 
 [[package]]
 name = "cerag-lexical"
@@ -336,6 +344,7 @@ dependencies = [
  "cerag-cas",
  "cerag-facts",
  "cerag-parse",
+ "ignore",
  "serde",
  "serde_json",
  "tempfile",
@@ -444,6 +453,7 @@ dependencies = [
  "cerag-core",
  "cerag-facts",
  "cerag-git",
+ "cerag-history",
  "cerag-lexical",
  "cerag-link",
  "cerag-parse",

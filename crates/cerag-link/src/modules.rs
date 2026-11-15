@@ -60,7 +60,9 @@ impl Family {
 }
 
 /// Manifest files the linker reads, by base name.
-pub const MANIFESTS: [&str; 10] = [
+pub const MANIFESTS: [&str; 12] = [
+    "CODEOWNERS",
+    "OWNERS",
     "go.mod",
     "Cargo.toml",
     "package.json",
@@ -237,6 +239,10 @@ impl ModuleIndex {
         let mut parts: Vec<Vec<u8>> = Vec::new();
         m.python_roots = vec![String::new(), "src/".into()];
         for (path, bytes) in manifests {
+            // Ownership files do not affect resolution: an edit to them must not invalidate every memo.
+            if matches!(path.rsplit('/').next(), Some("CODEOWNERS" | "OWNERS")) {
+                continue;
+            }
             parts.push(path.as_bytes().to_vec());
             parts.push(bytes.clone());
             let text = String::from_utf8_lossy(bytes);

@@ -14,10 +14,12 @@
 
 pub mod model;
 pub mod modules;
+pub mod owners;
 pub mod resolve;
 pub mod summary;
 pub mod symtab;
 pub mod table;
+pub mod tests;
 pub mod traverse;
 
 pub use model::{EdgeKind, Evidence, LINK_VERSION, NodeKind, Tier};
@@ -41,6 +43,8 @@ pub struct FileInput {
     pub path: String,
     /// Key of its facts segment.
     pub facts: SegmentKey,
+    /// The classifier marked it as a test (BP-07); path conventions are applied as well.
+    pub test: bool,
 }
 
 /// Errors.
@@ -332,6 +336,7 @@ pub fn link<S: SegmentStore>(
         let input = FileInput {
             path: path.clone(),
             facts: facts_of[path],
+            test: false,
         };
         let mk = memo_key(&input, manifest_hash);
         if let Some(m) = store.get::<Memo>(&mk)?
@@ -384,8 +389,20 @@ pub fn link<S: SegmentStore>(
         externals.extend(x);
     }
     drop(index);
+    // 5. Tests (GRA-050): from the summaries and the resolved edges.
+    let flagged_of: HashMap<&str, bool> = inputs.iter().map(|i| (i.path.as_str(), i.test)).collect();
+    let flagged: Vec<bool> = table
+        .files
+        .iter()
+        .map(|f| flagged_of.get(f.path.as_str()).copied().unwrap_or(false))
+        .collect();
+    let (test_index, test_edges) = tests::derive(&table.files, &flagged, &nodes.file, &edges);
+    stats.test_files = test_index.file_test.iter().filter(|&&k| k > 0).count() as u32;
+    stats.test_cases = test_index.cases.len() as u32;
+    stats.tests_edges = test_edges.len() as u32;
+    edges.extend(test_edges);
     let projects: Vec<String> = table.files.iter().map(|f| f.project.clone()).collect();
-    let t = LinkTable::assemble(
+    let mut t = LinkTable::assemble(
         model::extractor(),
         paths,
         nodes,
@@ -396,6 +413,9 @@ pub fn link<S: SegmentStore>(
         projects,
         stats,
     );
+    t.tests = test_index;
+    // 6. Ownership (ING-042).
+    t.ownership = owners::evaluate(&t.files, manifests);
     Ok(LinkReport {
         table: t,
         resolved_files,
@@ -415,6 +435,13 @@ pub fn store_table<S: SegmentStore>(store: &S, t: &LinkTable) -> Result<SegmentK
 }
 
 /// Loads a link table.
+///
+/// A table written by an older link step does not decode; it reads as no table, so callers ask for a
+/// new index instead of failing.
 pub fn load_table<S: SegmentStore>(store: &S, key: &SegmentKey) -> Result<Option<LinkTable>, LinkError> {
-    Ok(store.get::<LinkTable>(key)?.map(LinkTable::with_index))
+    match store.get::<LinkTable>(key) {
+        Ok(t) => Ok(t.map(LinkTable::with_index).filter(|t| t.version == LINK_VERSION)),
+        Err(cerag_cas::CasError::Codec(_)) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }

@@ -47,6 +47,12 @@ fn setup() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
         "class HttpServer:\n    \"\"\"Serves HTTP.\"\"\"\n\n    def handle_request(self, req):\n        return req\n",
     )
     .unwrap();
+    std::fs::create_dir_all(src.join("tests")).unwrap();
+    std::fs::write(
+        src.join("tests/test_server.py"),
+        "from pkg.server import HttpServer\n\n\ndef test_handle():\n    HttpServer().handle_request(1)\n",
+    )
+    .unwrap();
     git(&src, &["add", "-A"]);
     git(&src, &["commit", "-q", "-m", "one"]);
     let (code, _, err) = cerag(&home, &["index", src.to_str().unwrap(), "--name", "t"]);
@@ -141,6 +147,39 @@ fn cli_and_call_return_the_same_structured_result() {
         ],
     );
     assert!(code == 0 && out.contains("▸ [X] pkg/server.py:4-5@"), "{out}");
+    let (code, out, _) = cerag(&home, &["tests", "handle_request", "--repo", repo, "--name", "t"]);
+    assert!(
+        code == 0
+            && out.contains("tests/test_server.py#test_handle")
+            && out.contains("run: pytest tests/test_server.py::test_handle"),
+        "{out}"
+    );
+    let (code, out, _) = cerag(
+        &home,
+        &[
+            "impact",
+            "pkg/server.py#HttpServer.handle_request",
+            "--repo",
+            repo,
+            "--name",
+            "t",
+        ],
+    );
+    assert!(code == 0 && out.contains("test · pytest"), "{out}");
+    let (code, out, _) = cerag(
+        &home,
+        &[
+            "history",
+            "pkg/server.py",
+            "--mode",
+            "diff",
+            "--repo",
+            repo,
+            "--name",
+            "t",
+        ],
+    );
+    assert!(code == 0 && out.contains("added ·"), "{out}");
     let (code, out, _) = cerag(&home, &["tree", "--repo", repo, "--name", "t"]);
     assert!(
         code == 0 && out.contains("pkg@") && out.contains("dir · 1 files"),

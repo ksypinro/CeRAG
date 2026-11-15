@@ -131,6 +131,13 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 "references {}: resolved {}, candidate sets {}, locals {}, external {}, unresolved {}",
                 s.refs, s.refs_resolved, s.refs_candidate, s.refs_local, s.refs_external, s.refs_unresolved
             );
+            println!(
+                "tests: files {} · cases {} · TESTS edges {} · ownership rules {}",
+                s.test_files,
+                s.test_cases,
+                s.tests_edges,
+                t.ownership.rules.len()
+            );
         }
         "unresolved" => {
             for u in t.unresolved.iter().take(a.limit) {

@@ -102,7 +102,15 @@ pub struct Engine {
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
     shards: crate::view::ShardCache,
     graphs: crate::view::GraphCache,
+    cochange: Mutex<Vec<(String, Arc<cerag_history::CoChange>)>>,
+    diffs: Mutex<Vec<(String, Arc<Vec<crate::envelope::Item>>)>>,
 }
+
+/// `history diff` answers kept, most recent first. Keys include the commit, so a new HEAD misses.
+const DIFF_CACHE: usize = 32;
+
+/// Commits mined for co-change, newest first from the scope's commit (GRA-063).
+pub const COCHANGE_COMMITS: usize = 2_000;
 
 /// How long a read of `HEAD` is reused. Far below the lagging threshold, so freshness is unaffected,
 /// and it keeps a `git` process off the path of most calls.
@@ -146,6 +154,8 @@ impl Engine {
             heads: Mutex::new(BTreeMap::new()),
             shards: Default::default(),
             graphs: Default::default(),
+            cochange: Mutex::new(Vec::new()),
+            diffs: Mutex::new(Vec::new()),
         }
     }
 
@@ -154,6 +164,8 @@ impl Engine {
     pub fn clear_caches(&self) {
         self.shards.clear();
         self.graphs.clear();
+        self.cochange.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.diffs.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.heads.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -185,6 +197,53 @@ impl Engine {
                     )
                 }),
         }
+    }
+
+    /// Co-change mined from the newest [`COCHANGE_COMMITS`] commits up to `commit`. Kept for the two
+    /// most recent commits, so repeated calls at one HEAD read history once.
+    pub fn cochange(&self, repo: &Repo, commit: &str) -> Result<Arc<cerag_history::CoChange>, String> {
+        {
+            let mut c = self.cochange.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = c.iter().position(|(k, _)| k == commit) {
+                let hit = c.remove(pos);
+                let v = hit.1.clone();
+                c.insert(0, hit);
+                return Ok(v);
+            }
+        }
+        let commits = repo
+            .changes(commit, None, COCHANGE_COMMITS)
+            .map_err(|e| e.message.clone())?;
+        let mined = Arc::new(cerag_history::CoChange::mine(
+            &commits,
+            cerag_history::cochange::DEFAULT_BULK,
+        ));
+        let mut c = self.cochange.lock().unwrap_or_else(|e| e.into_inner());
+        c.insert(0, (commit.to_string(), mined.clone()));
+        c.truncate(2);
+        Ok(mined)
+    }
+
+    /// A `history diff` answer for `key`, computed by `f` on a miss.
+    pub(crate) fn diff_cached(
+        &self,
+        key: String,
+        f: impl FnOnce() -> Result<Vec<crate::envelope::Item>, ToolError>,
+    ) -> Result<Arc<Vec<crate::envelope::Item>>, ToolError> {
+        {
+            let mut c = self.diffs.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = c.iter().position(|(k, _)| *k == key) {
+                let hit = c.remove(pos);
+                let v = hit.1.clone();
+                c.insert(0, hit);
+                return Ok(v);
+            }
+        }
+        let v = Arc::new(f()?);
+        let mut c = self.diffs.lock().unwrap_or_else(|e| e.into_inner());
+        c.insert(0, (key, v.clone()));
+        c.truncate(DIFF_CACHE);
+        Ok(v)
     }
 
     /// The opened Git repository at a root, cached.

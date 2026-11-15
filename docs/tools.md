@@ -1,15 +1,16 @@
-# Read tools, the MCP server and the CLI (BP-11, BP-15)
+# Read tools, the MCP server and the CLI (BP-11, BP-15, BP-16)
 
-What every agent sees: eleven read-only tools behind one result envelope, eight of them in the `core`
+What every agent sees: thirteen read-only tools behind one result envelope, eight of them in the `core`
 profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
 the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
+BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0).
 
 | Crate | Role |
 |---|---|
 | `cerag-tools` | Tools, envelope, scope and freshness, router v0, cursors, the pinned manifest |
 | `cerag-api` | The operation API both transports use: profiles, structured and text output, exit codes, spans |
 | `cerag-mcp` | MCP server on the official Rust SDK ([ADR 0015](adr/0015-mcp-sdk.md)), revisions 2026-07-28 and 2025-11-25 ([ADR 0010](adr/0010-mcp-revision.md)) |
-| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `repo-map`, `index-status`, `explain`, `call`, `tools`, `mcp` |
+| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `tests`, `impact`, `repo-map`, `index-status`, `explain`, `call`, `tools`, `mcp` |
 
 ## Tools
 
@@ -22,16 +23,19 @@ the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`,
 | `open` | ● | Line-numbered content of a path, range, citation or symbol id | `target`, `context_lines`, `elide`, `detail` |
 | `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
 | `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
-| `history` | ● | Commits that changed a target (`log`, following renames), or `blame` | `target`, `mode`, `since`, `until`, `limit` |
+| `history` | ● | Commits that changed a target (`log`, following renames), `blame`, symbol changes per commit (`diff`), or files that change with it (`cochange`) | `target`, `mode`, `since`, `until`, `limit` |
 | `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `limit` |
 | `dependencies` |  | Files and external modules a file or directory imports, or what imports it | `target`, `direction`, `transitive`, `external`, `limit` |
+| `tests` |  | Tests that exercise a symbol or file, ranked, with their signals and a command to run each | `symbol`, `name`, `depth`, `limit` |
+| `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
 the repository comes from the server's configuration (TOOL-041).
 
 - **Profiles** (TOOL-001, TOOL-047). `core` has eight tools and is ~3,000 tokens under the conservative
-  estimator, exactly the budget (see below). `full` adds `graph`, `dependencies` and `index_status`.
+  estimator, one under the budget (see below). `full` adds `graph`, `dependencies`, `tests`, `impact`
+  and `index_status`.
 - **Names** are namespaced on the protocol as `cerag_<tool>` (SEC-043). Both forms are accepted.
 - **Annotations.** Every tool is read-only, non-destructive, idempotent and closed-world (TOOL-013,
   TOOL-042).
@@ -202,6 +206,40 @@ They read the generation's link table (BP-14, `docs/graph.md`). A live scan has 
 - **`symbol`.** Use counts from the graph: resolved uses, distinct resolved callers, and candidate uses.
   They count only edges the index can see; with permissions (BP-24) they will count only readable code.
 
+## Change tools (BP-16)
+
+They need the graph, like the graph tools, except `history`. Test discovery, `TESTS` edges, ownership
+and the history algorithms are described in `docs/graph.md`.
+
+- **`tests`.** The tests whose `TESTS` edges reach the target, its members (for a type), its symbols
+  (for a file) or its file:
+  - **Signals and weights:** calls it, resolved (1.0) or candidate (0.6); its file imports it (0.45,
+    or 0.3 for the file); named after it (0.35, or 0.3 for the file). Signals combine as
+    `1 - Π(1 - s)`; the score is on each result, and the signals are listed strongest first.
+  - **`depth` 2 or 3** adds tests of the target's callers, at half the weight per step, and says
+    which caller connects them.
+  - **Run commands** by framework: `pytest path::Class::test`, `python -m unittest module.Class.test`,
+    `go test ./dir -run '^TestX$'` (`-bench` for benchmarks), `cargo test [--test it] name`, `mvn test
+    -Dtest=Class#method` or `gradle test --tests` when a Gradle build file is indexed, `dotnet test
+    --filter FullyQualifiedName~…`, `npx jest path`, `npx vitest run path`. None for GoogleTest and
+    Catch2, or when a name has characters a shell would need quoted.
+- **`impact` v0** (GRA-051). The reverse closure from the target over calls, instantiations,
+  references, imports, inheritance and overrides (depth 1 to 5, default 3; at most 2,000 nodes and
+  500 ms; `candidate` edges by default):
+  - **Tests first:** tests of anything in the closure (as for `tests`), and test cases that are in the
+    closure themselves.
+  - **Owners next:** each owner of an affected file with the number of files and the `CODEOWNERS` or
+    `OWNERS` line that names it. A note says how many affected files have no owner, or that the
+    repository has no ownership file.
+  - **Then the code**, grouped by tier (strongest first) and by depth within a tier: each node with the weakest tier on its path, the connecting path back
+    to the target (`CALLS shop/api.py#create`, …), and its file's owners.
+- **`history` `diff`.** For a symbol id, the symbol's history across renames and moves (at most 300
+  commits read). For a file, every symbol change per commit, or `lines` when no symbol changed or the
+  language is not parsed. Answers are cached per commit and target.
+- **`history` `cochange`.** Files changed together with the target in at least two commits, over the
+  newest 2,000 commits, with support, confidence and the latest shared commit. Mining runs once per
+  HEAD and is cached for the two most recent commits.
+
 ## Explain (TOOL-021, GRA-082)
 
 `explain` is for people and evaluation tooling and is not in any profile. It is
@@ -214,7 +252,8 @@ They read the generation's link table (BP-14, `docs/graph.md`). A live scan has 
 | `cerag explain absent PATH` | Why a file is not in an answer: in the generation but withheld or ignored (with the classification rules), or not in it (untracked, ignored by Git, newer than the index) |
 
 Edges record the rule that produced them (link format 2): `import`, `local_scope`, `same_file`,
-`visible_scope`, `global_name`, `self_member`, `dispatch`, `type_member`, `any_member` and the rest; see
+`visible_scope`, `global_name`, `self_member`, `dispatch`, `type_member`, `any_member` and the rest, and
+`test_call`, `test_import` and `test_naming` for `TESTS` edges (format 3); see
 `cerag_link::Rule`.
 
 ## CLI (TOOL-023)
@@ -227,9 +266,11 @@ cerag tree [PATH] [--depth N] [--class C]...
 cerag outline PATH [--depth N] [--kind K]...
 cerag symbol NAME|ID [--kind K]... [--path GLOB]
 cerag references ID|NAME|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
-cerag history [TARGET] [--blame] [--since DATE] [--until DATE] [--limit N]
+cerag history [TARGET] [--mode log|blame|diff|cochange] [--blame] [--since DATE] [--until DATE] [--limit N]
 cerag graph ID|NAME|PATH --relation REL [--depth N] [--min-tier T]
 cerag dependencies [PATH] [--direction out|in] [--transitive] [--no-external]
+cerag tests ID|NAME|PATH [--depth 1-3] [--limit N]
+cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--limit N]
 cerag repo-map [FOCUS] [--budget TOKENS]
 cerag index-status
 cerag explain edge FROM TO | explain rank QUERY PATH | explain absent PATH
@@ -237,7 +278,7 @@ cerag call TOOL [JSON]          # raw arguments, exactly as an MCP client sends 
 cerag tools [--profile P] [--json]
 ```
 
-- **Ids, names and paths.** For `references` and `graph`, an argument with `#` or `/` is a symbol id or
+- **Ids, names and paths.** For `references`, `graph`, `tests` and `impact`, an argument with `#` or `/` is a symbol id or
   a path (`./setup.py` for a root file); anything else is a name. `--name` is the repository's
   catalogue name, as everywhere.
 - **Inspection.** `cerag graph stats|show|path|unresolved|cycles` inspects the graph itself (BP-14).
@@ -277,6 +318,11 @@ cerag tools [--profile P] [--json]
 | `symbol` use and caller counts; errors with near ids; a live scan says it has no graph | same |
 | The graph tools in the determinism, caps and injection suites | `contract.rs` (calls list) |
 | Tool-selection set covers every tool with at least 3 labelled queries | `definitions.rs` |
+| `tests`: ranking, signals, run commands, tests of callers at depth 2 | `crates/cerag-tools/tests/change_tools.rs` |
+| `impact`: tests, owners, then code in that order; connecting paths and owners per node | same |
+| `history` `diff` for a symbol and a file; `cochange` with support and a reused mining | same |
+| The change tools in the determinism, caps and injection suites | `contract.rs` (calls list) |
+| `cerag tests`, `cerag impact` and `cerag history --mode diff` | `crates/cerag-cli/tests/tools.rs` |
 
 ## Latency
 

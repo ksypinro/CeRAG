@@ -45,6 +45,17 @@ fn calls() -> Vec<(&'static str, Value)> {
             json!({"target": "src/server.py", "direction": "in"}),
         ),
         ("symbol", json!({"symbol": "src/server.py#route"})),
+        (
+            "tests",
+            json!({"symbol": "src/server.py#HttpServer.handle_request", "depth": 2}),
+        ),
+        ("impact", json!({"symbol": "src/server.py#route"})),
+        ("history", json!({"target": "src/server.py", "mode": "diff"})),
+        (
+            "history",
+            json!({"target": "src/server.py#HttpServer.handle_request", "mode": "diff"}),
+        ),
+        ("history", json!({"target": "src/server.py", "mode": "cochange"})),
     ]
 }
 

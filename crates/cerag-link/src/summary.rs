@@ -83,6 +83,8 @@ pub struct FileSummary {
     pub imports: Vec<ImportSummary>,
     /// Hash over every symbol's interface and the imports: equal for a body-only edit.
     pub interface: u64,
+    /// Test discovery (BP-16).
+    pub tests: crate::tests::TestInfo,
 }
 
 /// 64-bit hash of `parts`.
@@ -253,6 +255,7 @@ pub fn summarise(path: &str, facts: &FactSegment, pkg: &PackageId) -> FileSummar
         interface: hash64(&refs),
         syms,
         imports,
+        tests: crate::tests::detect(path, facts, false),
     }
 }
 
