@@ -1006,6 +1006,73 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Checks every citation in an answer (path:10-20@abc1234, cerag:// URIs, JSON) against the repository: commit, path, line range, blob; compares quoted code; reports whether a T2-T5 answer is grounded. Use it before giving an answer. Example: {\"text\": \"Retries live in src/net.rs:41-78@4f2a9c1.\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Results.",
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "task_class": {
+            "default": "T2",
+            "description": "Grounding applies to T2-T5.",
+            "enum": [
+              "T1",
+              "T2",
+              "T3",
+              "T4",
+              "T5",
+              "T6"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "The answer to check.",
+            "maxLength": 524288,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "cerag_validate",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Check citations in an answer"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Reports what the index covers: the commit and generation that answer, freshness against HEAD, the working-tree overlay, files per language with each language's tier (1: full symbols, 3: text only), and which retrieval layers are built. Call it before planning, or when results look stale or missing. Example: {}",
       "inputSchema": {
         "additionalProperties": false,
@@ -1040,5 +1107,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.4.0"
+  "version": "1.5.0"
 }

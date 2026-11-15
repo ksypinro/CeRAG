@@ -331,6 +331,14 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
 [--budget TOKENS] [--format markdown|tagged|json] [--family generic|claude|gpt|gemini] [--window TOKENS] \
 [--snapshot TOKEN] [--manifest] [--rules FILE] [--json]",
         ),
+        "validate" => (
+            &[
+                ("--class", "task_class", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "__file",
+            "cerag validate [FILE|-] [--class T1-T6] [--limit N] [--json]",
+        ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };
     // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.
@@ -411,6 +419,27 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
     if tool == "outline" && !p.args.contains_key("path") {
         eprintln!("cerag: a path is required\n{usage}");
         return ExitCode::from(2);
+    }
+    // The answer to validate comes from a file, or from standard input (`-` or no file).
+    if tool == "validate" {
+        let src = p
+            .args
+            .remove("__file")
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_else(|| "-".into());
+        let text = if src == "-" {
+            let mut s = String::new();
+            match std::io::Read::read_to_string(&mut std::io::stdin(), &mut s) {
+                Ok(_) => s,
+                Err(e) => return fail(format!("standard input: {e}")),
+            }
+        } else {
+            match std::fs::read_to_string(&src) {
+                Ok(s) => s,
+                Err(e) => return fail(format!("{src}: {e}")),
+            }
+        };
+        p.args.insert("text".into(), json!(text));
     }
     if tool == "context_pack" && !p.args.contains_key("task") && !p.args.contains_key("seeds") {
         eprintln!("cerag: a task or a --seed is required\n{usage}");

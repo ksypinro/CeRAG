@@ -456,6 +456,10 @@ pub enum Data {
     Context(ContextItem),
     /// A candidate a context pack left out (BP-19).
     Candidate(PackCandidate),
+    /// The check of a citation in an answer (BP-20).
+    CitationCheck(CitationCheck),
+    /// A claim without a citation (BP-20).
+    UncitedClaim(UncitedClaim),
     /// An owner of affected code (BP-16).
     Owner {
         /// `@org/team`, `@user` or an e-mail address.
@@ -525,6 +529,55 @@ pub struct PackCandidate {
     /// Why it was left out: `budget`, `covered by ...`, `near-duplicate of ...`, `merged into ...`,
     /// `below the utility threshold`.
     pub excluded: String,
+}
+
+/// The check of one citation in an answer (BP-20, CTX-061, CTX-063, CTX-065).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CitationCheck {
+    /// The citation as written, display-safe.
+    pub written: String,
+    /// `compact`, `uri` or `structured`.
+    pub form: String,
+    /// `valid`, `malformed`, `unknown_repo`, `unknown_commit`, `unknown_path`, `out_of_range`,
+    /// `blob_mismatch`, `byte_mismatch`, `not_a_file` or `no_overlay`.
+    pub status: String,
+    /// What is wrong, or what was checked (CERAG's text).
+    pub message: String,
+    /// Line of the citation in the answer, 1-based.
+    pub answer_line: u32,
+    /// Path.
+    pub path: String,
+    /// First line cited (0: the whole file).
+    pub start_line: u32,
+    /// Last line cited.
+    pub end_line: u32,
+    /// The full commit, when the label resolved; empty for the working tree.
+    pub commit: String,
+    /// Blob id of the file at that commit, when known.
+    pub blob: Option<String>,
+    /// Lines in the file, when it was read.
+    pub file_lines: Option<u32>,
+    /// A citation into the working-tree overlay: uncommitted, never a commit citation (CTX-065).
+    pub uncommitted: bool,
+    /// The citation named no commit and was checked against the scope.
+    pub implicit: bool,
+    /// The commit is the scope's commit.
+    pub current: bool,
+    /// The quote check of code attributed to this citation: `matches`, `mismatch`, or absent.
+    pub quotes: Vec<String>,
+    /// The URI form, for a valid citation into a commit.
+    pub uri: Option<String>,
+}
+
+/// A block of an answer that makes a repository claim without a citation (BP-20, CTX-062).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UncitedClaim {
+    /// Line in the answer, 1-based.
+    pub answer_line: u32,
+    /// `paragraph`, `item` or `row`.
+    pub block: String,
+    /// The block's first 160 characters, display-safe.
+    pub excerpt: String,
 }
 
 /// The header of a context pack (BP-19, CTX-043): `context_pack` results only.

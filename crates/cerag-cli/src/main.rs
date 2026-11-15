@@ -9,7 +9,7 @@
 //! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
 //! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
 //! `cochange`; BP-17 adds `graph projects` and project arguments; BP-18 adds `graph rank-ablation`; BP-19
-//! adds `context`.
+//! adds `context`; BP-20 adds `validate`.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -70,6 +70,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  [--family F] [--snapshot TOKEN] [--manifest] [--rules FILE]
                  Budgeted, cited context for a task: seeds (ids, paths, citations, key:NAME,
                  diff:REV, or the task's search matches) and what they connect to
+  validate [FILE|-] [--class T1-T6]
+                 Check every citation in an answer (stdin by default): commit, path, range,
+                 blob and quoted code, and whether a T2-T5 answer is grounded
   references SYMBOL|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
                  Every use of a symbol from the code graph, grouped, with each line
   graph SYMBOL|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by
@@ -191,6 +194,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["history", rest @ ..] => tools_cmd::run("history", rest),
         ["repo-map", rest @ ..] => tools_cmd::run("repo_map", rest),
         ["context", rest @ ..] => tools_cmd::run("context_pack", rest),
+        ["validate", rest @ ..] => tools_cmd::run("validate", rest),
         ["index-status", rest @ ..] => tools_cmd::run("index_status", rest),
         ["call", rest @ ..] => tools_cmd::call(rest),
         ["tools", rest @ ..] => tools_cmd::list(rest),

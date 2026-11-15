@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 cerag-core = { path = "../crates/cerag-core" }
+cerag-context = { path = "../crates/cerag-context" }
 cerag-classify = { path = "../crates/cerag-classify" }
 cerag-facts = { path = "../crates/cerag-facts" }
 cerag-parse = { path = "../crates/cerag-parse" }
@@ -62,3 +63,10 @@ bench = false
 
 # Kept out of the main workspace: fuzzing needs a nightly toolchain.
 [workspace]
+
+[[bin]]
+name = "citation_extract"
+path = "fuzz_targets/citation_extract.rs"
+test = false
+doc = false
+bench = false

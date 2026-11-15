@@ -92,6 +92,111 @@
     "notes"
   ],
   "$defs": {
+    "CitationCheck": {
+      "description": "The check of one citation in an answer (BP-20, CTX-061, CTX-063, CTX-065).",
+      "type": "object",
+      "properties": {
+        "answer_line": {
+          "description": "Line of the citation in the answer, 1-based.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "blob": {
+          "description": "Blob id of the file at that commit, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "description": "The full commit, when the label resolved; empty for the working tree.",
+          "type": "string"
+        },
+        "current": {
+          "description": "The commit is the scope's commit.",
+          "type": "boolean"
+        },
+        "end_line": {
+          "description": "Last line cited.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "file_lines": {
+          "description": "Lines in the file, when it was read.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "form": {
+          "description": "`compact`, `uri` or `structured`.",
+          "type": "string"
+        },
+        "implicit": {
+          "description": "The citation named no commit and was checked against the scope.",
+          "type": "boolean"
+        },
+        "message": {
+          "description": "What is wrong, or what was checked (CERAG's text).",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path.",
+          "type": "string"
+        },
+        "quotes": {
+          "description": "The quote check of code attributed to this citation: `matches`, `mismatch`, or absent.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start_line": {
+          "description": "First line cited (0: the whole file).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "status": {
+          "description": "`valid`, `malformed`, `unknown_repo`, `unknown_commit`, `unknown_path`, `out_of_range`,\n`blob_mismatch`, `byte_mismatch`, `not_a_file` or `no_overlay`.",
+          "type": "string"
+        },
+        "uncommitted": {
+          "description": "A citation into the working-tree overlay: uncommitted, never a commit citation (CTX-065).",
+          "type": "boolean"
+        },
+        "uri": {
+          "description": "The URI form, for a valid citation into a commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "written": {
+          "description": "The citation as written, display-safe.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "written",
+        "form",
+        "status",
+        "message",
+        "answer_line",
+        "path",
+        "start_line",
+        "end_line",
+        "commit",
+        "uncommitted",
+        "implicit",
+        "current",
+        "quotes"
+      ]
+    },
     "ContextItem": {
       "description": "One item of a context pack (BP-19, CTX-031, CTX-050).",
       "type": "object",
@@ -1182,6 +1287,34 @@
           ]
         },
         {
+          "description": "The check of a citation in an answer (BP-20).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "citation_check"
+            }
+          },
+          "$ref": "#/$defs/CitationCheck",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A claim without a citation (BP-20).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "uncited_claim"
+            }
+          },
+          "$ref": "#/$defs/UncitedClaim",
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "An owner of affected code (BP-16).",
           "type": "object",
           "properties": {
@@ -1782,6 +1915,31 @@
           "type": "string",
           "const": "X"
         }
+      ]
+    },
+    "UncitedClaim": {
+      "description": "A block of an answer that makes a repository claim without a citation (BP-20, CTX-062).",
+      "type": "object",
+      "properties": {
+        "answer_line": {
+          "description": "Line in the answer, 1-based.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "block": {
+          "description": "`paragraph`, `item` or `row`.",
+          "type": "string"
+        },
+        "excerpt": {
+          "description": "The block's first 160 characters, display-safe.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answer_line",
+        "block",
+        "excerpt"
       ]
     },
     "Use": {

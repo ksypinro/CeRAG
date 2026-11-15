@@ -19,8 +19,10 @@
 //! The crate reads the repository only through [`Source`], which the tool layer implements over an
 //! indexed generation; it contains no logic specific to one agent or model vendor (CTX-040).
 
+pub mod cite;
 pub mod expand;
 pub mod fit;
+pub mod grounding;
 pub mod pack;
 pub mod render;
 pub mod rules;
