@@ -60,16 +60,23 @@ fn main() {
         })
         .collect();
     let mut names = Vec::new();
+    let mut ids = Vec::new();
     for p in paths.iter().take(40) {
         if let Ok(o) = cerag_tools::call(&engine, Profile::Full, "outline", &json!({"path": p}), &ctx) {
             for i in o.results.iter().take(3) {
                 if let cerag_tools::envelope::Data::Symbol { name, .. } = &i.data {
                     names.push(name.clone());
+                    ids.extend(i.id.clone());
                 }
             }
         }
     }
-    assert!(!names.is_empty() && !paths.is_empty(), "nothing indexed");
+    assert!(
+        !names.is_empty() && !paths.is_empty(),
+        "nothing indexed: {} files, {} names",
+        paths.len(),
+        names.len()
+    );
     let pick = |v: &Vec<String>, i: usize| v[i % v.len()].clone();
     let cases: Vec<Case<'_>> = vec![
         (
@@ -124,28 +131,75 @@ fn main() {
                 json!({"budget_tokens": 8000, "focus": dir})
             }),
         ),
+        (
+            "context_pack",
+            "16000, T2 seed",
+            Box::new(|i| json!({"seeds": [pick(&ids, i)], "budget_tokens": 16000, "task_class": "T2"})),
+        ),
+        (
+            "context_pack",
+            "16000, T3 seed",
+            Box::new(|i| json!({"seeds": [pick(&ids, i)], "budget_tokens": 16000, "task_class": "T3"})),
+        ),
+        (
+            "context_pack",
+            "16000, 8 seeds T3",
+            Box::new(|i| {
+                let seeds: Vec<String> = (0..8).map(|k| pick(&ids, i * 8 + k)).collect();
+                json!({"seeds": seeds, "budget_tokens": 16000, "task_class": "T3"})
+            }),
+        ),
+        (
+            "context_pack",
+            "16000, 32 seeds T3",
+            Box::new(|i| {
+                let seeds: Vec<String> = (0..32).map(|k| pick(&ids, i * 32 + k)).collect();
+                json!({"seeds": seeds, "budget_tokens": 16000, "task_class": "T3"})
+            }),
+        ),
+        (
+            "context_pack",
+            "16000, file T6",
+            Box::new(|i| json!({"seeds": [pick(&paths, i)], "budget_tokens": 16000, "task_class": "T6"})),
+        ),
+        (
+            "context_pack",
+            "16000, task",
+            Box::new(
+                |i| json!({"task": format!("how does {} work", pick(&names, i)), "budget_tokens": 16000}),
+            ),
+        ),
     ];
     println!(
         "{} files, {} names, {runs} runs per case",
         paths.len(),
         names.len()
     );
-    println!("{:<10} {:<18} {:>9} {:>9}", "tool", "case", "p50 ms", "p95 ms");
+    println!(
+        "{:<12} {:<18} {:>9} {:>9} {:>7} {:>11}",
+        "tool", "case", "p50 ms", "p95 ms", "errors", "mean tokens"
+    );
     for (tool, case, args) in &cases {
         if only.as_deref().is_some_and(|o| o != *tool) {
             continue;
         }
         let mut t = Vec::new();
+        let mut errors = 0;
+        let mut tokens = 0u64;
         for i in 0..runs {
             let a = args(i);
             let s = Instant::now();
-            let _ = cerag_tools::call(&engine, Profile::Full, tool, &a, &ctx);
+            match cerag_tools::call(&engine, Profile::Full, tool, &a, &ctx) {
+                Ok(e) => tokens += e.tokens,
+                Err(_) => errors += 1,
+            }
             t.push(s.elapsed().as_secs_f64() * 1000.0);
         }
         println!(
-            "{tool:<10} {case:<18} {:>9.1} {:>9.1}",
+            "{tool:<12} {case:<18} {:>9.1} {:>9.1} {errors:>7} {:>11}",
             pct(&mut t.clone(), 0.5),
-            pct(&mut t, 0.95)
+            pct(&mut t, 0.95),
+            tokens / runs.max(1) as u64
         );
     }
 }

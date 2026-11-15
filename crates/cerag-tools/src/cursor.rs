@@ -119,6 +119,11 @@ impl CursorKey {
         t
     }
 
+    /// A key for another purpose, derived from this one (snapshot tokens, BP-19).
+    pub fn derive(&self, context: &str) -> [u8; 32] {
+        *blake3::keyed_hash(&self.0, context.as_bytes()).as_bytes()
+    }
+
     /// Issues a cursor.
     pub fn sign(&self, s: &CursorState) -> String {
         let payload = format!(

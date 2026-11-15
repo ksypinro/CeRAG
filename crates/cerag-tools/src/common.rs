@@ -416,6 +416,7 @@ pub fn finish(
         token_family: ctx.family,
         notes,
         trace_id: ctx.trace_id.clone(),
+        pack: None,
     };
     env.tokens = tokens::estimate(&serde_json::to_string(&env).unwrap_or_default(), ctx.family);
     env

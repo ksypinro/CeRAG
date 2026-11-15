@@ -243,7 +243,7 @@ async fn revision_2026_07_28_is_stateless() {
     assert_eq!(r["resultType"], "complete", "{list}");
     assert_eq!(r["ttlMs"], cerag_mcp::LIST_TTL_MS);
     assert_eq!(r["cacheScope"], "public");
-    check_tools(r, 13);
+    check_tools(r, 14);
 
     // Trace context in `_meta` reaches the result (INC-095).
     let trace = "4bf92f3577b34da6a3ce929d0e0e4736";

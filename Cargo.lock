@@ -237,6 +237,7 @@ dependencies = [
  "cerag-cas",
  "cerag-catalog",
  "cerag-classify",
+ "cerag-context",
  "cerag-core",
  "cerag-daemon",
  "cerag-git",
@@ -260,6 +261,15 @@ version = "0.1.0"
 [[package]]
 name = "cerag-context"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-core",
+ "cerag-facts",
+ "cerag-link",
+ "serde",
+ "serde_json",
+ "serde_norway",
+]
 
 [[package]]
 name = "cerag-core"
@@ -462,6 +472,7 @@ dependencies = [
  "blake3",
  "cerag-catalog",
  "cerag-classify",
+ "cerag-context",
  "cerag-core",
  "cerag-facts",
  "cerag-git",

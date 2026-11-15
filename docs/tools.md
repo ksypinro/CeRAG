@@ -1,6 +1,6 @@
 # Read tools, the MCP server and the CLI (BP-11, BP-15 to BP-18)
 
-What every agent sees: thirteen read-only tools behind one result envelope, eight of them in the `core`
+What every agent sees: fourteen read-only tools behind one result envelope, eight of them in the `core`
 profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
 the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
 BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0). BP-17 made
@@ -30,6 +30,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `dependencies` |  | A project's projects and packages with versions, licences and declaring lines; the projects that use a package; or imports between files | `target`, `direction`, `transitive`, `external`, `limit` |
 | `tests` |  | Tests that exercise a symbol or file, ranked, with their signals and a command to run each | `symbol`, `name`, `depth`, `project`, `limit` |
 | `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `project`, `limit` |
+| `context_pack` |  | Budgeted, cited context for a task: seeds and what they connect to, fitted to a token budget, with a manifest and a snapshot token (BP-19, `docs/context.md`) | `task`, `task_class`, `seeds`, `focus`, `budget_tokens`, `format`, `model_family`, `snapshot`, `manifest` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
@@ -41,8 +42,9 @@ the repository comes from the server's configuration (TOOL-041).
   licence (CON-040).
 
 - **Profiles** (TOOL-001, TOOL-047). `core` has eight tools and is ~3,000 tokens under the conservative
-  estimator, one under the budget (see below). `full` adds `graph`, `dependencies`, `tests`, `impact`
-  and `index_status`.
+  estimator, one under the budget (see below). `full` adds `graph`, `dependencies`, `tests`, `impact`,
+  `context_pack` and `index_status`. `context_pack` stays out of `core`, which has no room left; whether
+  it should replace a core tool is a question for the tool-selection evaluation.
 - **Names** are namespaced on the protocol as `cerag_<tool>` (SEC-043). Both forms are accepted.
 - **Annotations.** Every tool is read-only, non-destructive, idempotent and closed-world (TOOL-013,
   TOOL-042).
@@ -73,7 +75,9 @@ every tool cost ~230 tokens of the core profile's 3,000, which `references` need
 
 **Data blocks** (TOOL-008, C-02). Repository-derived values appear only in `results` and `near`. Each
 item carries a trust class and a typed `data` payload: `location`, `snippet`, `withheld`, `entry`,
-`symbol`, `commit`, `blame`, `project`, `map_file`, `status`, `references`, `graph_node` or `dependency`.
+`symbol`, `commit`, `blame`, `project`, `map_file`, `status`, `references`, `graph_node`, `dependency`,
+`package`, `symbol_change`, `co_change`, `test`, `impact`, `owner`, and for `context_pack` `context`
+(an item of the pack) and `candidate` (a candidate left out).
 - `notes` are CERAG's own remarks and never contain repository text.
 - File content comes only through `ContentView`: secrets redacted, invisible and bidirectional
   characters shown as `⟦U+XXXX⟧`.
@@ -90,11 +94,14 @@ item carries a trust class and a typed `data` payload: `location`, `snippet`, `w
 **Text rendering** (TOOL-011). MCP text content and the CLI default use it. Every result starts with a
 `▸ [trust] citation` line. File content appears only on gutter lines (`>   41 | …`); other repository
 strings sit on lines indented by four spaces; notes are `note:` lines. A line starting with `▸` or
-`note:` therefore always comes from CERAG.
+`note:` therefore always comes from CERAG. A `context_pack` result is rendered as the pack itself, in
+the format the call asked for, with its own layout rules (`docs/context.md`). Its envelope adds a `pack`
+header with CERAG's own metadata only: pack id, budget and use, counts, snapshot token and session
+totals.
 
 **Caps and cursors** (TOOL-004, SEC-014, SEC-054).
 - Limits are 4,000 tokens per result by default and 20,000 at most. `repo_map` uses `budget_tokens`,
-  up to 8,000.
+  up to 8,000, and `context_pack` `budget_tokens`, up to 64,000, as a hard cap on the pack.
 - Results that do not fit are counted in `omitted`; `next_cursor` continues.
 - Cursors are signed with a keyed BLAKE3 MAC (`$CERAG_HOME/keys/cursor.key`, owner-only). They are
   bound to the tool, the other arguments and the generation, and expire after an hour.
@@ -281,6 +288,9 @@ cerag dependencies [PROJECT|PACKAGE|PATH] [--direction out|in] [--transitive] [-
 cerag tests ID|NAME|PATH [--depth 1-3] [--project P] [--limit N]
 cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--project P] [--limit N]
 cerag repo-map [FOCUS] [--budget TOKENS]
+cerag context [TASK] [--class T1-T6] [--seed ID|PATH|CITATION|key:NAME|diff:REV]... [--focus PATH]...
+              [--budget TOKENS] [--format markdown|tagged|json] [--family F] [--window TOKENS]
+              [--snapshot TOKEN] [--manifest] [--rules FILE]
 cerag index-status
 cerag explain edge FROM TO | explain rank QUERY PATH | explain absent PATH
 cerag call TOOL [JSON]          # raw arguments, exactly as an MCP client sends them
@@ -334,6 +344,8 @@ cerag tools [--profile P] [--json]
 | The change tools in the determinism, caps and injection suites | `contract.rs` (calls list) |
 | `cerag tests`, `cerag impact` and `cerag history --mode diff` | `crates/cerag-cli/tests/tools.rs` |
 | `dependencies` for projects and packages, project scope, licences in `search`, projects in `repo_map` | `crates/cerag-tools/tests/project_tools.rs` |
+| `context_pack`: expansion, budgets under every tokenizer, constraints, near-duplicates, snapshots, formats, goldens | `crates/cerag-tools/tests/context_tools.rs` (see `docs/context.md`) |
+| `context_pack` in the determinism, caps and injection suites | `contract.rs` (calls list, pack-text rules) |
 
 ## Latency
 

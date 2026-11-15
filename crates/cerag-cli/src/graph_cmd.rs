@@ -169,6 +169,12 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 t.importance.rounds.0,
                 t.importance.rounds.1
             );
+            let clustered: usize = t.similar.clusters.iter().map(Vec::len).sum();
+            println!(
+                "near-duplicates: {} clusters with {clustered} members, of {} fingerprinted files and definitions",
+                t.similar.clusters.len(),
+                t.similar.fingerprinted
+            );
             for w in pg.warnings.iter().take(10) {
                 println!("warning: {w}");
             }

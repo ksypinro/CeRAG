@@ -44,10 +44,12 @@ and co-change are in `crates/cerag-history` (below).
   keys) and configuration-key uses by code (BP-17, `docs/projects.md`).
 - **Importance** of every file and node, PageRank over resolved uses, and the weighted file graph
   (BP-18, `docs/ranking.md`).
+- **Near-duplicate clusters** of files and definitions, from MinHash fingerprints made at parse time
+  (ING-052, BP-19, `docs/context.md`).
 
-The link step is version 4 (`LINK_VERSION`, which keys its caches) and the stored table is format 5
-(`TABLE_VERSION`); facts are version 3 (SPDX licence, Markdown sections and
-links, key-like string literals). A table from an older version does not decode; it reads
+The link step is version 5 (`LINK_VERSION`, which keys its caches) and the stored table is format 6
+(`TABLE_VERSION`); facts are version 4 (SPDX licence, Markdown sections and
+links, key-like string literals, near-duplicate fingerprints). A table from an older version does not decode; it reads
 as no graph, and the tools ask for `cerag index` again.
 
 ## Tests (GRA-050, BP-16)

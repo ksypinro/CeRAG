@@ -7,10 +7,12 @@
 //! Segments are content-addressed by blob, language and extractor version, so a change to one
 //! language's extractor invalidates only that language's segments (ING-026).
 
+pub mod similarity;
+
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the segment layout or the meaning of a field changes.
-pub const FACTS_VERSION: u32 = 3;
+pub const FACTS_VERSION: u32 = 4;
 
 /// A half-open byte range `[start, end)` into the blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -336,6 +338,8 @@ pub struct FactSegment {
     pub links: Vec<DocLink>,
     /// String literals that name configuration keys, in source order (ING-032).
     pub keys: Vec<KeyRef>,
+    /// Near-duplicate fingerprints of the file and its larger definitions (ING-052).
+    pub fingerprints: Vec<similarity::Fingerprint>,
 }
 
 /// A documentation section: a heading and the text under it, up to the next heading of the same or a
@@ -477,6 +481,7 @@ mod tests {
             sections: Vec::new(),
             links: Vec::new(),
             keys: Vec::new(),
+            fingerprints: Vec::new(),
         };
         assert_eq!(
             (seg.line_of(0), seg.line_of(2), seg.line_of(3), seg.line_of(5)),

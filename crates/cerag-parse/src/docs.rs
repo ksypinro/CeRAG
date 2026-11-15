@@ -14,9 +14,11 @@ const MAX_LINKS: usize = 5_000;
 /// Most key-like string literals kept per file.
 const MAX_KEYS: usize = 2_000;
 
-/// Sets the licence and the configuration-key references of a segment from its blob.
+/// Sets the licence, the configuration-key references and the near-duplicate fingerprints of a segment
+/// from its blob.
 pub(crate) fn annotate(seg: &mut FactSegment, bytes: &[u8]) {
     seg.licence = spdx_header(bytes);
+    seg.fingerprints = cerag_facts::similarity::fingerprints(seg, bytes);
     seg.keys.clear();
     for r in &seg.strings {
         if seg.keys.len() >= MAX_KEYS {

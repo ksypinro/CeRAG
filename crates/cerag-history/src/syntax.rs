@@ -181,6 +181,7 @@ pub fn diff(old: Option<(&[u8], &FactSegment)>, new: Option<(&[u8], &FactSegment
         sections: Vec::new(),
         links: Vec::new(),
         keys: Vec::new(),
+        fingerprints: Vec::new(),
     };
     let (osrc, ofacts) = old.unwrap_or((&[], &empty));
     let (nsrc, nfacts) = new.unwrap_or((&[], &empty));

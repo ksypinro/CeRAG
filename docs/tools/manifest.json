@@ -899,6 +899,113 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Builds the smallest cited set of code a task needs, within a token budget: seeds (or search matches for the task), what they call and are called by, types, tests, configuration, docs. Use it to start a task; pass `snapshot` back on later calls. Example: {\"task\": \"how are retries configured?\", \"seeds\": [\"src/net.rs#retry\"]}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_tokens": {
+            "default": 8000,
+            "description": "Pack size.",
+            "maximum": 64000,
+            "minimum": 500,
+            "type": "integer"
+          },
+          "context_window": {
+            "default": 128000,
+            "description": "Model window, for the ceiling.",
+            "maximum": 2000000,
+            "minimum": 8000,
+            "type": "integer"
+          },
+          "focus": {
+            "description": "Files already in view.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "format": {
+            "default": "markdown",
+            "description": "Rendering.",
+            "enum": [
+              "markdown",
+              "tagged",
+              "json"
+            ],
+            "type": "string"
+          },
+          "manifest": {
+            "description": "Include every candidate.",
+            "type": "boolean"
+          },
+          "model_family": {
+            "default": "generic",
+            "description": "Tokenizer.",
+            "enum": [
+              "generic",
+              "claude",
+              "gpt",
+              "gemini"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "seeds": {
+            "description": "Symbol ids, paths, citations, key:NAME or diff:REV.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "snapshot": {
+            "description": "snapshot of the previous pack.",
+            "type": "string"
+          },
+          "task": {
+            "description": "What the context is for.",
+            "type": "string"
+          },
+          "task_class": {
+            "default": "T2",
+            "description": "T1 find, T2 explain, T3 impact, T4 review, T5 debug, T6 change.",
+            "enum": [
+              "T1",
+              "T2",
+              "T3",
+              "T4",
+              "T5",
+              "T6"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_context_pack",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Assemble context for a task"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Reports what the index covers: the commit and generation that answer, freshness against HEAD, the working-tree overlay, files per language with each language's tier (1: full symbols, 3: text only), and which retrieval layers are built. Call it before planning, or when results look stale or missing. Example: {}",
       "inputSchema": {
         "additionalProperties": false,
@@ -933,5 +1040,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.3.0"
+  "version": "1.4.0"
 }

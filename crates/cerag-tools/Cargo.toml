@@ -12,6 +12,7 @@ repository.workspace = true
 blake3.workspace = true
 cerag-catalog.workspace = true
 cerag-classify.workspace = true
+cerag-context.workspace = true
 cerag-core.workspace = true
 cerag-facts.workspace = true
 cerag-git.workspace = true

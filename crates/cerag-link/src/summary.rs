@@ -89,6 +89,8 @@ pub struct FileSummary {
     pub doc_refs: Vec<DocRef>,
     /// Configuration keys the file names, with the symbol they are in (BP-17).
     pub key_refs: Vec<KeyUse>,
+    /// Near-duplicate fingerprints of the file and its larger definitions (ING-052, BP-19).
+    pub fingerprints: Vec<cerag_facts::similarity::Fingerprint>,
 }
 
 /// A link or code span in a documentation file.
@@ -307,6 +309,7 @@ pub fn summarise(path: &str, facts: &FactSegment, pkg: &PackageId) -> FileSummar
         syms,
         imports,
         tests: crate::tests::detect(path, facts, false),
+        fingerprints: facts.fingerprints.clone(),
         doc_refs: facts
             .links
             .iter()

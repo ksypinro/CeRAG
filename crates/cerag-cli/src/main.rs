@@ -8,7 +8,8 @@
 //! BP-12 adds `daemon`, `doctor` and `update`, and makes `mcp` a client of the shared daemon; BP-57
 //! adds the flight recorder (`CERAG_RECORD`), `replay` and `debug`; BP-14 adds `graph`; BP-15 adds
 //! `references` and `dependencies`; BP-16 adds `tests`, `impact` and the `history` modes `diff` and
-//! `cochange`; BP-17 adds `graph projects` and project arguments.
+//! `cochange`; BP-17 adds `graph projects` and project arguments; BP-18 adds `graph rank-ablation`; BP-19
+//! adds `context`.
 
 mod config_cmd;
 mod daemon_cmd;
@@ -65,6 +66,10 @@ Read tools (the same operations as the MCP server; --json for structured output)
   repo-map [FOCUS] [--budget TOKENS]
                  Projects, entry points and key files with their signatures
   index-status   What the index covers, its freshness and capabilities
+  context [TASK] [--class T1-T6] [--seed S]... [--focus PATH]... [--budget TOKENS] [--format F]
+                 [--family F] [--snapshot TOKEN] [--manifest] [--rules FILE]
+                 Budgeted, cited context for a task: seeds (ids, paths, citations, key:NAME,
+                 diff:REV, or the task's search matches) and what they connect to
   references SYMBOL|PATH [--role R]... [--min-tier resolved|candidate] [--group-by file|symbol|project]
                  Every use of a symbol from the code graph, grouped, with each line
   graph SYMBOL|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by
@@ -185,6 +190,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["symbol", rest @ ..] => tools_cmd::run("symbol", rest),
         ["history", rest @ ..] => tools_cmd::run("history", rest),
         ["repo-map", rest @ ..] => tools_cmd::run("repo_map", rest),
+        ["context", rest @ ..] => tools_cmd::run("context_pack", rest),
         ["index-status", rest @ ..] => tools_cmd::run("index_status", rest),
         ["call", rest @ ..] => tools_cmd::call(rest),
         ["tools", rest @ ..] => tools_cmd::list(rest),

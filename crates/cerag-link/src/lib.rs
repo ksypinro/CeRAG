@@ -11,6 +11,8 @@
 //!    answers they got. A cached result is reused while the file's facts are unchanged and every query
 //!    still has the same answer, so a body-only edit re-resolves only the edited file (INC-011, INC-092).
 //! 5. **Link table** ([`table`]): columnar, per generation, with a reverse index; [`traverse`] walks it.
+//! 6. **Global passes** over the table: tests, documentation, ownership, importance ([`rank`]) and
+//!    near-duplicate clusters ([`similar`]).
 
 pub mod docs;
 pub mod model;
@@ -18,6 +20,7 @@ pub mod modules;
 pub mod owners;
 pub mod rank;
 pub mod resolve;
+pub mod similar;
 pub mod summary;
 pub mod symtab;
 pub mod table;
@@ -149,6 +152,7 @@ fn empty_facts(language: &str) -> FactSegment {
         sections: Vec::new(),
         links: Vec::new(),
         keys: Vec::new(),
+        fingerprints: Vec::new(),
     }
 }
 
@@ -441,6 +445,15 @@ pub fn link<S: SegmentStore>(
         elapsed_ms = rank_started.elapsed().as_millis() as u64,
         rounds = ?t.importance.rounds,
         "importance"
+    );
+    // 9. Near-duplicate clusters (ING-052).
+    let similar_started = Instant::now();
+    t.similar = similar::cluster(&table.files);
+    tracing::debug!(
+        elapsed_ms = similar_started.elapsed().as_millis() as u64,
+        fingerprinted = t.similar.fingerprinted,
+        clusters = t.similar.clusters.len(),
+        "near-duplicate clusters"
     );
     Ok(LinkReport {
         table: t,

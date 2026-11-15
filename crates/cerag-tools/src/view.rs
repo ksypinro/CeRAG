@@ -376,6 +376,32 @@ impl<'a> View<'a> {
         }
     }
 
+    /// Every file's blob id, for an indexed generation, in path order.
+    pub fn blobs(&self) -> ViewResult<Vec<(String, String)>> {
+        match self {
+            View::Indexed(i) => Ok(i
+                .index
+                .files(&i.generation.id)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|(p, r)| (p, r.blob_oid))
+                .collect()),
+            View::Live { .. } => Ok(Vec::new()),
+        }
+    }
+
+    /// A file's blob id, for an indexed generation.
+    pub fn blob(&self, path: &str) -> ViewResult<Option<String>> {
+        match self {
+            View::Indexed(i) => Ok(i
+                .index
+                .file(&i.generation.id, path)
+                .map_err(|e| e.to_string())?
+                .map(|r| r.blob_oid)),
+            View::Live { .. } => Ok(None),
+        }
+    }
+
     /// Why a file has its classes: (class, rule) pairs (ING-012). Empty for a live scan.
     pub fn reasons(&self, path: &str) -> ViewResult<Vec<(String, String)>> {
         match self {

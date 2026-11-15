@@ -227,6 +227,7 @@ pub(crate) fn empty_segment(
         sections: Vec::new(),
         links: Vec::new(),
         keys: Vec::new(),
+        fingerprints: Vec::new(),
     }
 }
 

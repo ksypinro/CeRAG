@@ -452,6 +452,10 @@ pub enum Data {
         /// Owners of its file.
         owners: Vec<String>,
     },
+    /// An item of a context pack (BP-19).
+    Context(ContextItem),
+    /// A candidate a context pack left out (BP-19).
+    Candidate(PackCandidate),
     /// An owner of affected code (BP-16).
     Owner {
         /// `@org/team`, `@user` or an e-mail address.
@@ -461,6 +465,109 @@ pub enum Data {
         /// The rule that names it: `path:line` of `CODEOWNERS` or `OWNERS`.
         rule: String,
     },
+}
+
+/// One item of a context pack (BP-19, CTX-031, CTX-050).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextItem {
+    /// Path.
+    pub path: String,
+    /// First line (0: the whole file).
+    pub start_line: u32,
+    /// Last line.
+    pub end_line: u32,
+    /// `file`, a symbol kind, `use`, `config`, `doc`, `owner` or `lines`.
+    pub item_kind: String,
+    /// Name.
+    pub name: String,
+    /// Representation: `full`, `elided`, `signature` or `name`.
+    pub level: String,
+    /// Budget category: `seeds`, `definitions`, `usages`, `tests`, `config_docs` or `history`.
+    pub category: String,
+    /// The weakest tier on the path from the seed.
+    pub tier: String,
+    /// The rule that added it: `seed`, `<seed kind>.<EDGE>`, `uses` or `required`.
+    pub rule: String,
+    /// Content lines without gutters, redacted and display-safe; elided regions are marker lines.
+    pub text: String,
+    /// Regions left out, with their lines.
+    pub elided: Vec<Elided>,
+    /// Citations of near-duplicate code elsewhere (CTX-022).
+    pub similar: Vec<String>,
+    /// Labels: `candidate edge`, `hub`, `generated`, `vendored`, `in focus`, `content withheld`.
+    pub labels: Vec<String>,
+    /// Tokens of the item as rendered in the pack.
+    pub tokens: u64,
+}
+
+/// A candidate a context pack left out (CTX-035, CTX-050): the overflow, and with `manifest` every
+/// excluded candidate. Its citation is the handle to fetch it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackCandidate {
+    /// Path.
+    pub path: String,
+    /// First line (0: the whole file).
+    pub start_line: u32,
+    /// Last line.
+    pub end_line: u32,
+    /// Kind.
+    pub item_kind: String,
+    /// Name.
+    pub name: String,
+    /// Budget category.
+    pub category: String,
+    /// The rule that added it.
+    pub rule: String,
+    /// Tier.
+    pub tier: String,
+    /// Tokens of its cheapest representation.
+    pub tokens: u64,
+    /// Why it was left out: `budget`, `covered by ...`, `near-duplicate of ...`, `merged into ...`,
+    /// `below the utility threshold`.
+    pub excluded: String,
+}
+
+/// The header of a context pack (BP-19, CTX-043): `context_pack` results only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackHeader {
+    /// Pack id, a hash of the inputs, the generation and the rules (CTX-051).
+    pub id: String,
+    /// Task class.
+    pub task_class: String,
+    /// Format of the rendered pack.
+    pub format: String,
+    /// Requested budget.
+    pub budget_tokens: u64,
+    /// Tokens of the rendered pack, by `tokenizer`.
+    pub used_tokens: u64,
+    /// Tokenizer that measured it.
+    pub tokenizer: String,
+    /// Candidates considered.
+    pub candidates: u64,
+    /// Items included.
+    pub included: u64,
+    /// Candidates left out.
+    pub omitted: u64,
+    /// Signed snapshot token: pass it as `snapshot` to the next `context_pack` call (CTX-004).
+    pub snapshot: String,
+    /// The `snapshot` passed in named another generation.
+    pub generation_changed: bool,
+    /// Files of that snapshot whose content changed since; each is a result with reason `changed`.
+    pub changed: u64,
+    /// Files of that snapshot no longer in the graph.
+    pub removed: u64,
+    /// Session tokens retrieved through packs, this one included (CTX-070).
+    pub session_tokens: u64,
+    /// The effective-context ceiling the session is measured against.
+    pub ceiling_tokens: u64,
+    /// The focus files already hold what the task needs; the pack is near-empty (CTX-075).
+    pub near_empty: bool,
+    /// Rule-file version and hash.
+    pub rules: String,
+    /// The rendered pack (the text rendering of this result).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub text: String,
 }
 
 /// How much a symbol is used, from the graph (BP-15). Counts only edges this index can see; with
@@ -541,6 +648,9 @@ pub struct Envelope {
     pub notes: Vec<String>,
     /// Trace ID, when the caller sent trace context.
     pub trace_id: Option<String>,
+    /// The pack header, for `context_pack` (BP-19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<Box<PackHeader>>,
 }
 
 /// Error codes (TOOL-009, TOOL-046). The CLI maps them to exit codes.
