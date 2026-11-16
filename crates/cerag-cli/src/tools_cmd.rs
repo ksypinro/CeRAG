@@ -579,29 +579,105 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
     }
 }
 
-/// `cerag mcp --http ADDR [--profile core|full]`: MCP over Streamable HTTP (server mode), served from
-/// this process on a loopback address. Without authentication (BP-24) other addresses are refused.
+/// `cerag mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...`: MCP over
+/// Streamable HTTP (server mode), served from this process.
+///
+/// Without `--config`, only a loopback address is served and there is no authentication. With a
+/// server configuration that has an `[auth]` section (BP-24), every request needs a bearer token
+/// from a configured issuer, calls see only the repositories their caller may read (permissions
+/// mirrored by `cerag server run` into the tenant's catalogue), and every call is audited there.
+/// `--serve` names each repository served, by catalogue name and working tree, over the local index.
 pub fn mcp_http(argv: &[&str]) -> ExitCode {
+    const USAGE: &str =
+        "usage: cerag mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...";
     let Some((addr, rest)) = argv.split_first() else {
-        return fail("usage: cerag mcp --http 127.0.0.1:PORT [--profile core|full]");
+        return fail(USAGE);
     };
     let addr: std::net::SocketAddr = match addr.parse() {
         Ok(a) => a,
         Err(_) => return fail(format!("`{addr}` is not an address such as 127.0.0.1:8765")),
     };
-    let p = match parse(rest, &[]) {
+    let (mut config, mut serve, mut kept) = (None, Vec::new(), Vec::new());
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        match *a {
+            "--config" => match it.next() {
+                Some(c) => config = Some(*c),
+                None => return fail(USAGE),
+            },
+            "--serve" => match it.next().and_then(|v| v.split_once('=')) {
+                Some((n, path)) => serve.push((n.to_string(), PathBuf::from(path))),
+                None => return fail("--serve takes NAME=PATH"),
+            },
+            other => kept.push(other),
+        }
+    }
+    let p = match parse(&kept, &[]) {
         Ok(p) if p.positional.is_empty() => p,
         Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),
         Err(e) => return fail(e),
     };
-    let api = match api(&p) {
+    let api = if serve.is_empty() {
+        api(&p)
+    } else {
+        served_api(&serve, p.profile)
+    };
+    let api = match api {
         Ok(a) => a,
         Err(e) => return fail(e),
     };
-    match cerag_mcp::serve_http_blocking(api, addr) {
+    let auth = match config.map(|c| http_auth(std::path::Path::new(c))).transpose() {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    if auth.is_some() {
+        // Run bundles would copy repository content outside the permission model.
+        cerag_telemetry::recorder::global().set_enabled(false);
+    }
+    match cerag_mcp::serve_http_blocking(api, addr, auth) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(format!("mcp: {e}")),
     }
+}
+
+/// An API over several repositories in the local index, each under its catalogue name.
+fn served_api(serve: &[(String, PathBuf)], profile: Profile) -> Result<Api, String> {
+    let targets = serve
+        .iter()
+        .map(|(name, path)| {
+            let root = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(RepoTarget {
+                root,
+                name: name.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let idx = open()?;
+    let key_path = Layout::from_env().cursor_key();
+    let key = CursorKey::load_or_create(&key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
+    Ok(Api::new(Engine::new(idx, key, targets), profile))
+}
+
+/// The resource server for a server configuration: validators, permissions and audit in the tenant's
+/// catalogue, and author pseudonyms when the policy asks.
+fn http_auth(path: &std::path::Path) -> Result<std::sync::Arc<cerag_mcp::auth::HttpAuth>, String> {
+    use std::sync::Arc;
+    let cfg = cerag_server::config::ServerConfig::load(path)?;
+    let auth = cfg
+        .auth
+        .clone()
+        .ok_or("the configuration has no [auth] section")?;
+    let catalog = Arc::new(cfg.catalog()?);
+    let fetch = cerag_server::resource::fetcher(None)?;
+    let validators = cerag_server::resource::validators(&auth, &fetch)?;
+    let resolver = Arc::new(cerag_server::resource::resolver(&cfg, catalog.clone())?);
+    Ok(Arc::new(cerag_mcp::auth::HttpAuth::new(
+        auth,
+        validators,
+        resolver,
+        catalog.clone(),
+        catalog.tenant_id(),
+    )))
 }
 
 /// `cerag explain edge FROM TO | rank QUERY PATH | absent PATH` (TOOL-021, GRA-082): for people and

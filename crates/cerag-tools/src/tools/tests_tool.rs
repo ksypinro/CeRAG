@@ -267,6 +267,7 @@ pub(super) fn test_item(view: &View<'_>, t: &LinkTable, h: &Hit) -> crate::envel
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,

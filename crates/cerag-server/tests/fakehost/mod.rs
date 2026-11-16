@@ -33,6 +33,69 @@ pub struct Model {
     pub comments: BTreeMap<u64, Vec<Value>>,
     /// Canned answers by exact path (GitLab tests); arrays are paged.
     pub canned: BTreeMap<String, Value>,
+    /// Read permissions by `owner/name` (BP-24). A repository without an entry answers as before.
+    pub access: BTreeMap<String, Acl>,
+    /// Teams by `org/slug`: their members.
+    pub teams: BTreeMap<String, Vec<String>>,
+    /// Organisation members by organisation.
+    pub members: BTreeMap<String, Vec<String>>,
+    /// Repositories that no longer exist (`owner/name`): every request about them is a `404`.
+    pub deleted: std::collections::BTreeSet<String>,
+}
+
+/// A repository's permissions on the fake host.
+#[derive(Debug, Clone, Default)]
+pub struct Acl {
+    /// `public`, `private` or `internal`.
+    pub visibility: String,
+    /// Direct collaborators with read access or more.
+    pub collaborators: Vec<String>,
+    /// Teams (`org/slug`) with read access.
+    pub teams: Vec<String>,
+    /// A fork.
+    pub fork: bool,
+}
+
+impl Model {
+    /// The host's own answer: may `login` read `owner/name`? The ground truth of the parity suite.
+    pub fn can_read(&self, login: Option<&str>, full: &str) -> bool {
+        if self.deleted.contains(full) {
+            return false;
+        }
+        let Some(acl) = self.access.get(full) else {
+            return false;
+        };
+        if acl.visibility == "public" {
+            return true;
+        }
+        let Some(login) = login else { return false };
+        let org = full.split('/').next().unwrap_or("");
+        acl.collaborators.iter().any(|c| c.eq_ignore_ascii_case(login))
+            || acl.teams.iter().any(|t| {
+                self.teams
+                    .get(t)
+                    .is_some_and(|m| m.iter().any(|x| x.eq_ignore_ascii_case(login)))
+            })
+            || acl.visibility == "internal"
+                && self
+                    .members
+                    .get(org)
+                    .is_some_and(|m| m.iter().any(|x| x.eq_ignore_ascii_case(login)))
+    }
+
+    /// Everyone with read access through collaborators and teams (GitHub's `affiliation=all`).
+    fn collaborators(&self, full: &str) -> Vec<String> {
+        let Some(acl) = self.access.get(full) else {
+            return Vec::new();
+        };
+        let mut v: Vec<String> = acl.collaborators.clone();
+        for t in &acl.teams {
+            v.extend(self.teams.get(t).cloned().unwrap_or_default());
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
 }
 
 /// A running fake host.
@@ -178,6 +241,49 @@ impl FakeHost {
         m.issues.insert(number, issue);
         m.pulls.insert(number, v);
         m.files.insert(number, files);
+    }
+
+    /// Sets a repository's permissions.
+    pub fn set_access(&self, owner: &str, name: &str, acl: Acl) {
+        self.model
+            .lock()
+            .unwrap()
+            .access
+            .insert(format!("{owner}/{name}"), acl);
+    }
+
+    /// Changes a repository's permissions in place.
+    pub fn edit_access(&self, full: &str, f: impl FnOnce(&mut Acl)) {
+        f(self
+            .model
+            .lock()
+            .unwrap()
+            .access
+            .get_mut(full)
+            .expect("known repository"));
+    }
+
+    /// Sets a team's members.
+    pub fn set_team(&self, team: &str, members: &[&str]) {
+        self.model
+            .lock()
+            .unwrap()
+            .teams
+            .insert(team.into(), members.iter().map(|s| s.to_string()).collect());
+    }
+
+    /// Sets an organisation's members.
+    pub fn set_members(&self, org: &str, members: &[&str]) {
+        self.model
+            .lock()
+            .unwrap()
+            .members
+            .insert(org.into(), members.iter().map(|s| s.to_string()).collect());
+    }
+
+    /// The host's answer to "may `login` read `owner/name`?".
+    pub fn can_read(&self, login: Option<&str>, full: &str) -> bool {
+        self.model.lock().unwrap().can_read(login, full)
     }
 
     /// Adds or replaces an issue.
@@ -340,6 +446,13 @@ fn serve(stream: TcpStream, s: Shared) {
     let seg: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let m = model.lock().unwrap();
     let canned = m.canned.get(path).cloned();
+    if let ["repos", o, r, ..] = seg.as_slice()
+        && m.deleted.contains(&format!("{o}/{r}"))
+    {
+        drop(m);
+        respond(&mut out, 404, &[], b"{\"message\":\"Not Found\"}");
+        return;
+    }
     let (value, paged): (Option<Value>, bool) = match (method.as_str(), seg.as_slice()) {
         ("GET", _) if canned.is_some() => {
             let paged = canned.as_ref().is_some_and(Value::is_array);
@@ -357,7 +470,51 @@ fn serve(stream: TcpStream, s: Shared) {
             respond(&mut out, 201, &[], token.to_string().as_bytes());
             return;
         }
-        ("GET", ["repos", _, _]) => (Some(json!({"default_branch": "main"})), false),
+        ("GET", ["repos", o, r]) => match m.access.get(&format!("{o}/{r}")) {
+            Some(acl) => (
+                Some(json!({"default_branch": "main", "visibility": acl.visibility,
+                    "private": acl.visibility != "public", "fork": acl.fork, "owner": {"login": o}})),
+                false,
+            ),
+            None => (Some(json!({"default_branch": "main"})), false),
+        },
+        ("GET", ["repos", o, r, "collaborators"]) => {
+            let full = format!("{o}/{r}");
+            let v: Vec<Value> = m
+                .collaborators(&full)
+                .into_iter()
+                .map(|l| json!({"login": l, "permissions": {"pull": true}}))
+                .collect();
+            (m.access.contains_key(&full).then_some(Value::Array(v)), true)
+        }
+        ("GET", ["repos", o, r, "collaborators", login, "permission"]) => {
+            let full = format!("{o}/{r}");
+            let p = if m
+                .collaborators(&full)
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(login))
+            {
+                "read"
+            } else {
+                "none"
+            };
+            (
+                m.access.contains_key(&full).then(|| json!({"permission": p})),
+                false,
+            )
+        }
+        ("GET", ["orgs", o, "members"]) => (
+            Some(Value::Array(
+                m.members
+                    .get(*o)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|l| json!({"login": l}))
+                    .collect(),
+            )),
+            true,
+        ),
         ("GET", ["repos", o, r, "git", "matching-refs", "heads"]) => {
             (Some(refs(&git_root.join(o).join(format!("{r}.git")))), true)
         }
@@ -483,4 +640,15 @@ pub fn signed(secret: &str, event: &str, delivery: &str, body: &[u8]) -> BTreeMa
     ]
     .into_iter()
     .collect()
+}
+
+/// A GitHub event payload about a repository (`member`, `repository`, `team` with a repository).
+pub fn repo_event_payload(owner: &str, name: &str, action: &str) -> Value {
+    json!({"action": action, "repository": {"full_name": format!("{owner}/{name}"), "owner": {"login": owner}},
+        "organization": {"login": owner}})
+}
+
+/// A GitHub organisation-level event payload (`membership`, `organization`, `team` without one).
+pub fn org_event_payload(org: &str, action: &str) -> Value {
+    json!({"action": action, "organization": {"login": org}, "team": {"slug": "core"}})
 }

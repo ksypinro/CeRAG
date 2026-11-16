@@ -1,5 +1,6 @@
 //! MCP over Streamable HTTP (server mode, BP-22; TOOL-040, TOOL-041): stateless requests for revision
-//! 2026-07-28, DNS-rebinding protection on the Host header, and loopback-only binding until BP-24.
+//! 2026-07-28, DNS-rebinding protection on the Host header, and loopback-only binding without
+//! authentication (BP-24 adds it: `tests/http_auth.rs`).
 
 use cerag_api::Api;
 use cerag_catalog::{Index, IngestOptions, ingest};
@@ -127,7 +128,7 @@ async fn tools_are_served_statelessly_over_http() {
     let port = listener.local_addr().unwrap().port();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let hosts = vec![format!("127.0.0.1:{port}")];
-    let server = tokio::spawn(cerag_mcp::serve_http(api, listener, hosts, async {
+    let server = tokio::spawn(cerag_mcp::serve_http(api, listener, hosts, None, async {
         let _ = stopped.await;
     }));
     let host = format!("127.0.0.1:{port}");
@@ -181,11 +182,11 @@ async fn tools_are_served_statelessly_over_http() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_loopback_addresses_are_served_before_authentication() {
+async fn only_loopback_addresses_are_served_without_authentication() {
     let (_tmp, api) = api();
     // Any non-loopback local address: binding 0.0.0.0 listens on every interface.
     let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
-    let err = cerag_mcp::serve_http(api, listener, vec![], async {})
+    let err = cerag_mcp::serve_http(api, listener, vec![], None, async {})
         .await
         .unwrap_err();
     assert!(err.to_string().contains("loopback"), "{err}");

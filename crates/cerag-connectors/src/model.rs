@@ -383,10 +383,12 @@ pub enum Event {
         /// Action.
         action: String,
     },
-    /// Membership or team changes: permissions to re-mirror (BP-24).
+    /// Membership, team or collaborator changes: permissions to re-mirror (BP-24).
     Access {
         /// Organisation or group.
         owner: String,
+        /// The repository, when the change concerns one; otherwise every repository of `owner`.
+        repo: Option<RepoName>,
         /// Action.
         action: String,
     },
@@ -401,9 +403,33 @@ impl Event {
             | Event::Issue { repo, .. }
             | Event::Discussion { repo, .. }
             | Event::Repository { repo, .. } => Some(repo),
-            Event::Access { .. } => None,
+            Event::Access { repo, .. } => repo.as_ref(),
         }
     }
+}
+
+/// Who may read a repository on its host (BP-24, SEC-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadVisibility {
+    /// Anyone.
+    Public,
+    /// Every signed-in user of the host (GitLab `internal`).
+    AnyUser,
+    /// Only the listed readers.
+    Listed,
+}
+
+/// A repository's read permissions as the host reports them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostAccess {
+    /// Visibility.
+    pub visibility: ReadVisibility,
+    /// Logins with read access (collaborators through teams and base permissions included; for
+    /// GitHub `internal` repositories, the organisation's members too). Empty when public.
+    pub readers: Vec<String>,
+    /// The repository is a fork (its own permissions apply, not its parent's: SEC-028).
+    pub fork: bool,
 }
 
 /// The all-zero SHA hosts use for a missing side of a push.

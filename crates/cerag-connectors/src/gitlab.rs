@@ -171,12 +171,24 @@ pub fn events(host: &str, event: &str, v: &Value) -> Vec<Event> {
                         }]
                     })
                     .unwrap_or_default(),
-                "user_add_to_team"
-                | "user_remove_from_team"
-                | "user_update_for_team"
-                | "user_add_to_group"
+                // Project membership: one repository.
+                "user_add_to_team" | "user_remove_from_team" | "user_update_for_team" => {
+                    let project = v["project_path_with_namespace"].as_str().unwrap_or(path);
+                    match repo_of(host, project) {
+                        Some(repo) => vec![Event::Access {
+                            owner: repo.owner.clone(),
+                            repo: Some(repo),
+                            action: name.to_string(),
+                        }],
+                        None => Vec::new(),
+                    }
+                }
+                // Group membership: every project of the group.
+                "user_add_to_group"
                 | "user_remove_from_group"
-                | "user_update_for_group" => {
+                | "user_update_for_group"
+                | "user_destroy"
+                | "user_block" => {
                     let owner = v["group_path"]
                         .as_str()
                         .map(String::from)
@@ -184,6 +196,7 @@ pub fn events(host: &str, event: &str, v: &Value) -> Vec<Event> {
                         .unwrap_or_default();
                     vec![Event::Access {
                         owner,
+                        repo: None,
                         action: name.to_string(),
                     }]
                 }
@@ -305,6 +318,69 @@ impl GitLab {
 impl Connector for GitLab {
     fn host(&self) -> &str {
         &self.cfg.host
+    }
+
+    fn access(&self, repo: &RepoName) -> Result<HostAccess, ConnectorError> {
+        let v = self.http.get(&self.url(repo, ""), &self.headers())?.json()?;
+        let fork = v["forked_from_project"].is_object();
+        let visibility = match v["visibility"].as_str() {
+            Some("public") => ReadVisibility::Public,
+            Some("internal") => ReadVisibility::AnyUser,
+            _ => ReadVisibility::Listed,
+        };
+        if visibility != ReadVisibility::Listed {
+            return Ok(HostAccess {
+                visibility,
+                readers: Vec::new(),
+                fork,
+            });
+        }
+        // Reporter (20) and above read code in a private project; Guest (10) does not.
+        let mut readers: Vec<String> = self
+            .all(&self.url(repo, "/members/all?per_page=100"))?
+            .iter()
+            .filter(|m| m["access_level"].as_u64().unwrap_or(0) >= 20)
+            .filter(|m| m["state"].as_str().is_none_or(|st| st == "active"))
+            .map(|m| s(m, "username").to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        readers.sort();
+        readers.dedup();
+        self.access.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(HostAccess {
+            visibility,
+            readers,
+            fork,
+        })
+    }
+
+    fn can_read(&self, repo: &RepoName, login: &str) -> Result<bool, ConnectorError> {
+        let v = self.http.get(&self.url(repo, ""), &self.headers())?.json()?;
+        let users = self
+            .http
+            .get(
+                &format!("{}/users?username={}", self.cfg.api, crate::percent_encode(login)),
+                &self.headers(),
+            )?
+            .json()?;
+        let Some(id) = users
+            .as_array()
+            .and_then(|u| u.first())
+            .and_then(|u| u["id"].as_u64())
+        else {
+            return Ok(v["visibility"].as_str() == Some("public"));
+        };
+        if let Some("public" | "internal") = v["visibility"].as_str() {
+            return Ok(true);
+        }
+        match self
+            .http
+            .get(&self.url(repo, &format!("/members/all/{id}")), &self.headers())
+        {
+            Ok(r) => Ok(r.json()?["access_level"].as_u64().unwrap_or(0) >= 20),
+            Err(crate::http::HttpError::Status { status: 404, .. }) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn default_branch(&self, repo: &RepoName) -> Result<String, ConnectorError> {

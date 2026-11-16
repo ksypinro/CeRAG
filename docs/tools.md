@@ -193,9 +193,12 @@ client of the per-user daemon, which every agent shares (`docs/daemon.md`).
 - **SEC-006, C-25.** No tool fetches a URL. The only external process is the hardened `git` binary on
   the local repository.
 
-**Streamable HTTP (server mode, BP-22).** `cerag mcp --http 127.0.0.1:PORT` serves the same tools at
-`/mcp`, statelessly, with Host-header and origin checks. It binds loopback addresses only until the
-OAuth resource server (BP-24). See `docs/server-storage.md`.
+**Streamable HTTP (server mode, BP-22, BP-24).** `cerag mcp --http ADDR` serves the same tools at
+`/mcp`, statelessly, with Host-header and origin checks.
+- **Without `--config`,** it binds loopback addresses only.
+- **With a server configuration's `[auth]` section,** it is an OAuth 2.1 resource server. Each call
+  sees only the repositories its caller may read; a connection selects one with `/mcp?repo=NAME`.
+  See `docs/access-control.md`.
 
 ## Graph tools (BP-15)
 
@@ -228,7 +231,7 @@ They read the generation's link table (BP-14, `docs/graph.md`). A live scan has 
     modules of a file or directory are matched to the declared package, with its version. See
     `docs/projects.md`.
 - **`symbol`.** Use counts from the graph: resolved uses, distinct resolved callers, and candidate uses.
-  They count only edges the index can see; with permissions (BP-24) they will count only readable code.
+  They count only edges within the call's repository, which the caller can read (BP-24).
 
 ## Change tools (BP-16)
 

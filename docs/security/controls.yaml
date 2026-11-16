@@ -189,7 +189,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-24
-    status: planned
+    status: implemented
+    test: crates/cerag-authz/src/pins.rs::changed_definitions_are_withheld_until_reviewed
     abuse_cases: [AC-13]
 
   - id: C-24
@@ -235,7 +236,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-24
-    status: planned
+    status: implemented
+    test: crates/cerag-server/tests/parity.rs::every_tool_answers_exactly_what_the_host_allows
     abuse_cases: [AC-03]
 
   - id: C-31
@@ -244,7 +246,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-24
-    status: planned
+    status: implemented
+    test: crates/cerag-server/tests/permissions.rs::sensitive_repositories_are_checked_with_the_host_and_fail_closed
     abuse_cases: [AC-03, AC-12]
 
   - id: C-32
@@ -253,7 +256,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-24
-    status: planned
+    status: implemented
+    test: crates/cerag-server/tests/pg_conformance.rs::pg_tenants_are_separate_schemas
     abuse_cases: [AC-03]
 
   - id: C-33
@@ -284,6 +288,36 @@ controls:
     status: implemented
     test: crates/cerag-lexical/tests/search.rs::catastrophic_patterns_run_in_bounded_time
     abuse_cases: [AC-20]
+
+  - id: C-36
+    title: Every HTTP request authenticated; token issuer, audience and signature checked; tokens never forwarded
+    requirements: [SEC-020, TOOL-044, SEC-084]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-24
+    status: implemented
+    test: crates/cerag-server/tests/parity.rs::unauthenticated_and_cross_tenant_requests_are_refused
+    abuse_cases: [AC-03]
+
+  - id: C-37
+    title: Append-only, hash-chained audit log of tool calls, permission changes, deletions and operator access
+    requirements: [SEC-070, SEC-071, SEC-072]
+    kind: detective
+    mechanism: deterministic
+    phase: BP-24
+    status: implemented
+    test: crates/cerag-server/tests/pg_conformance.rs::pg_audit_log_is_chained_and_append_only
+    abuse_cases: [AC-03, AC-18]
+
+  - id: C-38
+    title: Operator access to repository content only through a time-limited, audited break-glass grant
+    requirements: [SEC-027]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-24
+    status: implemented
+    test: crates/cerag-authz/src/access.rs::operators_need_a_grant_and_services_their_list
+    abuse_cases: [AC-03]
 
   - id: C-40
     title: Independent verification from a fresh checkout with base-branch configuration; secret gate on diff and messages

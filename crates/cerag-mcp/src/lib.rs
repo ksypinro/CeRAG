@@ -14,6 +14,8 @@
 //! comes from tool arguments and the server's configuration, and pagination state from signed cursors.
 //! It uses no Roots, Sampling or Logging.
 
+pub mod auth;
+
 use cerag_api::Operations;
 use cerag_tools::CallContext;
 use cerag_tools::tools::{NAMESPACE, TOOLS_VERSION, annotations, manifest_hash, output_schema};
@@ -44,6 +46,7 @@ pub fn versions() -> Vec<ProtocolVersion> {
 pub struct Server {
     api: Arc<dyn Operations>,
     tools: Arc<Vec<Tool>>,
+    auth: Option<Arc<auth::HttpAuth>>,
 }
 
 impl std::fmt::Debug for Server {
@@ -75,7 +78,14 @@ impl Server {
         Self {
             api: Arc::new(api),
             tools: Arc::new(tools),
+            auth: None,
         }
+    }
+
+    /// Requires an authenticated caller on every tool call, scoped and audited by `auth` (BP-24).
+    pub fn with_auth(mut self, auth: Arc<auth::HttpAuth>) -> Self {
+        self.auth = Some(auth);
+        self
     }
 
     fn manifest_meta() -> Value {
@@ -167,10 +177,26 @@ impl ServerHandler for Server {
         let args = Value::Object(request.arguments.unwrap_or_default());
         let name = request.name.to_string();
         let api = self.api.clone();
+        // With authentication, the caller comes from the HTTP layer; without one, nothing is readable.
+        let caller = ctx
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|p| p.extensions.get::<auth::Caller>())
+            .cloned();
+        let call_ctx = match (&self.auth, &caller) {
+            (None, _) => CallContext::default(),
+            (Some(_), Some(c)) => auth::HttpAuth::context(c),
+            (Some(_), None) => auth::closed(),
+        };
+        let audit = self.auth.clone();
         // Tools read files and run `git`: keep them off the protocol's async threads.
         let response = tokio::task::spawn_blocking(move || {
             let _e = span.enter();
-            api.call(&name, &args, &CallContext::default(), traceparent.as_deref())
+            let r = api.call(&name, &args, &call_ctx, traceparent.as_deref());
+            if let (Some(a), Some(c)) = (&audit, &caller) {
+                a.audit_call(c, cerag_tools::tools::operation(&name), &args, &r);
+            }
+            r
         })
         .await
         .map_err(|e| ErrorData::internal_error(format!("tool task failed: {e}"), None))?;
@@ -197,24 +223,32 @@ pub fn serve_stdio(api: impl Operations + 'static) -> std::io::Result<()> {
 pub const HTTP_PATH: &str = "/mcp";
 
 /// Serves MCP over Streamable HTTP at [`HTTP_PATH`] on `listener`, statelessly (TOOL-041), with
-/// `/healthz` for probes. There is no authentication until the OAuth resource server (BP-24), so the
-/// caller must bind a loopback address; [`serve_http`] refuses anything else. Host headers are checked
-/// against `allowed_hosts` (DNS-rebinding protection). Returns when `shutdown` resolves.
+/// `/healthz` for probes. Host headers are checked against `allowed_hosts` (DNS-rebinding
+/// protection).
+///
+/// With `auth` (BP-24), every request to `/mcp` must carry a valid bearer token, calls are scoped to
+/// what the caller may read and audited, and `/.well-known/oauth-protected-resource` describes the
+/// resource. Without it the caller must bind a loopback address: [`serve_http`] refuses anything
+/// else. Returns when `shutdown` resolves.
 pub async fn serve_http(
     api: impl Operations + 'static,
     listener: tokio::net::TcpListener,
     allowed_hosts: Vec<String>,
+    auth: Option<Arc<auth::HttpAuth>>,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
     use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
     let addr = listener.local_addr()?;
-    if !addr.ip().is_loopback() {
+    if auth.is_none() && !addr.ip().is_loopback() {
         return Err(std::io::Error::other(format!(
-            "refusing to serve MCP over HTTP on {addr}: there is no authentication before BP-24; bind a loopback address"
+            "refusing to serve MCP over HTTP on {addr} without authentication; configure [auth] or bind a loopback address"
         )));
     }
-    let server = Server::new(api);
+    let mut server = Server::new(api);
+    if let Some(a) = &auth {
+        server = server.with_auth(a.clone());
+    }
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
@@ -227,20 +261,53 @@ pub async fn serve_http(
         Arc::new(NeverSessionManager::default()),
         config,
     );
-    let app = axum::Router::new()
-        .nest_service(HTTP_PATH, service)
-        .route("/healthz", axum::routing::get(|| async { "ok" }));
+    let mcp = axum::Router::new().nest_service(HTTP_PATH, service);
+    let mcp = match &auth {
+        Some(a) => mcp.layer(axum::middleware::from_fn_with_state(a.clone(), auth::middleware)),
+        None => mcp,
+    };
+    let mut app = mcp.route("/healthz", axum::routing::get(|| async { "ok" }));
+    if let Some(a) = &auth {
+        let doc = a.metadata().to_string();
+        let handler = move || {
+            let doc = doc.clone();
+            async move { ([(axum::http::header::CONTENT_TYPE, "application/json")], doc) }
+        };
+        app = app
+            .route(
+                "/.well-known/oauth-protected-resource",
+                axum::routing::get(handler.clone()),
+            )
+            .route(
+                &format!("/.well-known/oauth-protected-resource{HTTP_PATH}"),
+                axum::routing::get(handler),
+            );
+    }
     axum::serve(listener, app).with_graceful_shutdown(shutdown).await
 }
 
-/// Serves MCP over HTTP on a loopback address until the process is stopped (`cerag mcp --http`).
+/// Host names `addr` may be reached by on this machine, for the Host-header check.
+pub fn loopback_hosts(port: u16) -> Vec<String> {
+    vec![
+        "localhost".to_string(),
+        "127.0.0.1".to_string(),
+        "[::1]".to_string(),
+        format!("localhost:{port}"),
+        format!("127.0.0.1:{port}"),
+        format!("[::1]:{port}"),
+    ]
+}
+
+/// Serves MCP over HTTP until the process is stopped (`cerag mcp --http`). Without `auth` the address
+/// must be loopback; with it, the resource URL's host is accepted in Host headers as well.
 pub fn serve_http_blocking(
     api: impl Operations + 'static,
     addr: std::net::SocketAddr,
+    auth: Option<Arc<auth::HttpAuth>>,
 ) -> std::io::Result<()> {
-    if !addr.ip().is_loopback() {
+    if auth.is_none() && !addr.ip().is_loopback() {
         return Err(std::io::Error::other(format!(
-            "refusing to serve MCP over HTTP on {addr}: there is no authentication before BP-24; bind a loopback address"
+            "refusing to serve MCP over HTTP on {addr} without authentication; configure [auth] or bind a loopback address"
         )));
     }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
@@ -248,15 +315,17 @@ pub fn serve_http_blocking(
         let listener = tokio::net::TcpListener::bind(addr).await?;
         let bound = listener.local_addr()?;
         eprintln!("cerag: serving MCP at http://{bound}{HTTP_PATH}");
-        let hosts = vec![
-            "localhost".to_string(),
-            "127.0.0.1".to_string(),
-            "[::1]".to_string(),
-            format!("localhost:{}", bound.port()),
-            format!("127.0.0.1:{}", bound.port()),
-            format!("[::1]:{}", bound.port()),
-        ];
-        serve_http(api, listener, hosts, std::future::pending()).await
+        let mut hosts = loopback_hosts(bound.port());
+        if let Some(a) = &auth {
+            let r = &a.config().resource;
+            let authority = r.split_once("://").map_or(r.as_str(), |(_, x)| x);
+            let authority = authority.split('/').next().unwrap_or(authority).to_string();
+            if let Some((h, _)) = authority.rsplit_once(':') {
+                hosts.push(h.to_string());
+            }
+            hosts.push(authority);
+        }
+        serve_http(api, listener, hosts, auth, std::future::pending()).await
     })
 }
 

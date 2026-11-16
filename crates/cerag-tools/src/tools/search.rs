@@ -407,6 +407,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let kinds = parse_kinds(&a.kinds)?;
     let r = recorder::stage("resolve", || {
         engine.resolve(
+            ctx,
             a.common.repo.as_deref(),
             a.common.ref_name.as_deref(),
             a.common.require_fresh,

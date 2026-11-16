@@ -244,6 +244,14 @@ dependencies = [
 [[package]]
 name = "cerag-authz"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "cerag-buildenv"
@@ -310,6 +318,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-api",
+ "cerag-authz",
  "cerag-cas",
  "cerag-catalog",
  "cerag-classify",
@@ -460,7 +469,9 @@ name = "cerag-mcp"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "blake3",
  "cerag-api",
+ "cerag-authz",
  "cerag-catalog",
  "cerag-git",
  "cerag-telemetry",
@@ -539,13 +550,17 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blake3",
+ "cerag-api",
+ "cerag-authz",
  "cerag-cas",
  "cerag-catalog",
  "cerag-connectors",
  "cerag-core",
  "cerag-git",
+ "cerag-mcp",
  "cerag-parse",
  "cerag-telemetry",
+ "cerag-tools",
  "chacha20poly1305",
  "getrandom 0.4.3",
  "hmac 0.12.1",
@@ -589,6 +604,7 @@ name = "cerag-tools"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cerag-authz",
  "cerag-catalog",
  "cerag-classify",
  "cerag-context",

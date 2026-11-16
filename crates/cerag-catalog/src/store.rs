@@ -52,6 +52,8 @@ pub trait CatalogStore: Send + Sync {
     }
     /// Removes a ref and its history; returns whether it existed.
     fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool>;
+    /// Deletes everything held for a repository (SEC-064); rows removed per table.
+    fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>>;
     /// Stores a pull request or issue unless a newer version is stored; returns whether it was written.
     fn put_artefact(&self, a: &crate::artefact::Artefact) -> Result<bool>;
     /// One pull request or issue.
@@ -283,6 +285,9 @@ impl CatalogStore for Catalog {
         Catalog::latest_observation(self, repo, ref_name)
     }
 
+    fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>> {
+        Catalog::purge_repo(self, repo)
+    }
     fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
         Catalog::delete_ref(self, repo, ref_name)
     }
@@ -390,6 +395,45 @@ pub mod conformance {
             }],
             updated_at: updated,
         }
+    }
+
+    /// Purging one repository removes its refs, history, observations, generations, pins and
+    /// artefacts, and nothing of another repository (SEC-064).
+    pub fn purge_repository(s: &dyn CatalogStore) {
+        use crate::artefact::ArtefactQuery;
+        for repo in ["gone", "kept"] {
+            let g1 = record(repo, "c1", "x", 1);
+            let g2 = record(repo, "c2", "x", 2);
+            s.publish(&g1, "HEAD", None).unwrap();
+            let st = s.resolve(repo, "HEAD").unwrap().unwrap();
+            s.publish(&g2, "HEAD", Some(st.version)).unwrap();
+            s.publish(&g1, "pull/3", None).unwrap();
+            s.observe(repo, "HEAD", "c2").unwrap();
+            s.pin(&g1.id, "release").unwrap();
+            s.put_artefact(&artefact(repo, 1, "Checkout fails", "details", 10))
+                .unwrap();
+        }
+        let removed = s.purge_repo("gone").unwrap();
+        assert_eq!(removed.get("generations"), Some(&2), "{removed:?}");
+        assert_eq!(removed.get("refs"), Some(&2), "{removed:?}");
+        assert_eq!(removed.get("artefacts"), Some(&1), "{removed:?}");
+        assert!(removed.get("observations").is_some_and(|n| *n >= 1));
+        assert!(s.resolve("gone", "HEAD").unwrap().is_none());
+        assert!(s.generations("gone").unwrap().is_empty());
+        assert!(s.history("gone", "HEAD").unwrap().is_empty());
+        assert!(s.latest_observation("gone", "HEAD").unwrap().is_none());
+        let q = ArtefactQuery {
+            text: "checkout".into(),
+            limit: 10,
+            ..Default::default()
+        };
+        assert!(s.search_artefacts("gone", &q).unwrap().is_empty());
+        assert!(!s.repos().unwrap().contains(&"gone".to_string()));
+        // The other repository is untouched.
+        assert_eq!(s.generations("kept").unwrap().len(), 2);
+        assert!(s.resolve("kept", "pull/3").unwrap().is_some());
+        assert_eq!(s.search_artefacts("kept", &q).unwrap().len(), 1);
+        assert!(s.purge_repo("gone").unwrap().values().all(|n| *n == 0));
     }
 
     /// Ref deletion with its history; latest observations; artefacts: upsert keeping the newest,
