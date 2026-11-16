@@ -12,11 +12,14 @@
 //! (`FOR UPDATE`), its version compared with the caller's, and updated with `WHERE version = $expected`.
 //! A lost race is a [`CatalogError::Conflict`], and the caller retries from the new head (INC-060).
 //! Rollback is the same pointer move (INC-061). Migrations run in order under an advisory lock.
+//!
+//! Connections use TLS ([`client`]): `sslmode=require` is enforced for any host that is not this
+//! machine, certificates are always verified, and libpq's `sslrootcert` names an extra authority.
 
 use cerag_catalog::catalog::now;
 use cerag_catalog::store::{DUMP_VERSION, Dump, DumpMove, DumpObservation, DumpRef};
 use cerag_catalog::{CatalogError, CatalogStore, GenerationRecord, RefMove, RefState};
-pub use postgres::{Client, NoTls};
+pub use postgres::Client;
 use postgres::{GenericClient, Transaction};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -25,6 +28,84 @@ type Result<T> = std::result::Result<T, CatalogError>;
 
 fn be(e: postgres::Error) -> CatalogError {
     CatalogError::Backend(e.to_string())
+}
+
+/// Removes libpq's `sslrootcert` from a connection string (the driver does not parse it) and returns
+/// it. Both the `key=value` and the `postgres://` forms are accepted.
+fn split_root_cert(url: &str) -> (String, Option<String>) {
+    if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+        let Some((base, query)) = url.split_once('?') else {
+            return (url.to_string(), None);
+        };
+        let mut ca = None;
+        let kept: Vec<&str> = query
+            .split('&')
+            .filter(|kv| match kv.strip_prefix("sslrootcert=") {
+                Some(v) => {
+                    ca = Some(v.to_string());
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        let rest = if kept.is_empty() {
+            base.to_string()
+        } else {
+            format!("{base}?{}", kept.join("&"))
+        };
+        return (rest, ca);
+    }
+    let mut ca = None;
+    let kept: Vec<&str> = url
+        .split_whitespace()
+        .filter(|kv| match kv.strip_prefix("sslrootcert=") {
+            Some(v) => {
+                ca = Some(v.to_string());
+                false
+            }
+            None => true,
+        })
+        .collect();
+    (kept.join(" "), ca)
+}
+
+/// Connects with TLS. A host that is not this machine requires TLS (`sslmode=disable` is refused and
+/// `prefer` becomes `require`); loopback hosts and Unix sockets use TLS when the server offers it.
+/// The server certificate is always verified, against the platform's roots and `sslrootcert`.
+pub fn client(url: &str) -> Result<Client> {
+    use postgres::config::{Host, SslMode};
+    let (url, ca) = split_root_cert(url);
+    let mut config: postgres::Config = url.parse().map_err(be)?;
+    let remote = config.get_hosts().iter().any(|h| match h {
+        Host::Tcp(name) => !crate::tls::is_loopback(name),
+        #[allow(unreachable_patterns)]
+        _ => false,
+    }) || config.get_hostaddrs().iter().any(|a| !a.is_loopback());
+    if remote {
+        match config.get_ssl_mode() {
+            SslMode::Disable => {
+                return Err(CatalogError::Backend(
+                    "refusing sslmode=disable to a host that is not this machine (SEC-061)".into(),
+                ));
+            }
+            _ => {
+                config.ssl_mode(SslMode::Require);
+            }
+        }
+    }
+    let tls = crate::tls::client_config(ca.as_deref().map(std::path::Path::new))
+        .map_err(|e| CatalogError::Backend(e.to_string()))?;
+    config
+        .connect(tokio_postgres_rustls::MakeRustlsConnect::new(tls))
+        .map_err(be)
+}
+
+/// Whether a connection uses TLS: asks the server through `pg_stat_ssl`.
+pub fn uses_tls(c: &mut Client) -> Result<bool> {
+    let row = c
+        .query_one("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()", &[])
+        .map_err(be)?;
+    Ok(row.get(0))
 }
 
 /// Schema migrations, applied in order. Never edit an applied one; add the next.
@@ -197,7 +278,7 @@ pub struct Tenant {
 impl PgCatalog {
     /// Connects, migrates, and registers the tenant if it is new.
     pub fn connect(url: &str, tenant: &Tenant) -> Result<Self> {
-        let mut c = Client::connect(url, NoTls).map_err(be)?;
+        let mut c = client(url)?;
         migrate(&mut c)?;
         let id = uuid_of(&["tenant", &tenant.name]);
         c.execute(
@@ -221,13 +302,44 @@ impl PgCatalog {
         let taken = self.pool.lock().unwrap_or_else(|e| e.into_inner()).pop();
         let mut c = match taken {
             Some(c) if !c.is_closed() => c,
-            _ => Client::connect(&self.url, NoTls).map_err(be)?,
+            _ => client(&self.url)?,
         };
         let r = f(&mut c);
         if !c.is_closed() {
             self.pool.lock().unwrap_or_else(|e| e.into_inner()).push(c);
         }
         r
+    }
+
+    /// Records the KEK that now wraps the tenant's data keys (after [`crate::crypt::rewrap`]).
+    pub fn set_kms_key_ref(&self, key_ref: &str) -> Result<()> {
+        let tenant = self.tenant.clone();
+        self.with(|c| {
+            c.execute(
+                "UPDATE tenant SET kms_key_ref = $2 WHERE id = $1::text::uuid",
+                &[&tenant, &key_ref],
+            )
+            .map(|_| ())
+            .map_err(be)
+        })
+    }
+
+    /// The KEK recorded for the tenant.
+    pub fn kms_key_ref(&self) -> Result<String> {
+        let tenant = self.tenant.clone();
+        self.with(|c| {
+            c.query_one(
+                "SELECT kms_key_ref FROM tenant WHERE id = $1::text::uuid",
+                &[&tenant],
+            )
+            .map(|r| r.get(0))
+            .map_err(be)
+        })
+    }
+
+    /// Whether this catalogue's connections use TLS.
+    pub fn uses_tls(&self) -> Result<bool> {
+        self.with(uses_tls)
     }
 
     fn repo_id(&self, repo: &str) -> String {
@@ -850,6 +962,45 @@ impl CatalogStore for PgCatalog {
             }
             tx.commit().map_err(be)
         })
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    use super::split_root_cert;
+
+    #[test]
+    fn sslrootcert_is_split_from_both_forms() {
+        assert_eq!(
+            split_root_cert("host=db user=u sslrootcert=/ca.pem sslmode=require"),
+            (
+                "host=db user=u sslmode=require".to_string(),
+                Some("/ca.pem".to_string())
+            )
+        );
+        assert_eq!(
+            split_root_cert("postgres://u@db/x?sslmode=require&sslrootcert=/ca.pem"),
+            (
+                "postgres://u@db/x?sslmode=require".to_string(),
+                Some("/ca.pem".to_string())
+            )
+        );
+        assert_eq!(
+            split_root_cert("postgres://u@db/x?sslrootcert=/ca.pem"),
+            ("postgres://u@db/x".to_string(), Some("/ca.pem".to_string()))
+        );
+        assert_eq!(
+            split_root_cert("host=localhost"),
+            ("host=localhost".to_string(), None)
+        );
+    }
+
+    #[test]
+    fn plaintext_to_a_remote_host_is_refused() {
+        let Err(e) = super::client("host=db.example.com user=u sslmode=disable") else {
+            panic!("connected without TLS");
+        };
+        assert!(e.to_string().contains("sslmode=disable"), "{e}");
     }
 }
 

@@ -397,5 +397,5 @@ pub fn migrate(args: &[&str]) -> ExitCode {
 }
 
 fn postgres_client(url: &str) -> Result<cerag_server::pg::Client, String> {
-    cerag_server::pg::Client::connect(url, cerag_server::pg::NoTls).map_err(|e| e.to_string())
+    cerag_server::pg::client(url).map_err(|e| e.to_string())
 }

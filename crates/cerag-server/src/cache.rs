@@ -155,6 +155,13 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
         Ok(())
     }
 
+    fn replace_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<(), CasError> {
+        self.origin.replace_raw(key, object)?;
+        self.write_cached(key, object)?;
+        self.evict();
+        Ok(())
+    }
+
     fn contains(&self, key: &SegmentKey) -> Result<bool, CasError> {
         if self.path(key).is_file() {
             return Ok(true);

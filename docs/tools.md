@@ -192,7 +192,9 @@ client of the per-user daemon, which every agent shares (`docs/daemon.md`).
 - **SEC-006, C-25.** No tool fetches a URL. The only external process is the hardened `git` binary on
   the local repository.
 
-Streamable HTTP for server mode comes with BP-22.
+**Streamable HTTP (server mode, BP-22).** `cerag mcp --http 127.0.0.1:PORT` serves the same tools at
+`/mcp`, statelessly, with Host-header and origin checks. It binds loopback addresses only until the
+OAuth resource server (BP-24). See `docs/server-storage.md`.
 
 ## Graph tools (BP-15)
 

@@ -1,15 +1,43 @@
-# Storage configuration shared by the services of later phases (query nodes, index workers).
+# The server configuration (`cerag server … --config /etc/cerag/server.toml`). No secrets: the
+# Postgres password and object-storage keys come from environment variables set from Secrets.
+# A hook (weight 0) so the pre-install migration job (weight 1) can read it; hook resources are kept
+# after the release is removed, so delete it by hand after `helm uninstall`.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-storage
+  name: {{ .Release.Name }}-server
   labels:
     app.kubernetes.io/name: cerag
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation
 data:
-  CERAG_S3_ENDPOINT: {{ .Values.objectStorage.endpoint | quote }}
-  CERAG_S3_REGION: {{ .Values.objectStorage.region | quote }}
-  CERAG_S3_BUCKET: {{ .Values.objectStorage.bucket | quote }}
-  CERAG_KMS_KEY_REF: {{ .Values.encryption.kmsKeyRef | quote }}
-  CERAG_GC_KEEP: {{ .Values.gc.keep | quote }}
-  CERAG_GC_GRACE_SECONDS: {{ .Values.gc.graceSeconds | quote }}
-  CERAG_CACHE_SIZE_LIMIT: {{ .Values.cache.sizeLimit | quote }}
+  server.toml: |
+    [tenant]
+    name = {{ .Values.tenant.name | quote }}
+    kms_key_ref = {{ .Values.encryption.kmsKeyRef | quote }}
+    region = {{ .Values.tenant.region | quote }}
+
+    [catalog]
+    postgres = {{ .Values.catalog.postgres | quote }}
+    password_env = "CERAG_PG_PASSWORD"
+
+    [objects]
+    endpoint = {{ .Values.objectStorage.endpoint | quote }}
+    region = {{ .Values.objectStorage.region | quote }}
+    bucket = {{ .Values.objectStorage.bucket | quote }}
+    {{- if .Values.objectStorage.caSecret }}
+    ca_file = "/etc/cerag/ca/ca.pem"
+    {{- end }}
+
+    [cache]
+    dir = "/var/cache/cerag"
+    max_bytes = {{ .Values.cache.maxBytes | int64 }}
+
+    [keys]
+    kms_dir = "/etc/cerag/kek"
+
+    [gc]
+    keep = {{ .Values.gc.keep | int }}
+    grace_secs = {{ .Values.gc.graceSeconds | int }}

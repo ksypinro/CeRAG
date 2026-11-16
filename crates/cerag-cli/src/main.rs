@@ -19,6 +19,7 @@ mod doctor_cmd;
 mod explain_cmd;
 mod graph_cmd;
 mod index_cmd;
+mod server_cmd;
 mod tools_cmd;
 mod worktree_cmd;
 
@@ -49,6 +50,13 @@ Commands:
                  Load a dump into an empty catalogue (a fresh CERAG_HOME)
   catalog migrate POSTGRES_URL
                  Apply the server catalogue's schema migrations
+  server migrate --config FILE
+                 Apply the catalogue's schema migrations (server configuration file)
+  server gc --config FILE
+                 Garbage-collect a tenant's server storage (Postgres and object storage)
+  server keys status|rotate|reencrypt --config FILE
+  server keys rewrap --config FILE --to KMS_KEY_REF
+                 Show, rotate and retire a tenant's data keys; re-wrap them under a new KEK
   explain file FILE [--repo DIR] [--ref NAME] [--name REPO]
                  Say what an indexed file is and why: classes, rules, policy, findings
   explain edge FROM TO | explain rank QUERY PATH | explain absent PATH [--json]
@@ -100,6 +108,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  The pinned tool definitions, their version and hash
   mcp [--profile core|full] [--no-daemon]
                  Serve the tools over MCP on stdio, through the shared daemon (started if needed)
+  mcp --http 127.0.0.1:PORT [--profile core|full]
+                 Serve the tools over MCP Streamable HTTP at /mcp (loopback only until BP-24)
   Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
   [--require-fresh] [--worktree] [--no-daemon] [--json]. They use the daemon when it is running. Exit codes: 0 results, 1 none, 2 invalid parameters,
   3 not found, 4 index unavailable or not fresh, 5 internal error.
@@ -195,6 +205,10 @@ fn run(args: &[&str]) -> ExitCode {
         ["catalog", "backup", rest @ ..] => index_cmd::backup(rest),
         ["catalog", "restore", rest @ ..] => index_cmd::restore(rest),
         ["catalog", "migrate", rest @ ..] => index_cmd::migrate(rest),
+        ["server", "migrate", rest @ ..] => server_cmd::migrate(rest),
+        ["server", "gc", rest @ ..] => server_cmd::gc(rest),
+        ["server", "keys", op, rest @ ..] => server_cmd::keys(op, rest),
+        ["mcp", "--http", rest @ ..] => tools_cmd::mcp_http(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["explain", op @ ("edge" | "rank" | "absent"), rest @ ..] => tools_cmd::explain(op, rest),
         ["show", rest @ ..] => explain_cmd::show(rest),

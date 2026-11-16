@@ -565,6 +565,31 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
     }
 }
 
+/// `cerag mcp --http ADDR [--profile core|full]`: MCP over Streamable HTTP (server mode), served from
+/// this process on a loopback address. Without authentication (BP-24) other addresses are refused.
+pub fn mcp_http(argv: &[&str]) -> ExitCode {
+    let Some((addr, rest)) = argv.split_first() else {
+        return fail("usage: cerag mcp --http 127.0.0.1:PORT [--profile core|full]");
+    };
+    let addr: std::net::SocketAddr = match addr.parse() {
+        Ok(a) => a,
+        Err(_) => return fail(format!("`{addr}` is not an address such as 127.0.0.1:8765")),
+    };
+    let p = match parse(rest, &[]) {
+        Ok(p) if p.positional.is_empty() => p,
+        Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),
+        Err(e) => return fail(e),
+    };
+    let api = match api(&p) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    match cerag_mcp::serve_http_blocking(api, addr) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(format!("mcp: {e}")),
+    }
+}
+
 /// `cerag explain edge FROM TO | rank QUERY PATH | absent PATH` (TOOL-021, GRA-082): for people and
 /// evaluation tooling; agents are not offered it.
 pub fn explain(op: &str, argv: &[&str]) -> ExitCode {

@@ -9,3 +9,5 @@ __pycache__/
 node_modules/
 runs/
 .cerag-eval-work/
+# Development TLS keys (deploy/compose/dev-certs.sh)
+deploy/compose/certs/

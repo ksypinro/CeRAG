@@ -7,6 +7,15 @@
 #   export CERAG_TEST_S3="http://localhost:9000,cerag,cerag-secret,cerag"
 #   cargo test -p cerag-server
 #
+# TLS (SEC-061 in transit): run deploy/compose/dev-certs.sh first, and both services serve TLS with
+# a development certificate authority (deploy/compose/certs/ca.pem). Then:
+#   export CERAG_TEST_POSTGRES="host=localhost port=5432 user=cerag password=cerag dbname=cerag sslmode=require sslrootcert=$PWD/deploy/compose/certs/ca.pem"
+#   export CERAG_TEST_S3="https://localhost:9000,cerag,cerag-secret,cerag"
+#   export CERAG_TEST_CA="$PWD/deploy/compose/certs/ca.pem"
+#
+# minio/minio is no longer published on Docker Hub for new pulls; set MINIO_IMAGE to the image you
+# use (for example a tagged release you already have).
+#
 # Postgres archives its write-ahead log to a volume every 60 seconds at most (archive_timeout), so a
 # point-in-time restore loses at most that much (NFR-032: recovery point at most 5 minutes).
 # MinIO keeps every object version once versioning is enabled on the bucket (INC-064).
@@ -18,12 +27,12 @@ services:
       POSTGRES_USER: cerag
       POSTGRES_PASSWORD: cerag
       POSTGRES_DB: cerag
-    # The archive volume is created root-owned; hand it to postgres before the entrypoint drops root.
+    # Before the entrypoint drops root: hand the root-owned archive volume to postgres, and, when
+    # development certificates exist, copy the key where postgres can own it with mode 0600 and turn
+    # TLS on.
     entrypoint:
       - /bin/sh
-      - -c
-      - chown postgres:postgres /wal-archive && exec docker-entrypoint.sh "$$@"
-      - --
+      - /cerag/postgres-entrypoint.sh
     command:
       - postgres
       - -c
@@ -39,16 +48,18 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - wal-archive:/wal-archive
+      - ./postgres-entrypoint.sh:/cerag/postgres-entrypoint.sh:ro
+      - ./certs:/certs:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cerag -d cerag"]
       interval: 2s
       timeout: 2s
       retries: 30
 
-  # minio/minio is no longer published on Docker Hub; set MINIO_IMAGE to the registry you use.
+  # Serves TLS when certs/ holds public.crt and private.key.
   minio:
     image: ${MINIO_IMAGE:-minio/minio}
-    command: server /data --console-address :9001
+    command: server /data --console-address :9001 --certs-dir /certs
     environment:
       MINIO_ROOT_USER: cerag
       MINIO_ROOT_PASSWORD: cerag-secret
@@ -57,8 +68,9 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - objects:/data
+      - ./certs:/certs:ro
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "MC_HOST_tls=https://localhost:9000 mc ready --insecure tls || mc ready local"]
       interval: 2s
       timeout: 2s
       retries: 30
