@@ -121,6 +121,25 @@ pub struct PipelineConfig {
     /// Coalescing window in milliseconds.
     #[serde(default = "two_seconds")]
     pub coalesce_ms: u64,
+    /// Repositories the tenant may index (a quota, BP-25); unset is unlimited.
+    #[serde(default)]
+    pub max_repos: Option<usize>,
+    /// Freshness thresholds for alarms (INC-050).
+    #[serde(default)]
+    pub freshness: cerag_catalog::freshness::Policy,
+    /// Seconds between freshness checks (and audit samples).
+    #[serde(default = "thirty")]
+    pub watch_secs: u64,
+    /// Files the audit sampler recomputes per round (INC-052); 0 turns it off.
+    #[serde(default = "twenty")]
+    pub audit_files: usize,
+}
+
+fn thirty() -> u64 {
+    30
+}
+fn twenty() -> usize {
+    20
 }
 
 fn ten_minutes() -> u64 {

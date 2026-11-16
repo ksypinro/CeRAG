@@ -26,6 +26,7 @@ pub mod crypt;
 pub mod gateway;
 pub mod governance;
 pub mod jetstream;
+pub mod ops;
 pub mod pg;
 pub mod pipeline;
 pub mod resource;

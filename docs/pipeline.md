@@ -138,6 +138,13 @@ which catches lost webhooks.
   every other mirrored repository gets an *access* item. This bounds how long a lost permission
   event can go unnoticed.
 
+**Operations (BP-25).**
+- A paused repository's index and overlay work waits, so its refs fall behind visibly.
+- A commit whose work fails every attempt is recorded as poison and skipped.
+- Canaries run after each `HEAD` publish.
+- A watcher checks freshness and samples files for the audit.
+See `docs/operations.md`.
+
 **Permissions and deletion (BP-24).** *Access* re-reads who may read a repository and mirrors it;
 *forget* deletes everything derived from a repository. See `docs/access-control.md`.
 

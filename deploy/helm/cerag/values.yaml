@@ -87,6 +87,16 @@ pipeline:
   allBranches: false
   maxOverlays: 50
   coalesceMs: 2000
+  # Repositories the tenant may index (a quota); 0 is unlimited.
+  maxRepos: 0
+  # Freshness alarms (seconds and commits behind) and how often they are checked; the audit
+  # sampler recomputes this many files per check (0 turns it off).
+  freshness:
+    laggingSeconds: 120
+    staleSeconds: 900
+    staleCommits: 20
+  watchSeconds: 30
+  auditFiles: 20
   # Bare mirrors of the repositories; rebuilt from the code host if lost.
   mirrorsSizeLimit: 100Gi
   service:

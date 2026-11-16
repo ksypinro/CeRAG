@@ -8,13 +8,17 @@
 //! - [`Index`]: a segment store and a catalogue under one data directory.
 
 pub mod artefact;
+pub mod canary;
 pub mod catalog;
+pub mod freshness;
 pub mod gc;
 pub mod generation;
 pub mod graph;
 pub mod ingest;
 pub mod manifest;
+pub mod migrate;
 pub mod overlay;
+pub mod sample;
 pub mod store;
 
 pub use artefact::{Artefact, ArtefactKind, ArtefactQuery};

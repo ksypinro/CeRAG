@@ -52,6 +52,16 @@ pub trait CatalogStore: Send + Sync {
     }
     /// Removes a ref and its history; returns whether it existed.
     fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool>;
+    /// The commits a ref was observed at, with when (Unix seconds), oldest first (BP-25).
+    fn observations_at(&self, repo: &str, ref_name: &str) -> Result<Vec<(String, u64)>>;
+    /// Sets a repository setting: pause, canaries, quarantine, migrations (BP-25).
+    fn put_meta(&self, repo: &str, key: &str, value: &str) -> Result<()>;
+    /// A repository setting.
+    fn meta(&self, repo: &str, key: &str) -> Result<Option<String>>;
+    /// A repository's settings whose keys start with `prefix`, by key.
+    fn metas(&self, repo: &str, prefix: &str) -> Result<Vec<(String, String)>>;
+    /// Removes a repository setting; whether it existed.
+    fn delete_meta(&self, repo: &str, key: &str) -> Result<bool>;
     /// Deletes everything held for a repository (SEC-064); rows removed per table.
     fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>>;
     /// Stores a pull request or issue unless a newer version is stored; returns whether it was written.
@@ -288,6 +298,21 @@ impl CatalogStore for Catalog {
     fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>> {
         Catalog::purge_repo(self, repo)
     }
+    fn observations_at(&self, repo: &str, ref_name: &str) -> Result<Vec<(String, u64)>> {
+        Catalog::observations_at(self, repo, ref_name)
+    }
+    fn put_meta(&self, repo: &str, key: &str, value: &str) -> Result<()> {
+        Catalog::put_meta(self, repo, key, value)
+    }
+    fn meta(&self, repo: &str, key: &str) -> Result<Option<String>> {
+        Catalog::meta(self, repo, key)
+    }
+    fn metas(&self, repo: &str, prefix: &str) -> Result<Vec<(String, String)>> {
+        Catalog::metas(self, repo, prefix)
+    }
+    fn delete_meta(&self, repo: &str, key: &str) -> Result<bool> {
+        Catalog::delete_meta(self, repo, key)
+    }
     fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
         Catalog::delete_ref(self, repo, ref_name)
     }
@@ -395,6 +420,40 @@ pub mod conformance {
             }],
             updated_at: updated,
         }
+    }
+
+    /// Timed observations and repository settings (BP-25); purging a repository removes its settings.
+    pub fn observations_and_settings(s: &dyn CatalogStore) {
+        s.observe("m", "HEAD", "c1").unwrap();
+        s.observe("m", "HEAD", "c2").unwrap();
+        let obs = s.observations_at("m", "HEAD").unwrap();
+        assert_eq!(
+            obs.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            ["c1", "c2"]
+        );
+        assert!(obs.iter().all(|(_, at)| *at > 1_600_000_000));
+        assert!(s.meta("m", "paused").unwrap().is_none());
+        s.put_meta("m", "paused", "maintenance").unwrap();
+        s.put_meta("m", "paused", "INC-9").unwrap();
+        s.put_meta("m", "canary:login", "{}").unwrap();
+        s.put_meta("m", "canary:search", "{\"q\":1}").unwrap();
+        s.put_meta("other", "canary:x", "{}").unwrap();
+        assert_eq!(s.meta("m", "paused").unwrap().as_deref(), Some("INC-9"));
+        let canaries = s.metas("m", "canary:").unwrap();
+        assert_eq!(
+            canaries.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["canary:login", "canary:search"]
+        );
+        assert_eq!(canaries[1].1, "{\"q\":1}");
+        // Prefixes are literal: no pattern characters.
+        s.put_meta("m", "a_b", "1").unwrap();
+        s.put_meta("m", "axb", "1").unwrap();
+        assert_eq!(s.metas("m", "a_").unwrap().len(), 1);
+        assert!(s.delete_meta("m", "paused").unwrap());
+        assert!(!s.delete_meta("m", "paused").unwrap());
+        s.purge_repo("m").unwrap();
+        assert!(s.metas("m", "").unwrap().is_empty());
+        assert_eq!(s.metas("other", "").unwrap().len(), 1);
     }
 
     /// Purging one repository removes its refs, history, observations, generations, pins and

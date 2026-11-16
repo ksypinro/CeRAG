@@ -85,19 +85,21 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                     }),
                 );
             }
-            s.insert(
-                "counts".into(),
-                json!({
-                    "files": counts.stats.files,
-                    "bytes": counts.stats.bytes,
-                    "classes": counts.stats.classes,
-                    "symbols": counts.stats.symbols,
-                    "parse_errors": counts.stats.parse_errors,
-                    "secret_findings": counts.stats.secret_findings,
-                    "unicode_flags": counts.stats.unicode_flags,
-                    "skipped_paths": counts.stats.skipped_paths,
-                }),
-            );
+            let mut c = json!({
+                "files": counts.stats.files,
+                "bytes": counts.stats.bytes,
+                "classes": counts.stats.classes,
+                "symbols": counts.stats.symbols,
+                "parse_errors": counts.stats.parse_errors,
+                "secret_findings": counts.stats.secret_findings,
+                "unicode_flags": counts.stats.unicode_flags,
+                "skipped_paths": counts.stats.skipped_paths,
+            });
+            // Files skipped after failing to parse repeatedly (INC-054): shown only when there are some.
+            if counts.stats.quarantined > 0 {
+                c["quarantined"] = json!(counts.stats.quarantined);
+            }
+            s.insert("counts".into(), c);
             let generations = engine
                 .index
                 .catalog

@@ -91,6 +91,7 @@ connection string is refused.
 | Command | What it does |
 |---|---|
 | `cerag server run --config FILE` | The event pipeline (BP-23, `docs/pipeline.md`): gateway, workers, reconciliation, permission mirroring |
+| `cerag server admin status\|pause\|resume\|reindex\|rollback\|canary\|audit\|migrate --config FILE` | Operate the index: watermarks, pause, rollback by version, canaries, the audit sampler, side-by-side migrations (BP-25, `docs/operations.md`) |
 | `cerag server audit verify\|export --config FILE` | Check the audit log's hash chain, or export it as JSON Lines (BP-24) |
 | `cerag server delete repo NAME\|tenant --config FILE --yes` | Delete everything derived from a repository or a tenant, with a report (BP-24) |
 | `cerag server break-glass grant\|list\|revoke --config FILE` | Time-limited, audited operator access to content (BP-24) |
