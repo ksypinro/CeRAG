@@ -2,8 +2,10 @@
 //!
 //! These need live services: set `CERAG_TEST_POSTGRES` to a connection string
 //! (`host=localhost port=5432 user=cerag password=cerag dbname=cerag`) and `CERAG_TEST_S3` to
-//! `endpoint,access,secret,bucket` (`http://localhost:9000,minio,minio-secret,cerag`). Without them the
-//! tests print why and pass. `deploy/compose/compose.yaml` starts both.
+//! `endpoint,access,secret,bucket` (`http://localhost:9000,cerag,cerag-secret,cerag`). Without them the
+//! tests print why and pass. `deploy/compose/compose.yaml` starts both. With TLS
+//! (`deploy/compose/dev-certs.sh`), add `sslmode=require sslrootcert=CA` to the Postgres string, use
+//! `https://` for MinIO, and set `CERAG_TEST_CA` to the authority's PEM file.
 
 mod support;
 
@@ -111,33 +113,76 @@ fn pg_tenants_are_isolated() {
 }
 
 #[test]
+fn pg_connections_use_verified_tls() {
+    let (Some(url), Some(_)) = (url(), std::env::var_os("CERAG_TEST_CA")) else {
+        eprintln!("skipped: set CERAG_TEST_CA (and sslrootcert in CERAG_TEST_POSTGRES) to test TLS");
+        return;
+    };
+    let mut c = cerag_server::pg::client(&url).unwrap();
+    assert!(
+        cerag_server::pg::uses_tls(&mut c).unwrap(),
+        "the connection is not encrypted"
+    );
+    // Without the development authority, the server's certificate does not verify.
+    let bare: Vec<&str> = url
+        .split_whitespace()
+        .filter(|kv| !kv.starts_with("sslrootcert=") && !kv.starts_with("sslmode="))
+        .collect();
+    let untrusted = format!("{} sslmode=require", bare.join(" "));
+    assert!(cerag_server::pg::client(&untrusted).is_err());
+    let catalog = fresh("tls").unwrap();
+    assert!(catalog.uses_tls().unwrap());
+    catalog.purge().unwrap();
+}
+
+#[test]
 fn migrations_are_idempotent() {
     let Some(url) = url() else { return };
-    let mut c = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut c = cerag_server::pg::client(&url).unwrap();
     let v = cerag_server::pg::migrate(&mut c).unwrap();
     assert_eq!(cerag_server::pg::migrate(&mut c).unwrap(), v);
 }
 
-#[test]
-fn minio_round_trip() {
-    let Ok(spec) = std::env::var("CERAG_TEST_S3") else {
-        eprintln!("skipped: set CERAG_TEST_S3 to endpoint,access,secret,bucket to run against MinIO");
-        return;
-    };
+/// MinIO's configuration from `CERAG_TEST_S3`, if set.
+fn minio() -> Option<cerag_server::s3::S3Config> {
+    let spec = std::env::var("CERAG_TEST_S3").ok().filter(|s| !s.is_empty())?;
     let p: Vec<&str> = spec.split(',').collect();
     assert_eq!(p.len(), 4, "CERAG_TEST_S3 is endpoint,access,secret,bucket");
-    let s3 = cerag_server::s3::S3::new(cerag_server::s3::S3Config {
+    Some(cerag_server::s3::S3Config {
         endpoint: p[0].into(),
         region: "us-east-1".into(),
         bucket: p[3].into(),
         access_key: p[1].into(),
         secret_key: p[2].into(),
+        ca_file: std::env::var_os("CERAG_TEST_CA").map(Into::into),
+        ..Default::default()
     })
-    .unwrap();
+}
+
+#[test]
+fn minio_round_trip() {
+    let Some(cfg) = minio() else {
+        eprintln!("skipped: set CERAG_TEST_S3 to endpoint,access,secret,bucket to run against MinIO");
+        return;
+    };
+    if cfg.endpoint.starts_with("https://") {
+        // TLS: without the development authority, MinIO's certificate does not verify.
+        let mut untrusted = cfg.clone();
+        untrusted.ca_file = None;
+        assert!(
+            cerag_server::s3::S3::new(untrusted)
+                .unwrap()
+                .ensure_bucket()
+                .is_err()
+        );
+        eprintln!("MinIO over TLS");
+    }
+    let s3 = cerag_server::s3::S3::new(cfg).unwrap();
     s3.ensure_bucket().unwrap();
     let store = cerag_server::s3::S3Store::new(s3, &format!("test-{}", std::process::id()));
     use cerag_cas::SegmentStore;
-    let keys: Vec<_> = (0..5u32)
+    // More keys than MinIO's 1,000-key page, so listing follows continuation tokens.
+    let keys: Vec<_> = (0..1_205u32)
         .map(|i| cerag_cas::SegmentKey::of_content("minio", &i.to_le_bytes()))
         .collect();
     for (i, k) in keys.iter().enumerate() {
@@ -146,7 +191,7 @@ fn minio_round_trip() {
     for (i, k) in keys.iter().enumerate() {
         assert_eq!(store.get::<usize>(k).unwrap(), Some(i));
     }
-    assert_eq!(store.list().unwrap().len(), 5);
+    assert_eq!(store.list().unwrap().len(), keys.len());
     for k in &keys {
         store.delete(k).unwrap();
     }
@@ -154,7 +199,8 @@ fn minio_round_trip() {
 }
 
 /// The server path end to end: a repository indexed with the Postgres catalogue and encrypted object
-/// storage, rolled back, and garbage-collected.
+/// storage (MinIO when `CERAG_TEST_S3` is set, else the in-process server), rolled back, and
+/// garbage-collected.
 #[test]
 fn pg_index_into_object_storage() {
     use cerag_cas::SegmentStore;
@@ -163,9 +209,14 @@ fn pg_index_into_object_storage() {
     use cerag_server::s3::{S3, S3Store};
     let Some(catalog) = fresh("index") else { return };
     let fake = support::fake_s3();
+    let on_minio = minio();
+    eprintln!(
+        "object storage: {}",
+        if on_minio.is_some() { "MinIO" } else { "in-process" }
+    );
     let dir = tempfile::tempdir().unwrap();
     let r = support::repo(&dir.path().join("src"));
-    let s3 = S3::new(fake.config.clone()).unwrap();
+    let s3 = S3::new(on_minio.unwrap_or_else(|| fake.config.clone())).unwrap();
     s3.ensure_bucket().unwrap();
     let cached = CachedStore::new(
         S3Store::new(s3, catalog.tenant_id()),

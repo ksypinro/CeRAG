@@ -5,14 +5,22 @@ image:
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
-# The generation catalogue: a managed Postgres with point-in-time recovery (recovery point at most
-# 5 minutes, NFR-032). The connection string is read from a Secret key.
-catalog:
-  postgresSecret:
-    name: cerag-postgres
-    key: url
+# The tenant this release serves.
+tenant:
+  name: default
+  region: us-east-1
 
-# Segments: an S3-compatible bucket with versioning on (INC-064). Credentials from a Secret.
+# The generation catalogue: a managed Postgres with point-in-time recovery (recovery point at most
+# 5 minutes, NFR-032). TLS is required to any host but this machine (SEC-061). The password is read
+# from a Secret, never written into the configuration.
+catalog:
+  postgres: "host=cerag-db.internal port=5432 user=cerag dbname=cerag sslmode=require"
+  passwordSecret:
+    name: cerag-postgres
+    key: password
+
+# Segments: an S3-compatible bucket with versioning on (INC-064), over HTTPS. Credentials from a
+# Secret. Wrapped data keys are stored in the same bucket, beside the segments they seal.
 objectStorage:
   endpoint: https://s3.us-east-1.amazonaws.com
   region: us-east-1
@@ -21,18 +29,24 @@ objectStorage:
     name: cerag-object-storage
     accessKeyKey: access-key
     secretKeyKey: secret-key
+  # A Secret holding `ca.pem`, for a private certificate authority; empty for public endpoints.
+  caSecret: ""
 
-# Per-tenant encryption: each tenant's data key is wrapped by this KMS key (SEC-061).
+# Per-tenant encryption (SEC-061): the tenant's data keys are wrapped by this key-encryption key.
+# Until a hosted KMS is integrated (post-development), KEKs are files in a Secret, `<kmsKeyRef>.kek`
+# (32 random bytes). Rotate with `cerag server keys rewrap --to NEW` and update kmsKeyRef.
 encryption:
   kmsKeyRef: cerag-kek-1
+  kekSecret: cerag-kek
 
 # Retention and garbage collection (INC-062): keep the last N generations per ref, sweep objects no
-# kept generation needs once they are older than the grace period. The scheduled job arrives with the
-# server services (BP-23).
+# kept generation needs once they are older than the grace period. Runs as a CronJob.
 gc:
+  schedule: "17 * * * *"
   keep: 5
   graceSeconds: 3600
 
-# The query-node cache on local NVMe (BP-22); used by query nodes from BP-23.
+# The segment cache on local disk (emptyDir for the jobs; NVMe on query nodes).
 cache:
-  sizeLimit: 200Gi
+  sizeLimit: 20Gi
+  maxBytes: 16106127360

@@ -35,6 +35,30 @@ jobs:
           PYTHONPATH: eval/src
           CERAG_BIN: ${{ github.workspace }}/target/debug/cerag
 
+  server-storage:
+    name: Server storage on Postgres (BP-22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Development certificates, then Postgres over TLS with WAL archiving
+        run: |
+          deploy/compose/dev-certs.sh
+          docker compose -p cerag-ci -f deploy/compose/compose.yaml up -d --wait postgres
+      - name: Catalogue conformance, TLS and the indexing path on Postgres
+        run: cargo test -p cerag-server --locked --test pg_conformance -- --nocapture
+        env:
+          CERAG_TEST_POSTGRES: host=localhost port=5432 user=cerag password=cerag dbname=cerag sslmode=require sslrootcert=${{ github.workspace }}/deploy/compose/certs/ca.pem
+          CERAG_TEST_CA: ${{ github.workspace }}/deploy/compose/certs/ca.pem
+      - name: Point-in-time recovery drill
+        run: deploy/compose/pitr-drill.sh cerag-ci
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose -p cerag-ci -f deploy/compose/compose.yaml logs --tail 200
+
   supply-chain:
     name: Dependency licences, advisories and sources
     runs-on: ubuntu-latest

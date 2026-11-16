@@ -180,6 +180,14 @@ pub trait SegmentStore: Send + Sync {
         Ok(())
     }
 
+    /// Replaces the object under a key whose bytes change while the content they hold does not:
+    /// re-encryption under a rotated key (BP-22). Never for new content, which is immutable. The
+    /// default deletes, then writes; stores that can replace in one step override it.
+    fn replace_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<()> {
+        self.delete(key)?;
+        self.put_raw(key, object)
+    }
+
     /// Stores a value under `key`.
     fn put<T: Serialize>(&self, key: &SegmentKey, value: &T) -> Result<()>
     where
@@ -461,6 +469,13 @@ impl SegmentStore for MemoryStore {
             .unwrap_or_else(|e| e.into_inner())
             .entry(*key)
             .or_insert_with(|| (object.to_vec(), SystemTime::now()));
+        Ok(())
+    }
+    fn replace_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<()> {
+        self.objects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(*key, (object.to_vec(), SystemTime::now()));
         Ok(())
     }
     fn contains(&self, key: &SegmentKey) -> Result<bool> {

@@ -70,7 +70,7 @@ exited:
     open_items:
       - "Tool-selection accuracy of at least 0.90 across three agent harnesses, and the core profile beating B0 on context precision and tokens per task, are measured in BP-13 (labelled set: eval/sets/tool-selection.jsonl)"
       - "Latency p50 slightly over NFR-001 on a loaded M1 (5,728-file corpus): literal search 54.5 ms and regex 66.7 ms against 50, outline 29.7 ms against 15, repo_map 228.8 ms against 200; cache file records and fact segments per generation, re-measure on an idle machine and the pilot repositories (D12)"
-      - "MCP over Streamable HTTP (server mode) with BP-22; conformance here covers stdio"
+      - "Resolved in BP-22: MCP over Streamable HTTP (`cerag mcp --http`, stateless, loopback-only until BP-24's authentication); conformance covers stdio and an HTTP test"
       - "The core profile is ~2,960 of its 3,000-token budget under the conservative estimator; `references` (BP-15) needs room, so tighten schemas or recalibrate the estimate with real tokenizers (BP-29)"
       - "The router query set was written alongside the rules (0.982); a held-out set from agent traces (EVAL-060) is the real measure"
       - "Batched inputs (TOOL-063), goal-aware pruning (TOOL-065), progressive disclosure (TOOL-062), history modes diff and cochange (BP-16), and opening a citation at a commit other than the scope's"
@@ -185,11 +185,9 @@ exited:
       - "Accuracy regression runs are not scheduled nightly yet (the card's ongoing cost); the command and the reports are ready"
       - "Graph statistics alarms use fixed thresholds (25% edges per file, 10 points of resolved share or unresolved rate, half of an edge kind); they are not calibrated on generation histories"
   - phase: BP-22
-    merged: pending
+    merged: 2026-11-16
     open_items:
-      - "Postgres is verified against Postgres 17 in the compose container (9 tests, three parallel runs; rollback 5 to 30 ms). The suite is not in CI: it needs CERAG_TEST_POSTGRES and a database. MinIO is not exercised: minio/minio is no longer on Docker Hub; object storage is tested against an in-process S3 server that verifies every signature"
-      - "Point-in-time recovery: WAL archiving was fixed and works in the compose file, but no base-backup-and-replay drill has run; the restore drill uses the logical dump"
-      - "Exit criteria are post-development (hosted, Section 1.5): staging serving the pilot repositories from object storage, managed Postgres point-in-time recovery, a hosted KMS. Measured locally: rollback is a pointer move under a second (SQLite, and in the restore drill), and a restore drill into a fresh environment passes against an in-process S3 server"
-      - "No TLS: the object-storage client speaks plain HTTP and Postgres uses NoTls (SEC-061 in transit). Linking rustls needs another dependency"
-      - "Query nodes, index workers, the scheduled garbage-collection job and Terraform arrive with BP-23 and later; the Helm chart holds the migration job and the storage configuration"
-      - "Key rotation and customer-managed keys (P2) are not built; LocalKms keeps key-encryption keys in files"
+      - "MinIO is verified locally over TLS (release 2025-04-22 already on the machine: signing, paging past 1,000 keys, the indexing path), not in CI: minio/minio is no longer on Docker Hub for new pulls. CI runs the Postgres suite over TLS and the point-in-time recovery drill (server-storage job), and object storage against the in-process server"
+      - "Exit criteria are post-development (hosted, Section 1.5): staging serving the pilot repositories from object storage, managed Postgres point-in-time recovery, a hosted KMS, Terraform. Measured locally: rollback is a pointer move (5 to 30 ms on Postgres), the restore drill and the point-in-time recovery drill pass"
+      - "Query nodes serve from Git working trees and the local index; serving from server storage needs the Git mirrors of BP-23's fetch stage. MCP over HTTP is loopback-only until BP-24's OAuth resource server"
+      - "The Helm chart (configuration, migration hook, garbage-collection CronJob) has not been rendered with Helm; KEKs are files in a Secret until a hosted KMS. Customer-managed keys are P2"

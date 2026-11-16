@@ -6,7 +6,7 @@
 use cerag_server::s3::{S3Config, authorization};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,14 +31,65 @@ pub struct FakeS3 {
 const PAGE: usize = 3;
 
 pub fn fake_s3() -> FakeS3 {
+    start(None)
+}
+
+/// The same server over TLS, with the certificate and key in `certs` (from [`dev_certs`]). The
+/// client configuration trusts `certs/ca.pem`.
+pub fn fake_s3_tls(certs: &Path) -> FakeS3 {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let chain = CertificateDer::pem_file_iter(certs.join("server.pem"))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let key = PrivateKeyDer::from_pem_file(certs.join("server.key")).unwrap();
+    let cfg = rustls::ServerConfig::builder_with_provider(cerag_server::tls::provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .unwrap();
+    let mut fake = start(Some(Arc::new(cfg)));
+    fake.config.ca_file = Some(certs.join("ca.pem"));
+    fake
+}
+
+/// Development certificates from `deploy/compose/dev-certs.sh` in `dir`, or `None` (with a note)
+/// when `openssl` is not installed.
+pub fn dev_certs(dir: &Path) -> Option<std::path::PathBuf> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose/dev-certs.sh");
+    let out = Command::new("sh").arg(&script).arg(dir).output();
+    match out {
+        Ok(o) if o.status.success() => Some(dir.to_path_buf()),
+        Ok(o) => {
+            eprintln!(
+                "skipped: dev-certs.sh failed: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            None
+        }
+        Err(e) => {
+            eprintln!("skipped: cannot run dev-certs.sh: {e}");
+            None
+        }
+    }
+}
+
+fn start(tls: Option<Arc<rustls::ServerConfig>>) -> FakeS3 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    let scheme = if tls.is_some() { "https" } else { "http" };
     let config = S3Config {
-        endpoint: format!("http://{addr}"),
+        endpoint: format!(
+            "{scheme}://{}",
+            addr.to_string().replace("127.0.0.1", "localhost")
+        ),
         region: "us-east-1".into(),
         bucket: "cerag".into(),
         access_key: "test-access".into(),
         secret_key: "test-secret".into(),
+        ..Default::default()
     };
     let objects: Objects = Arc::default();
     let bad = Arc::new(AtomicU64::new(0));
@@ -47,7 +98,16 @@ pub fn fake_s3() -> FakeS3 {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (o, b, r, c) = (o.clone(), b.clone(), r.clone(), c.clone());
-            std::thread::spawn(move || serve(stream, &o, &b, &r, &c));
+            let tls = tls.clone();
+            std::thread::spawn(move || match tls {
+                Some(cfg) => {
+                    let Ok(conn) = rustls::ServerConnection::new(cfg) else {
+                        return;
+                    };
+                    serve(rustls::StreamOwned::new(conn, stream), &o, &b, &r, &c);
+                }
+                None => serve(stream, &o, &b, &r, &c),
+            });
         }
     });
     FakeS3 {
@@ -77,9 +137,8 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn serve(stream: TcpStream, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64, cfg: &S3Config) {
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut out = stream;
+fn serve<S: Read + Write>(stream: S, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64, cfg: &S3Config) {
+    let mut reader = BufReader::new(stream);
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -146,7 +205,7 @@ fn serve(stream: TcpStream, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64
         if get("authorization") != want || body_hash != hash {
             bad.fetch_add(1, Ordering::Relaxed);
             respond(
-                &mut out,
+                reader.get_mut(),
                 403,
                 b"<Error><Code>SignatureDoesNotMatch</Code></Error>",
                 false,
@@ -160,10 +219,11 @@ fn serve(stream: TcpStream, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64
             .unwrap()
             .as_secs();
         let mut objs = objects.lock().unwrap();
+        let out = reader.get_mut();
         match (method.as_str(), is_bucket) {
             ("PUT", true) => {
                 objs.insert(format!("{key}/"), (Vec::new(), now));
-                respond(&mut out, 200, b"", false);
+                respond(out, 200, b"", false);
             }
             ("HEAD", true) => {
                 let code = if objs.contains_key(&format!("{key}/")) {
@@ -171,7 +231,7 @@ fn serve(stream: TcpStream, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64
                 } else {
                     404
                 };
-                respond(&mut out, code, b"", true);
+                respond(out, code, b"", true);
             }
             ("GET", true) => {
                 let prefix = query
@@ -207,33 +267,33 @@ fn serve(stream: TcpStream, objects: &Objects, bad: &AtomicU64, reqs: &AtomicU64
                     xml.push_str("<IsTruncated>false</IsTruncated>");
                 }
                 xml.push_str("</ListBucketResult>");
-                respond(&mut out, 200, xml.as_bytes(), false);
+                respond(out, 200, xml.as_bytes(), false);
             }
             ("PUT", false) => {
                 objs.insert(key, (body, now));
-                respond(&mut out, 200, b"", false);
+                respond(out, 200, b"", false);
             }
             ("GET", false) => match objs.get(&key) {
                 Some((b, _)) => {
                     let b = b.clone();
-                    respond(&mut out, 200, &b, false);
+                    respond(out, 200, &b, false);
                 }
-                None => respond(&mut out, 404, b"<Error><Code>NoSuchKey</Code></Error>", false),
+                None => respond(out, 404, b"<Error><Code>NoSuchKey</Code></Error>", false),
             },
             ("HEAD", false) => {
                 let code = if objs.contains_key(&key) { 200 } else { 404 };
-                respond(&mut out, code, b"", true);
+                respond(out, code, b"", true);
             }
             ("DELETE", false) => {
                 objs.remove(&key);
-                respond(&mut out, 204, b"", true);
+                respond(out, 204, b"", true);
             }
-            _ => respond(&mut out, 400, b"", false),
+            _ => respond(out, 400, b"", false),
         }
     }
 }
 
-fn respond(out: &mut TcpStream, code: u16, body: &[u8], no_body: bool) {
+fn respond(out: &mut impl Write, code: u16, body: &[u8], no_body: bool) {
     let reason = match code {
         200 => "OK",
         204 => "No Content",

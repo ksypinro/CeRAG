@@ -10,6 +10,13 @@
 //!
 //! Object format: `CEK1` · key ID (8 bytes, the first bytes of BLAKE3 of the data key) · nonce
 //! (12 bytes) · ciphertext with its 16-byte tag.
+//!
+//! **Rotation.** A tenant's data keys form a ring: the first is current and seals new segments; older
+//! ones still open the segments they sealed, chosen by the key ID in each object.
+//! - [`rewrap`] re-wraps the ring under a new KEK (KEK rotation; no segment changes).
+//! - [`rotate_data_key`] adds a new current data key.
+//! - [`EncryptedStore::reencrypt`] rewrites segments sealed under older keys with the current one.
+//! - [`retire_keys`] drops older keys that no segment uses any more.
 
 use cerag_cas::{CasError, SegmentKey, SegmentStore};
 
@@ -145,45 +152,142 @@ impl Kms for LocalKms {
     }
 }
 
-/// A tenant's data key, unwrapped in memory.
+/// The ID of a data key: the first 8 bytes of its BLAKE3 hash.
+pub type KeyId = [u8; 8];
+
+fn key_id(key: &[u8; 32]) -> KeyId {
+    let mut id = [0u8; 8];
+    id.copy_from_slice(&blake3::hash(key).as_bytes()[..8]);
+    id
+}
+
+/// The key ID an encrypted object was sealed under.
+pub fn sealed_with(bytes: &[u8]) -> Option<KeyId> {
+    (bytes.len() >= 12 && &bytes[..4] == MAGIC).then(|| bytes[4..12].try_into().ok())?
+}
+
+/// A tenant's data keys, unwrapped in memory: the first is current.
 #[derive(Clone)]
 pub struct DataKey {
-    key: [u8; 32],
-    id: [u8; 8],
+    keys: Vec<([u8; 32], KeyId)>,
     tenant: String,
 }
 
 impl std::fmt::Debug for DataKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "DataKey(tenant {}, id {:02x?})", self.tenant, self.id)
+        write!(
+            f,
+            "DataKey(tenant {}, current {:02x?}, {} older)",
+            self.tenant,
+            self.id(),
+            self.keys.len() - 1
+        )
     }
 }
 
+/// The stored ring: wrapped keys, current first.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Ring {
+    version: u32,
+    keys: Vec<String>,
+}
+
+const RING_MAGIC: &[u8] = b"CERAG-KEYRING\n";
+
+fn hexs(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Result<Vec<u8>, CasError> {
+    if !s.len().is_multiple_of(2) {
+        return Err(corrupt("bad hex in key ring"));
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| corrupt("bad hex in key ring")))
+        .collect()
+}
+
+fn context(tenant: &str) -> String {
+    format!("cerag data key v1 · tenant {tenant}")
+}
+
+/// The tenant's wrapped keys, current first. A single wrapped key (the first format) is a ring of one.
+fn load_ring(store: &dyn WrappedKeys, tenant: &str) -> Result<Option<Vec<Vec<u8>>>, CasError> {
+    let Some(bytes) = store.load(tenant)? else {
+        return Ok(None);
+    };
+    match bytes.strip_prefix(RING_MAGIC) {
+        Some(json) => {
+            let ring: Ring = serde_json::from_slice(json).map_err(|e| corrupt(format!("key ring: {e}")))?;
+            if ring.keys.is_empty() {
+                return Err(corrupt("empty key ring"));
+            }
+            Ok(Some(
+                ring.keys.iter().map(|k| unhex(k)).collect::<Result<_, _>>()?,
+            ))
+        }
+        None => Ok(Some(vec![bytes])),
+    }
+}
+
+fn save_ring(store: &dyn WrappedKeys, tenant: &str, wrapped: &[Vec<u8>]) -> Result<(), CasError> {
+    let ring = Ring {
+        version: 1,
+        keys: wrapped.iter().map(|w| hexs(w)).collect(),
+    };
+    let mut out = RING_MAGIC.to_vec();
+    out.extend(serde_json::to_vec(&ring).map_err(|e| corrupt(e.to_string()))?);
+    store.save(tenant, &out)
+}
+
+fn unwrap_all(
+    kms: &dyn Kms,
+    key_ref: &str,
+    tenant: &str,
+    wrapped: &[Vec<u8>],
+) -> Result<Vec<[u8; 32]>, CasError> {
+    wrapped
+        .iter()
+        .map(|w| kms.unwrap(key_ref, context(tenant).as_bytes(), w))
+        .collect()
+}
+
 impl DataKey {
-    /// The tenant's data key: unwrapped from `<store>/tenants/<tenant>/keys/data-key`, or created and
-    /// stored wrapped on first use.
+    /// The tenant's data keys, unwrapped with the KEK `key_ref`; on first use, a new key is created
+    /// and stored wrapped.
     pub fn load_or_create(
         kms: &dyn Kms,
         key_ref: &str,
         tenant: &str,
         wrapped_store: &dyn WrappedKeys,
     ) -> Result<Self, CasError> {
-        let context = format!("cerag data key v1 · tenant {tenant}");
-        let key = match wrapped_store.load(tenant)? {
-            Some(w) => kms.unwrap(key_ref, context.as_bytes(), &w)?,
+        let keys = match load_ring(wrapped_store, tenant)? {
+            Some(w) => unwrap_all(kms, key_ref, tenant, &w)?,
             None => {
                 let k = random::<32>()?;
-                wrapped_store.save(tenant, &kms.wrap(key_ref, context.as_bytes(), &k)?)?;
-                k
+                save_ring(
+                    wrapped_store,
+                    tenant,
+                    &[kms.wrap(key_ref, context(tenant).as_bytes(), &k)?],
+                )?;
+                vec![k]
             }
         };
-        let mut id = [0u8; 8];
-        id.copy_from_slice(&blake3::hash(&key).as_bytes()[..8]);
         Ok(Self {
-            key,
-            id,
+            keys: keys.into_iter().map(|k| (k, key_id(&k))).collect(),
             tenant: tenant.to_string(),
         })
+    }
+
+    /// The current key's ID.
+    pub fn id(&self) -> KeyId {
+        self.keys[0].1
+    }
+
+    /// Every key's ID, current first.
+    pub fn ids(&self) -> Vec<KeyId> {
+        self.keys.iter().map(|k| k.1).collect()
     }
 
     fn aad(&self, object: &SegmentKey) -> Vec<u8> {
@@ -194,25 +298,89 @@ impl DataKey {
         a
     }
 
-    /// Encrypts an object.
+    /// Encrypts an object under the current key.
     pub fn encrypt(&self, object: &SegmentKey, plain: &[u8]) -> Result<Vec<u8>, CasError> {
+        let (key, id) = &self.keys[0];
         let mut out = Vec::with_capacity(plain.len() + 40);
         out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&self.id);
-        out.extend_from_slice(&seal(&self.key, &self.aad(object), plain)?);
+        out.extend_from_slice(id);
+        out.extend_from_slice(&seal(key, &self.aad(object), plain)?);
         Ok(out)
     }
 
-    /// Decrypts an object.
+    /// Decrypts an object sealed under any key in the ring.
     pub fn decrypt(&self, object: &SegmentKey, bytes: &[u8]) -> Result<Vec<u8>, CasError> {
-        if bytes.len() < 12 || &bytes[..4] != MAGIC {
-            return Err(corrupt("not an encrypted segment"));
-        }
-        if bytes[4..12] != self.id {
-            return Err(corrupt("encrypted under another data key"));
-        }
-        open(&self.key, &self.aad(object), &bytes[12..])
+        let id = sealed_with(bytes).ok_or_else(|| corrupt("not an encrypted segment"))?;
+        let (key, _) = self
+            .keys
+            .iter()
+            .find(|k| k.1 == id)
+            .ok_or_else(|| corrupt("encrypted under another data key"))?;
+        open(key, &self.aad(object), &bytes[12..])
     }
+}
+
+/// KEK rotation: re-wraps every data key of the tenant from the KEK `old_ref` to `new_ref`. Segments
+/// do not change. Afterwards only `new_ref` opens the ring.
+pub fn rewrap(
+    kms: &dyn Kms,
+    old_ref: &str,
+    new_ref: &str,
+    tenant: &str,
+    wrapped_store: &dyn WrappedKeys,
+) -> Result<usize, CasError> {
+    let wrapped = load_ring(wrapped_store, tenant)?
+        .ok_or_else(|| corrupt(format!("tenant {tenant} has no data key")))?;
+    let keys = unwrap_all(kms, old_ref, tenant, &wrapped)?;
+    let rewrapped = keys
+        .iter()
+        .map(|k| kms.wrap(new_ref, context(tenant).as_bytes(), k))
+        .collect::<Result<Vec<_>, _>>()?;
+    save_ring(wrapped_store, tenant, &rewrapped)?;
+    Ok(rewrapped.len())
+}
+
+/// Data-key rotation: a new current key; older keys stay to open what they sealed.
+pub fn rotate_data_key(
+    kms: &dyn Kms,
+    key_ref: &str,
+    tenant: &str,
+    wrapped_store: &dyn WrappedKeys,
+) -> Result<DataKey, CasError> {
+    let mut wrapped = load_ring(wrapped_store, tenant)?
+        .ok_or_else(|| corrupt(format!("tenant {tenant} has no data key")))?;
+    // Check the KEK opens the ring before changing it.
+    unwrap_all(kms, key_ref, tenant, &wrapped)?;
+    let k = random::<32>()?;
+    wrapped.insert(0, kms.wrap(key_ref, context(tenant).as_bytes(), &k)?);
+    save_ring(wrapped_store, tenant, &wrapped)?;
+    DataKey::load_or_create(kms, key_ref, tenant, wrapped_store)
+}
+
+/// Drops older data keys that seal none of the objects counted in `in_use` (from
+/// [`EncryptedStore::key_usage`]). The current key always stays. Returns how many were dropped.
+pub fn retire_keys(
+    kms: &dyn Kms,
+    key_ref: &str,
+    tenant: &str,
+    wrapped_store: &dyn WrappedKeys,
+    in_use: &std::collections::BTreeMap<KeyId, usize>,
+) -> Result<usize, CasError> {
+    let wrapped = load_ring(wrapped_store, tenant)?
+        .ok_or_else(|| corrupt(format!("tenant {tenant} has no data key")))?;
+    let keys = unwrap_all(kms, key_ref, tenant, &wrapped)?;
+    let kept: Vec<Vec<u8>> = wrapped
+        .iter()
+        .zip(&keys)
+        .enumerate()
+        .filter(|(i, (_, k))| *i == 0 || in_use.get(&key_id(k)).is_some_and(|n| *n > 0))
+        .map(|(_, (w, _))| w.clone())
+        .collect();
+    let dropped = wrapped.len() - kept.len();
+    if dropped > 0 {
+        save_ring(wrapped_store, tenant, &kept)?;
+    }
+    Ok(dropped)
 }
 
 /// Where wrapped data keys are kept.
@@ -238,7 +406,11 @@ impl WrappedKeys for FileKeys {
 
     fn save(&self, tenant: &str, wrapped: &[u8]) -> Result<(), CasError> {
         std::fs::create_dir_all(&self.0).map_err(ioe)?;
-        write_private(&self.0.join(format!("{tenant}.wrapped")), wrapped)
+        // Written beside the old file and renamed over it, so a crash leaves one or the other.
+        let tmp = self.0.join(format!(".{tenant}.wrapped.{}", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+        write_private(&tmp, wrapped)?;
+        std::fs::rename(&tmp, self.0.join(format!("{tenant}.wrapped"))).map_err(ioe)
     }
 }
 
@@ -264,6 +436,48 @@ impl<S: SegmentStore> EncryptedStore<S> {
     pub fn inner(&self) -> &S {
         &self.inner
     }
+
+    /// The store underneath, giving up the keys.
+    pub fn into_inner(self) -> S {
+        self.inner
+    }
+
+    /// The data keys.
+    pub fn key(&self) -> &DataKey {
+        &self.key
+    }
+
+    /// How many objects each data key seals.
+    pub fn key_usage(&self) -> Result<std::collections::BTreeMap<KeyId, usize>, CasError> {
+        let mut used = std::collections::BTreeMap::new();
+        for (k, _) in self.inner.list()? {
+            if let Some(id) = self.inner.get_raw(&k)?.as_deref().and_then(sealed_with) {
+                *used.entry(id).or_insert(0) += 1;
+            }
+        }
+        Ok(used)
+    }
+
+    /// Rewrites every object sealed under an older data key with the current one. Returns (rewritten,
+    /// already current).
+    pub fn reencrypt(&self) -> Result<(usize, usize), CasError> {
+        let current = self.key.id();
+        let (mut rewritten, mut current_n) = (0, 0);
+        for (k, _) in self.inner.list()? {
+            let Some(raw) = self.inner.get_raw(&k)? else {
+                continue;
+            };
+            if sealed_with(&raw) == Some(current) {
+                current_n += 1;
+                continue;
+            }
+            let plain = self.key.decrypt(&k, &raw)?;
+            self.inner.replace_raw(&k, &self.key.encrypt(&k, &plain)?)?;
+            rewritten += 1;
+        }
+        self.inner.flush()?;
+        Ok((rewritten, current_n))
+    }
 }
 
 impl<S: SegmentStore> SegmentStore for EncryptedStore<S> {
@@ -276,6 +490,10 @@ impl<S: SegmentStore> SegmentStore for EncryptedStore<S> {
 
     fn put_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<(), CasError> {
         self.inner.put_raw(key, &self.key.encrypt(key, object)?)
+    }
+
+    fn replace_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<(), CasError> {
+        self.inner.replace_raw(key, &self.key.encrypt(key, object)?)
     }
 
     fn contains(&self, key: &SegmentKey) -> Result<bool, CasError> {
@@ -307,9 +525,9 @@ mod tests {
         let keys = FileKeys(dir.path().join("keys"));
         let a = DataKey::load_or_create(&kms, "kek-1", "acme", &keys).unwrap();
         let a2 = DataKey::load_or_create(&kms, "kek-1", "acme", &keys).unwrap();
-        assert_eq!(a.id, a2.id, "the wrapped key is reused");
+        assert_eq!(a.id(), a2.id(), "the wrapped key is reused");
         let b = DataKey::load_or_create(&kms, "kek-1", "globex", &keys).unwrap();
-        assert_ne!(a.id, b.id);
+        assert_ne!(a.id(), b.id());
         let store = EncryptedStore::new(MemoryStore::default(), a.clone());
         let k1 = SegmentKey::of_content("t", b"one");
         let k2 = SegmentKey::of_content("t", b"two");
@@ -339,5 +557,61 @@ mod tests {
             assert_eq!(m & 0o777, 0o600);
         }
         assert!(LocalKms::new(dir.path()).wrap("../x", b"", &[0; 32]).is_err());
+    }
+
+    #[test]
+    fn keys_rotate_without_losing_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let kms = LocalKms::new(dir.path().join("kms"));
+        let keys = FileKeys(dir.path().join("keys"));
+        let k1 = DataKey::load_or_create(&kms, "kek-1", "acme", &keys).unwrap();
+        let old: Vec<SegmentKey> = (0..5u8).map(|i| SegmentKey::of_content("t", &[i])).collect();
+        let s = EncryptedStore::new(MemoryStore::default(), k1.clone());
+        for (i, k) in old.iter().enumerate() {
+            s.put(k, &i).unwrap();
+        }
+        let inner = s.into_inner();
+        // KEK rotation: the ring moves to kek-2; kek-1 no longer opens it; segments are untouched.
+        assert_eq!(rewrap(&kms, "kek-1", "kek-2", "acme", &keys).unwrap(), 1);
+        assert!(DataKey::load_or_create(&kms, "kek-1", "acme", &keys).is_err());
+        let same = DataKey::load_or_create(&kms, "kek-2", "acme", &keys).unwrap();
+        assert_eq!(same.id(), k1.id());
+        // Data-key rotation: a new current key; old segments still open.
+        let k2 = rotate_data_key(&kms, "kek-2", "acme", &keys).unwrap();
+        assert_ne!(k2.id(), k1.id());
+        assert_eq!(k2.ids(), vec![k2.id(), k1.id()]);
+        let s = EncryptedStore::new(inner, k2.clone());
+        let fresh = SegmentKey::of_content("t", b"new");
+        s.put(&fresh, &99usize).unwrap();
+        for (i, k) in old.iter().enumerate() {
+            assert_eq!(s.get::<usize>(k).unwrap(), Some(i));
+        }
+        let usage = s.key_usage().unwrap();
+        assert_eq!((usage[&k1.id()], usage[&k2.id()]), (5, 1));
+        // The old key cannot be retired while it seals segments.
+        assert_eq!(retire_keys(&kms, "kek-2", "acme", &keys, &usage).unwrap(), 0);
+        // Re-encryption moves everything to the current key; then the old key retires.
+        assert_eq!(s.reencrypt().unwrap(), (5, 1));
+        let usage = s.key_usage().unwrap();
+        assert_eq!(usage.len(), 1);
+        assert_eq!(retire_keys(&kms, "kek-2", "acme", &keys, &usage).unwrap(), 1);
+        let after = DataKey::load_or_create(&kms, "kek-2", "acme", &keys).unwrap();
+        assert_eq!(after.ids(), vec![k2.id()]);
+        let s = EncryptedStore::new(s.into_inner(), after);
+        for (i, k) in old.iter().enumerate() {
+            assert_eq!(s.get::<usize>(k).unwrap(), Some(i));
+        }
+        assert_eq!(s.get::<usize>(&fresh).unwrap(), Some(99));
+        // The first format, a single wrapped key, still loads as a ring of one.
+        let legacy = FileKeys(dir.path().join("legacy"));
+        let raw = random::<32>().unwrap();
+        legacy
+            .save(
+                "acme",
+                &kms.wrap("kek-1", context("acme").as_bytes(), &raw).unwrap(),
+            )
+            .unwrap();
+        let l = DataKey::load_or_create(&kms, "kek-1", "acme", &legacy).unwrap();
+        assert_eq!(l.ids(), vec![key_id(&raw)]);
     }
 }

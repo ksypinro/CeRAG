@@ -1,0 +1,319 @@
+//! Server configuration (BP-22): where one tenant's catalogue, segments, cache and keys live.
+//!
+//! A TOML file. Secrets are never in it: the object-storage keys and the Postgres password are read
+//! from environment variables it names (Kubernetes secrets in the Helm chart).
+//!
+//! ```toml
+//! [tenant]
+//! name = "acme"
+//! kms_key_ref = "kek-acme-1"
+//! region = "eu-west-1"
+//!
+//! [catalog]
+//! postgres = "host=db.internal user=cerag dbname=cerag sslmode=require"
+//! password_env = "CERAG_PG_PASSWORD"
+//!
+//! [objects]
+//! endpoint = "https://s3.eu-west-1.amazonaws.com"
+//! region = "eu-west-1"
+//! bucket = "cerag-segments"
+//!
+//! [cache]
+//! dir = "/var/cache/cerag"
+//! max_bytes = 10737418240
+//!
+//! [keys]
+//! kms_dir = "/var/lib/cerag/kms"   # key-encryption keys; wrapped data keys live in the bucket
+//!
+//! [gc]
+//! keep = 5
+//! grace_secs = 3600
+//! ```
+
+use crate::cache::CachedStore;
+use crate::crypt::WrappedKeys;
+use crate::crypt::{DataKey, EncryptedStore, FileKeys, LocalKms};
+use crate::pg::{PgCatalog, Tenant};
+use crate::s3::{S3, S3Config, S3Keys, S3Store};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+/// A tenant's segment store: encrypted, over the cache, over object storage.
+pub type TenantStore = EncryptedStore<CachedStore<S3Store>>;
+
+/// The configuration file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    /// The tenant served.
+    pub tenant: TenantConfig,
+    /// The generation catalogue.
+    pub catalog: CatalogConfig,
+    /// Segments in object storage.
+    pub objects: ObjectsConfig,
+    /// The local segment cache.
+    pub cache: CacheConfig,
+    /// Key-encryption keys and wrapped data keys.
+    pub keys: KeysConfig,
+    /// Retention for garbage collection.
+    #[serde(default)]
+    pub gc: GcConfig,
+}
+
+/// `[tenant]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantConfig {
+    /// Name.
+    pub name: String,
+    /// The KEK that wraps the tenant's data keys.
+    pub kms_key_ref: String,
+    /// Region its data lives in.
+    pub region: String,
+}
+
+/// `[catalog]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogConfig {
+    /// A Postgres connection string in `key=value` form, without the password.
+    pub postgres: String,
+    /// The environment variable holding the password, if any.
+    pub password_env: Option<String>,
+}
+
+/// `[objects]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectsConfig {
+    /// `https://host[:port]`.
+    pub endpoint: String,
+    /// Signing region.
+    #[serde(default = "us_east_1")]
+    pub region: String,
+    /// Bucket.
+    pub bucket: String,
+    /// Environment variable holding the access key ID.
+    #[serde(default = "access_env")]
+    pub access_key_env: String,
+    /// Environment variable holding the secret key.
+    #[serde(default = "secret_env")]
+    pub secret_key_env: String,
+    /// An extra certificate authority (PEM) to trust.
+    pub ca_file: Option<PathBuf>,
+    /// Allow plain HTTP to a host that is not this machine.
+    #[serde(default)]
+    pub allow_plaintext: bool,
+}
+
+fn us_east_1() -> String {
+    "us-east-1".into()
+}
+fn access_env() -> String {
+    "CERAG_S3_ACCESS_KEY".into()
+}
+fn secret_env() -> String {
+    "CERAG_S3_SECRET_KEY".into()
+}
+
+/// `[cache]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CacheConfig {
+    /// Directory on local disk.
+    pub dir: PathBuf,
+    /// Size limit in bytes.
+    #[serde(default = "ten_gib")]
+    pub max_bytes: u64,
+}
+
+fn ten_gib() -> u64 {
+    10 << 30
+}
+
+/// `[keys]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeysConfig {
+    /// Directory of key-encryption keys ([`LocalKms`]; a hosted KMS replaces it).
+    pub kms_dir: PathBuf,
+    /// Directory of wrapped data keys; unset, they live in the bucket beside the segments
+    /// ([`S3Keys`]), which is what several nodes need.
+    pub wrapped_dir: Option<PathBuf>,
+}
+
+/// `[gc]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GcConfig {
+    /// Generations kept per ref, counting the current one.
+    #[serde(default = "five")]
+    pub keep: usize,
+    /// Unreferenced objects younger than this many seconds are kept.
+    #[serde(default = "hour")]
+    pub grace_secs: u64,
+}
+
+fn five() -> usize {
+    5
+}
+fn hour() -> u64 {
+    3600
+}
+
+impl Default for GcConfig {
+    fn default() -> Self {
+        Self {
+            keep: five(),
+            grace_secs: hour(),
+        }
+    }
+}
+
+fn env(name: &str) -> Result<String, String> {
+    std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))
+}
+
+impl ServerConfig {
+    /// Reads and checks a configuration file.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Parses and checks a configuration.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if c.catalog.postgres.contains("password=") {
+            return Err(
+                "put the Postgres password in the variable named by password_env, not in the file".into(),
+            );
+        }
+        if c.catalog.postgres.contains("://") && c.catalog.password_env.is_some() {
+            return Err("password_env needs the key=value connection form".into());
+        }
+        Ok(c)
+    }
+
+    /// The Postgres connection string, with the password from the environment.
+    pub fn postgres_url(&self) -> Result<String, String> {
+        let mut url = self.catalog.postgres.clone();
+        if let Some(var) = &self.catalog.password_env {
+            let pw = env(var)?;
+            url.push_str(&format!(
+                " password='{}'",
+                pw.replace('\\', "\\\\").replace('\'', "\\'")
+            ));
+        }
+        Ok(url)
+    }
+
+    /// The tenant's catalogue.
+    pub fn catalog(&self) -> Result<PgCatalog, String> {
+        PgCatalog::connect(
+            &self.postgres_url()?,
+            &Tenant {
+                name: self.tenant.name.clone(),
+                kms_key_ref: self.tenant.kms_key_ref.clone(),
+                region: self.tenant.region.clone(),
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// The object-storage client configuration, with keys from the environment.
+    pub fn s3(&self) -> Result<S3Config, String> {
+        let o = &self.objects;
+        Ok(S3Config {
+            endpoint: o.endpoint.clone(),
+            region: o.region.clone(),
+            bucket: o.bucket.clone(),
+            access_key: env(&o.access_key_env)?,
+            secret_key: env(&o.secret_key_env)?,
+            ca_file: o.ca_file.clone(),
+            allow_plaintext: o.allow_plaintext,
+        })
+    }
+
+    /// The KMS.
+    pub fn kms(&self) -> LocalKms {
+        LocalKms::new(&self.keys.kms_dir)
+    }
+
+    /// Where wrapped data keys live.
+    pub fn wrapped(&self) -> Result<Box<dyn WrappedKeys>, String> {
+        Ok(match &self.keys.wrapped_dir {
+            Some(d) => Box::new(FileKeys(d.clone())),
+            None => Box::new(S3Keys(S3::new(self.s3()?).map_err(|e| e.to_string())?)),
+        })
+    }
+
+    /// The tenant's segment store. `tenant_id` is the catalogue's ID for the tenant (its object prefix).
+    pub fn store(&self, tenant_id: &str) -> Result<TenantStore, String> {
+        let s3 = S3::new(self.s3()?).map_err(|e| e.to_string())?;
+        s3.ensure_bucket().map_err(|e| e.to_string())?;
+        let wrapped = self.wrapped()?;
+        let cached = CachedStore::new(
+            S3Store::new(s3, tenant_id),
+            self.cache.dir.join(tenant_id),
+            self.cache.max_bytes,
+        )
+        .map_err(|e| e.to_string())?;
+        let key = DataKey::load_or_create(&self.kms(), &self.tenant.kms_key_ref, tenant_id, wrapped.as_ref())
+            .map_err(|e| e.to_string())?;
+        Ok(EncryptedStore::new(cached, key))
+    }
+
+    /// The retention policy.
+    pub fn gc_policy(&self) -> cerag_catalog::GcPolicy {
+        cerag_catalog::GcPolicy {
+            keep: self.gc.keep,
+            grace: std::time::Duration::from_secs(self.gc.grace_secs),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = r#"
+[tenant]
+name = "acme"
+kms_key_ref = "kek-1"
+region = "local"
+
+[catalog]
+postgres = "host=localhost user=cerag dbname=cerag"
+password_env = "CERAG_TEST_PG_PASSWORD_UNSET"
+
+[objects]
+endpoint = "https://localhost:9000"
+bucket = "cerag"
+
+[cache]
+dir = "/tmp/cache"
+
+[keys]
+kms_dir = "/tmp/kms"
+"#;
+
+    #[test]
+    fn parses_with_defaults_and_keeps_secrets_out() {
+        let c = ServerConfig::parse(EXAMPLE).unwrap();
+        assert_eq!(c.objects.region, "us-east-1");
+        assert_eq!(c.objects.access_key_env, "CERAG_S3_ACCESS_KEY");
+        assert_eq!((c.gc.keep, c.gc.grace_secs), (5, 3600));
+        assert_eq!(c.cache.max_bytes, 10 << 30);
+        assert_eq!(c.keys.wrapped_dir, None, "wrapped keys default to the bucket");
+        // The password comes from the environment, and it must be set.
+        assert!(
+            c.postgres_url()
+                .unwrap_err()
+                .contains("CERAG_TEST_PG_PASSWORD_UNSET")
+        );
+        let inline = EXAMPLE.replace("dbname=cerag\"", "dbname=cerag password=x\"");
+        assert!(ServerConfig::parse(&inline).unwrap_err().contains("password_env"));
+        assert!(ServerConfig::parse(&format!("{EXAMPLE}\nunknown = 1")).is_err());
+    }
+}

@@ -104,6 +104,8 @@ pub fn provider(cfg: &TelemetryConfig) -> Result<SdkTracerProvider, TelemetryErr
         #[cfg(feature = "otlp")]
         {
             use opentelemetry_otlp::WithExportConfig;
+            // Already installed (by this or another component) is fine.
+            let _ = rustls::crypto::ring::default_provider().install_default();
             let exporter = opentelemetry_otlp::SpanExporter::builder()
                 .with_http()
                 .with_endpoint(endpoint.clone())
@@ -148,4 +150,16 @@ pub fn init(cfg: &TelemetryConfig) -> Result<TelemetryGuard, TelemetryError> {
         .try_init()
         .map_err(|e| TelemetryError(e.to_string()))?;
     Ok(TelemetryGuard { provider })
+}
+
+#[cfg(all(test, feature = "otlp"))]
+mod otlp_tests {
+    /// With the server's TLS linked, reqwest has rustls but no crypto provider; building the exporter
+    /// must not panic.
+    #[test]
+    fn the_otlp_exporter_builds() {
+        let mut cfg = super::TelemetryConfig::from_env("test");
+        cfg.otlp_endpoint = Some("http://127.0.0.1:4318/v1/traces".into());
+        assert!(super::provider(&cfg).is_ok());
+    }
 }

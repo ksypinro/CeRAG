@@ -193,6 +193,73 @@ pub fn serve_stdio(api: impl Operations + 'static) -> std::io::Result<()> {
     })
 }
 
+/// The path MCP is served at over HTTP.
+pub const HTTP_PATH: &str = "/mcp";
+
+/// Serves MCP over Streamable HTTP at [`HTTP_PATH`] on `listener`, statelessly (TOOL-041), with
+/// `/healthz` for probes. There is no authentication until the OAuth resource server (BP-24), so the
+/// caller must bind a loopback address; [`serve_http`] refuses anything else. Host headers are checked
+/// against `allowed_hosts` (DNS-rebinding protection). Returns when `shutdown` resolves.
+pub async fn serve_http(
+    api: impl Operations + 'static,
+    listener: tokio::net::TcpListener,
+    allowed_hosts: Vec<String>,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
+    use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+    let addr = listener.local_addr()?;
+    if !addr.ip().is_loopback() {
+        return Err(std::io::Error::other(format!(
+            "refusing to serve MCP over HTTP on {addr}: there is no authentication before BP-24; bind a loopback address"
+        )));
+    }
+    let server = Server::new(api);
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_allowed_hosts(allowed_hosts)
+        // Browsers may not call it: any Origin header is refused.
+        .enforce_origin_validation()
+        .with_max_request_body_bytes(1 << 20);
+    let service = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(NeverSessionManager::default()),
+        config,
+    );
+    let app = axum::Router::new()
+        .nest_service(HTTP_PATH, service)
+        .route("/healthz", axum::routing::get(|| async { "ok" }));
+    axum::serve(listener, app).with_graceful_shutdown(shutdown).await
+}
+
+/// Serves MCP over HTTP on a loopback address until the process is stopped (`cerag mcp --http`).
+pub fn serve_http_blocking(
+    api: impl Operations + 'static,
+    addr: std::net::SocketAddr,
+) -> std::io::Result<()> {
+    if !addr.ip().is_loopback() {
+        return Err(std::io::Error::other(format!(
+            "refusing to serve MCP over HTTP on {addr}: there is no authentication before BP-24; bind a loopback address"
+        )));
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        let bound = listener.local_addr()?;
+        eprintln!("cerag: serving MCP at http://{bound}{HTTP_PATH}");
+        let hosts = vec![
+            "localhost".to_string(),
+            "127.0.0.1".to_string(),
+            "[::1]".to_string(),
+            format!("localhost:{}", bound.port()),
+            format!("127.0.0.1:{}", bound.port()),
+            format!("[::1]:{}", bound.port()),
+        ];
+        serve_http(api, listener, hosts, std::future::pending()).await
+    })
+}
+
 /// Serves MCP over any byte stream pair (tests and embedding).
 pub async fn serve<R, W>(api: impl Operations + 'static, read: R, write: W) -> std::io::Result<()>
 where

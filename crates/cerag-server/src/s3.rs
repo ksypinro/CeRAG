@@ -2,8 +2,9 @@
 //! Version 4, and a [`SegmentStore`] over it.
 //!
 //! Objects live under `tenants/<tenant>/segments/<hh>/<key>`, `hh` the key's first byte in hex, so a
-//! tenant's segments can be listed, replicated and deleted as one prefix. The client speaks plain HTTP
-//! for now (no TLS stack is linked); production endpoints need TLS (SEC-061, an open item).
+//! tenant's segments can be listed, replicated and deleted as one prefix. `https://` endpoints use TLS
+//! ([`crate::tls`]); plain `http://` is refused unless the endpoint is on this machine or the
+//! configuration opts in (SEC-061 in transit).
 
 use cerag_cas::{CasError, SegmentKey, SegmentStore};
 use hmac::{Hmac, Mac};
@@ -13,9 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 type HmacSha256 = Hmac<Sha256>;
 
 /// Where and as whom to reach object storage.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct S3Config {
-    /// `http://host:port`.
+    /// `https://host[:port]`, or `http://` to a loopback host.
     pub endpoint: String,
     /// Signing region (`us-east-1` for MinIO).
     pub region: String,
@@ -25,6 +26,10 @@ pub struct S3Config {
     pub access_key: String,
     /// Secret key.
     pub secret_key: String,
+    /// An extra certificate authority (PEM) to trust, for private deployments.
+    pub ca_file: Option<std::path::PathBuf>,
+    /// Allow plain HTTP to a host that is not this machine (TLS terminated by a service mesh).
+    pub allow_plaintext: bool,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -164,8 +169,29 @@ fn io(e: impl std::fmt::Display) -> CasError {
 impl S3 {
     /// A client.
     pub fn new(cfg: S3Config) -> Result<Self, CasError> {
+        let (scheme, rest) = cfg
+            .endpoint
+            .split_once("://")
+            .ok_or_else(|| io(format!("endpoint {} has no scheme", cfg.endpoint)))?;
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = match authority.rsplit_once(':') {
+            Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
+            _ => authority,
+        };
+        match scheme {
+            "https" => {}
+            "http" if crate::tls::is_loopback(host) || cfg.allow_plaintext => {}
+            "http" => {
+                return Err(io(format!(
+                    "refusing plain HTTP to {host}: use https:// (or allow_plaintext behind a TLS-terminating mesh)"
+                )));
+            }
+            other => return Err(io(format!("unsupported endpoint scheme {other}"))),
+        }
+        let tls = crate::tls::client_config(cfg.ca_file.as_deref()).map_err(io)?;
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(60))
+            .tls_backend_preconfigured(tls)
             .build()
             .map_err(io)?;
         Ok(Self { cfg, http })
@@ -338,6 +364,21 @@ fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Wrapped data keys in the bucket, at `tenants/<tenant>/keys/data-key`, beside the segments they
+/// seal: durable and shared by every node. Only wrapped keys are stored; the KEK stays in the KMS.
+#[derive(Debug)]
+pub struct S3Keys(pub S3);
+
+impl crate::crypt::WrappedKeys for S3Keys {
+    fn load(&self, tenant: &str) -> Result<Option<Vec<u8>>, CasError> {
+        self.0.get(&format!("tenants/{tenant}/keys/data-key"))
+    }
+
+    fn save(&self, tenant: &str, wrapped: &[u8]) -> Result<(), CasError> {
+        self.0.put(&format!("tenants/{tenant}/keys/data-key"), wrapped)
+    }
+}
+
 /// A tenant's segments in a bucket.
 #[derive(Debug)]
 pub struct S3Store {
@@ -366,6 +407,11 @@ impl SegmentStore for S3Store {
     }
 
     fn put_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<(), CasError> {
+        self.s3.put(&self.object(key), object)
+    }
+
+    fn replace_raw(&self, key: &SegmentKey, object: &[u8]) -> Result<(), CasError> {
+        // A PUT replaces an object in one step.
         self.s3.put(&self.object(key), object)
     }
 
@@ -403,6 +449,7 @@ mod tests {
             bucket: "examplebucket".into(),
             access_key: "AKIAIOSFODNN7EXAMPLE".into(),
             secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(),
+            ..Default::default()
         };
         let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         let headers = vec![

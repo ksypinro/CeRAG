@@ -204,3 +204,81 @@ fn garbage_collection_sweeps_object_storage() {
     let g = catalog.generation(&head.generation).unwrap().unwrap();
     assert_eq!(manifest::files(&store, &g.root().unwrap()).unwrap().len(), 2);
 }
+
+#[test]
+fn object_storage_over_tls() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(certs) = support::dev_certs(&dir.path().join("certs")) else {
+        return;
+    };
+    let fake = support::fake_s3_tls(&certs);
+    assert!(
+        fake.config.endpoint.starts_with("https://"),
+        "{}",
+        fake.config.endpoint
+    );
+    let s = stack(&fake, "acme", &dir.path().join("cache"), dir.path());
+    let k = SegmentKey::of_content("t", b"tls");
+    s.put(&k, &"over TLS".to_string()).unwrap();
+    assert_eq!(s.get::<String>(&k).unwrap(), Some("over TLS".to_string()));
+    assert_eq!(fake.bad_signatures.load(Ordering::Relaxed), 0);
+    // Without the development authority the server's certificate does not verify.
+    let mut untrusted = fake.config.clone();
+    untrusted.ca_file = None;
+    let served = fake.requests.load(Ordering::Relaxed);
+    assert!(S3::new(untrusted).unwrap().ensure_bucket().is_err());
+    assert_eq!(
+        fake.requests.load(Ordering::Relaxed),
+        served,
+        "no request reached the server"
+    );
+    // Plain HTTP to another host is refused unless a deployment opts in.
+    let mut remote = fake.config.clone();
+    remote.endpoint = "http://objects.example.com".into();
+    let err = S3::new(remote.clone()).unwrap_err();
+    assert!(err.to_string().contains("plain HTTP"), "{err}");
+    remote.allow_plaintext = true;
+    assert!(S3::new(remote).is_ok());
+}
+
+#[test]
+fn keys_rotate_over_object_storage() {
+    use cerag_server::crypt::{retire_keys, rewrap, rotate_data_key};
+    let fake = fake_s3();
+    let dir = tempfile::tempdir().unwrap();
+    let r = repo(&dir.path().join("src"));
+    let keys = dir.path().join("keys");
+    let store = stack(&fake, "acme", &dir.path().join("cache"), &keys);
+    let catalog = Catalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    ingest_into(&r, &store, &catalog, &opts("shop", "HEAD")).unwrap();
+    let head = |s: &Stack| {
+        let state = catalog.resolve("shop", "HEAD").unwrap().unwrap();
+        let g = catalog.generation(&state.generation).unwrap().unwrap();
+        manifest::files(s, &g.root().unwrap()).unwrap().len()
+    };
+    assert_eq!(head(&store), 2);
+    let n = store.list().unwrap().len();
+    let kms = LocalKms::new(keys.join("kms"));
+    let wrapped = FileKeys(keys.join("wrapped"));
+    // KEK rotation, then a new data key.
+    rewrap(&kms, "kek-1", "kek-2", "acme", &wrapped).unwrap();
+    let key = rotate_data_key(&kms, "kek-2", "acme", &wrapped).unwrap();
+    let store = EncryptedStore::new(store.into_inner(), key);
+    assert_eq!(head(&store), 2, "old segments open under the ring");
+    // Re-encrypt in object storage (through the cache), then retire the old key.
+    assert_eq!(store.reencrypt().unwrap(), (n, 0));
+    let usage = store.key_usage().unwrap();
+    assert_eq!(usage.values().sum::<usize>(), n);
+    assert_eq!(usage.len(), 1);
+    assert_eq!(retire_keys(&kms, "kek-2", "acme", &wrapped, &usage).unwrap(), 1);
+    // A fresh environment (empty cache) reads everything with the retired ring.
+    let fresh = DataKey::load_or_create(&kms, "kek-2", "acme", &wrapped).unwrap();
+    assert_eq!(fresh.ids().len(), 1);
+    let s3 = S3::new(fake.config.clone()).unwrap();
+    let cold = EncryptedStore::new(
+        CachedStore::new(S3Store::new(s3, "acme"), dir.path().join("cache-2"), 64 << 20).unwrap(),
+        fresh,
+    );
+    assert_eq!(head(&cold), 2);
+    assert_eq!(fake.bad_signatures.load(Ordering::Relaxed), 0);
+}

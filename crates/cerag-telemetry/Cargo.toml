@@ -11,13 +11,16 @@ repository.workspace = true
 [features]
 default = []
 # Export spans over OTLP/HTTP. Off by default so the local binary stays small.
-otlp = ["dep:opentelemetry-otlp"]
+otlp = ["dep:opentelemetry-otlp", "dep:rustls"]
 
 [dependencies]
 blake3.workspace = true
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp = { workspace = true, optional = true }
+# The OTLP exporter's HTTP client finds rustls without a crypto provider when the server's TLS is linked
+# (reqwest `rustls-no-provider`); the exporter installs ring as the process default first.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

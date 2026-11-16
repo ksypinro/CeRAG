@@ -9,25 +9,10 @@ metadata:
     app.kubernetes.io/component: catalog-migrate
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "1"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
   backoffLimit: 3
   template:
     spec:
-      restartPolicy: Never
-      securityContext:
-        runAsNonRoot: true
-      containers:
-        - name: migrate
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/bin/sh", "-c", "exec cerag catalog migrate \"$CERAG_POSTGRES_URL\""]
-          env:
-            - name: CERAG_POSTGRES_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.catalog.postgresSecret.name }}
-                  key: {{ .Values.catalog.postgresSecret.key }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
+      {{- include "cerag.jobPod" (dict "root" . "name" "migrate" "args" (list "server" "migrate" "--config" "/etc/cerag/server.toml")) | nindent 6 }}
