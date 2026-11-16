@@ -54,7 +54,9 @@ only when asked for.
 
 `CostMeter::record_cost(kind, units, price, attribution)` records model tokens, embedding tokens, rerank
 calls, sandbox seconds, storage and egress, attributed to tenant, repository, task class and task. Totals
-group by any of the four. Unknown prices are recorded as unknown, never as zero.
+group by any of the four. Unknown prices are recorded as unknown, never as zero. Each known cost also
+counts towards `cost.micro_usd{tenant,task_class,kind}`, and with `CERAG_COST_LEDGER` set it is appended
+to the ledger that `cerag cost` reads (BP-27, `docs/observability.md`).
 
 ## Configuration
 
@@ -65,3 +67,6 @@ group by any of the four. Unknown prices are recorded as unknown, never as zero.
 | `CERAG_RECORD` | A directory: record events, decision records, spans, metrics and the tool cassette into that run bundle. `off`: no recording. See `docs/recorder.md` |
 | `CERAG_RECORD_TAG` | A label on every record of the process |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` | Export spans over OTLP/HTTP; needs a build with the `otlp` feature |
+| `CERAG_METRICS_LISTEN` | An address (`0.0.0.0:9464`): serve `GET /metrics` in the Prometheus format (BP-27) |
+| `CERAG_EXPLAIN_DIR`, `CERAG_EXPLAIN_DAYS` | Keep explanation records in daily files for this many days (30 by default). See `docs/observability.md` |
+| `CERAG_COST_LEDGER` | A directory: append every recorded cost to this process's file in it, for `cerag cost` |

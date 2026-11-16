@@ -232,7 +232,7 @@ exited:
       - "The tool-contract deprecation policy (INC-073) is documented, not enforced by a test; no tool has been removed or renamed yet"
       - "The Helm chart's new pipeline settings have not been rendered with Helm"
   - phase: BP-26
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "Exit criteria measured locally, not on hosted capacity or staging repositories (D12). On one development machine, with synthetic three-line files and all nodes in one process: one node served 200 mixed queries per second over 1,000 repositories (p95 10.7 to 39 ms by kind); a cold first query on a class S repository had a p95 of 302 ms against simulated object-storage latency; a class L monorepo (1,000,000 files, 123 shards) on 8 nodes had a p95 of 28 ms"
       - "Federated search, reverse lookup and cross-repository resolution are a library API (`Federation`) with tests and node processes (`cerag server node`); the MCP tools still read one repository's local index. Exposing a fleet scope through the tool contract (search, references) and a front process that serves MCP from server storage are not built"
@@ -247,3 +247,14 @@ exited:
       - "Residency is checked against what the configuration declares, not verified with the providers"
       - "The capacity model's bytes per file (600) and decoded-size factor (4) are assumptions; NFR-021 (1,000 overlays per tenant) and NFR-023 (storage ratios) were not measured in this phase"
       - "The Helm chart's query nodes and new settings have not been rendered with Helm"
+  - phase: BP-27
+    merged: pending
+    open_items:
+      - "No hosted observability backend under the development budget: Prometheus and Grafana have not run here. The rules and dashboards are generated, checked in and tested by their structure and by the in-process engine that evaluates the same catalogue; loading them into a real Prometheus and Grafana (promtool check, dashboard import) is post-development"
+      - "Cost totals reconcile with invoices only in tests against synthetic invoices: no provider invoice exists under the cap. The live reconciliation is a check at the single live evaluation (BP-58)"
+      - "Efficiency panels (prompt-cache hit rate, tool tokens per successful task, cost per successful task) have no producer in the server yet: model calls and task outcomes come with agent runs (BP-4x). Until then the evaluation report computes them from run rows, and tool-definition tokens are estimated at three characters per token"
+      - "Sandbox usage covers the parser workers, the only sandboxed processes so far; the sandbox for builds and tests is BP-36 and BP-37. The embedding cache hit rate is reserved for BP-29"
+      - "Egress is a cost kind with no producer: response bytes are not yet metered"
+      - "Local-mode objectives (NFR-002, NFR-004) alert in the daemon's log, not to a pager; `cerag observe slo` reports a recorded run as met or missed for the whole recording, not by window"
+      - "Explanation records are files per process on local disk (the Helm chart keeps them on the pod); there is no shared, queryable store across nodes"
+      - "Cost ledgers are files per process; collecting them in one place needs a shared volume (the Helm value costLedgerClaim) or the log pipeline. Budgets alert from `cerag cost budgets`, run on a schedule, not from the meter as costs are recorded"

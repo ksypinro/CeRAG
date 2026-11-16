@@ -496,6 +496,11 @@ impl<S: SegmentStore> SegmentStore for EncryptedStore<S> {
         self.inner.replace_raw(key, &self.key.encrypt(key, object)?)
     }
 
+    fn size(&self, key: &SegmentKey) -> Result<Option<u64>, CasError> {
+        // The stored (encrypted) size: what the bucket bills.
+        self.inner.size(key)
+    }
+
     fn contains(&self, key: &SegmentKey) -> Result<bool, CasError> {
         self.inner.contains(key)
     }

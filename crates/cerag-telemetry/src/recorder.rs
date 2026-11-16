@@ -532,7 +532,10 @@ impl CallGuard {
             d.insert("trace_id".into(), json!(trace_id));
             d.insert("kind".into(), json!(kind));
             d.insert("data".into(), data);
-            rec.write("decisions", &Value::Object(d));
+            let d = Value::Object(d);
+            // Kept for the configured period on servers (NFR-043).
+            crate::explain::keep(&d);
+            rec.write("decisions", &d);
         }
         if dir.is_some() {
             let due = lock(&rec.last_metrics_flush).is_none_or(|t| t.elapsed() >= METRICS_FLUSH_INTERVAL);

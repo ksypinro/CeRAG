@@ -1,0 +1,1250 @@
+{
+  "editable": false,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "latency",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.lexical.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.lexical\",le=\"300\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.lexical\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.lexical\",le=\"300\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.lexical\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, literal or regex: p95 within 300 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.lexical.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.lexical\",le=\"50\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.lexical\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.lexical\",le=\"50\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.lexical\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, literal or regex: p50 within 50 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.symbol.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.symbol\",le=\"100\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.symbol\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.symbol\",le=\"100\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.symbol\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, symbol: p95 within 100 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.symbol.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.symbol\",le=\"20\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.symbol\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.symbol\",le=\"20\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.symbol\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, symbol: p50 within 20 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.hybrid.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid\",le=\"500\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid\",le=\"500\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, hybrid without reranking: p95 within 500 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.hybrid.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid\",le=\"150\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid\",le=\"150\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, hybrid without reranking: p50 within 150 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.hybrid_rerank.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 25
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid_rerank\",le=\"1500\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid_rerank\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid_rerank\",le=\"1500\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid_rerank\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, hybrid with reranking: p95 within 1500 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective search.hybrid_rerank.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 25
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid_rerank\",le=\"400\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid_rerank\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"search.hybrid_rerank\",le=\"400\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"search.hybrid_rerank\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`search`, hybrid with reranking: p50 within 400 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective open.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 33
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"open\",le=\"50\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"open\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"open\",le=\"50\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"open\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`open`: p95 within 50 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective open.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 33
+      },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"open\",le=\"10\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"open\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"open\",le=\"10\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"open\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`open`: p50 within 10 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective outline.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 41
+      },
+      "id": 12,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"outline\",le=\"80\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"outline\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"outline\",le=\"80\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"outline\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`outline`: p95 within 80 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective outline.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 41
+      },
+      "id": 13,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"outline\",le=\"15\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"outline\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"outline\",le=\"15\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"outline\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`outline`: p50 within 15 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective references.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 49
+      },
+      "id": 14,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"references\",le=\"300\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"references\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"references\",le=\"300\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"references\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`references`, up to 1,000 results: p95 within 300 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective references.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 49
+      },
+      "id": 15,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"references\",le=\"50\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"references\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"references\",le=\"50\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"references\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`references`, up to 1,000 results: p50 within 50 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective graph.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 57
+      },
+      "id": 16,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"graph\",le=\"500\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"graph\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"graph\",le=\"500\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"graph\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`graph`, depth 2: p95 within 500 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective graph.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 57
+      },
+      "id": 17,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"graph\",le=\"80\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"graph\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"graph\",le=\"80\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"graph\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`graph`, depth 2: p50 within 80 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective impact.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 65
+      },
+      "id": 18,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"impact\",le=\"3000\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"impact\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"impact\",le=\"3000\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"impact\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`impact`: p95 within 3000 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective impact.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 65
+      },
+      "id": 19,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"impact\",le=\"500\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"impact\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"impact\",le=\"500\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"impact\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`impact`: p50 within 500 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective repo_map.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 73
+      },
+      "id": 20,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"repo_map\",le=\"1000\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"repo_map\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"repo_map\",le=\"1000\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"repo_map\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`repo_map`, 8,000 tokens: p95 within 1000 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective repo_map.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 73
+      },
+      "id": 21,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"repo_map\",le=\"200\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"repo_map\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"repo_map\",le=\"200\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"repo_map\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`repo_map`, 8,000 tokens: p50 within 200 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective context_pack.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 81
+      },
+      "id": 22,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"context_pack\",le=\"2000\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"context_pack\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"context_pack\",le=\"2000\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"context_pack\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`context_pack`, 16,000 tokens: p95 within 2000 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective context_pack.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 81
+      },
+      "id": 23,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"context_pack\",le=\"800\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"context_pack\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"context_pack\",le=\"800\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"context_pack\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`context_pack`, 16,000 tokens: p50 within 800 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective history.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 89
+      },
+      "id": 24,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"history\",le=\"800\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"history\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"history\",le=\"800\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"history\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`history`, log or blame: p95 within 800 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective history.p50",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 89
+      },
+      "id": 25,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"history\",le=\"100\"}[5m])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"history\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_objective_duration_ms_bucket{op=\"history\",le=\"100\"}[1h])) / clamp_min(sum(rate(cerag_objective_duration_ms_count{op=\"history\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.5",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "`history`, log or blame: p50 within 100 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective cold_start.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 97
+      },
+      "id": 26,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_fleet_call_ms_bucket{tier=\"origin\",le=\"5000\"}[5m])) / clamp_min(sum(rate(cerag_fleet_call_ms_count{tier=\"origin\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_fleet_call_ms_bucket{tier=\"origin\",le=\"5000\"}[1h])) / clamp_min(sum(rate(cerag_fleet_call_ms_count{tier=\"origin\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "First query on a cold repository: p95 within 5000 ms (NFR-001)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective cold_start.class_s.p95",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 97
+      },
+      "id": 27,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_fleet_call_ms_bucket{tier=\"origin\",le=\"2000\"}[5m])) / clamp_min(sum(rate(cerag_fleet_call_ms_count{tier=\"origin\"}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_fleet_call_ms_bucket{tier=\"origin\",le=\"2000\"}[1h])) / clamp_min(sum(rate(cerag_fleet_call_ms_count{tier=\"origin\"}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "First query on a cold namespace (class S): p95 within 2 s (NFR-093)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 105
+      },
+      "id": 28,
+      "panels": [],
+      "title": "capacity",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective node.throughput",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 106
+      },
+      "id": 29,
+      "targets": [
+        {
+          "expr": "max by (instance) (rate(cerag_fleet_calls_total[5m]))",
+          "legendFormat": "value",
+          "refId": "A"
+        },
+        {
+          "expr": "100",
+          "legendFormat": "limit",
+          "refId": "B"
+        }
+      ],
+      "title": "A query node within its measured capacity (100 mixed queries per second); above it, scale out (NFR-003)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 114
+      },
+      "id": 30,
+      "panels": [],
+      "title": "resources",
+      "type": "row"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 115
+      },
+      "id": 31,
+      "panels": [],
+      "title": "freshness",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective freshness.calls",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 116
+      },
+      "id": 32,
+      "targets": [
+        {
+          "expr": "1 - (sum(rate(cerag_index_lag_seconds_bucket{le=\"120\"}[5m])) / clamp_min(sum(rate(cerag_index_lag_seconds_count{}[5m])), 1e-9))",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "1 - (sum(rate(cerag_index_lag_seconds_bucket{le=\"120\"}[1h])) / clamp_min(sum(rate(cerag_index_lag_seconds_count{}[1h])), 1e-9))",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.05",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "Calls answered from an index at most 2 minutes behind: 95% (INC-050)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective freshness.stale",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 116
+      },
+      "id": 33,
+      "targets": [
+        {
+          "expr": "max(cerag_index_lag_now_seconds{layer=\"lexical\"})",
+          "legendFormat": "value",
+          "refId": "A"
+        },
+        {
+          "expr": "900",
+          "legendFormat": "limit",
+          "refId": "B"
+        }
+      ],
+      "title": "No default branch stale: lag at most 15 minutes (INC-050)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 124
+      },
+      "id": 34,
+      "panels": [],
+      "title": "availability",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "objective read.availability",
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 125
+      },
+      "id": 35,
+      "targets": [
+        {
+          "expr": "sum(rate(cerag_tool_errors_total{class=~\"internal|unavailable|not_fresh\"}[5m])) / clamp_min(sum(rate(cerag_tool_calls_total[5m])), 1e-9)",
+          "legendFormat": "bad ratio (5m)",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(cerag_tool_errors_total{class=~\"internal|unavailable|not_fresh\"}[1h])) / clamp_min(sum(rate(cerag_tool_calls_total[1h])), 1e-9)",
+          "legendFormat": "bad ratio (1h)",
+          "refId": "B"
+        },
+        {
+          "expr": "0.001",
+          "legendFormat": "budget",
+          "refId": "C"
+        }
+      ],
+      "title": "Read path: 99.9% of tool calls without a server-side error (NFR-030)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+    "cerag"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "query": "prometheus",
+        "type": "datasource"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "title": "CERAG objectives",
+  "uid": "cerag-objectives"
+}

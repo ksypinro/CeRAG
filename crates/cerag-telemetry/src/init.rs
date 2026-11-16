@@ -149,6 +149,15 @@ pub fn init(cfg: &TelemetryConfig) -> Result<TelemetryGuard, TelemetryError> {
         .with(logs)
         .try_init()
         .map_err(|e| TelemetryError(e.to_string()))?;
+    // The scrape endpoint (BP-27), when asked for.
+    if let Some(addr) = std::env::var("CERAG_METRICS_LISTEN")
+        .ok()
+        .filter(|a| !a.is_empty())
+    {
+        let bound =
+            crate::metrics::serve(&addr).map_err(|e| TelemetryError(format!("metrics on {addr}: {e}")))?;
+        tracing::info!(addr = %bound, "serving metrics");
+    }
     Ok(TelemetryGuard { provider })
 }
 

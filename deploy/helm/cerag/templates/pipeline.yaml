@@ -19,6 +19,10 @@ spec:
       app.kubernetes.io/component: pipeline
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.observability.metricsPort }}"
+        prometheus.io/path: /metrics
       labels:
         app.kubernetes.io/name: cerag
         app.kubernetes.io/component: pipeline
@@ -34,6 +38,8 @@ spec:
           command: ["cerag"]
           args: ["server", "run", "--config", "/etc/cerag/server.toml"]
           ports:
+            - name: metrics
+              containerPort: {{ .Values.observability.metricsPort }}
             - name: webhooks
               containerPort: {{ .Values.pipeline.service.port }}
           readinessProbe:
@@ -46,6 +52,18 @@ spec:
               port: webhooks
             periodSeconds: 30
           env:
+            - name: CERAG_METRICS_LISTEN
+              value: "0.0.0.0:{{ .Values.observability.metricsPort }}"
+            {{- if .Values.observability.explainDays }}
+            - name: CERAG_EXPLAIN_DIR
+              value: /var/lib/cerag/explain
+            - name: CERAG_EXPLAIN_DAYS
+              value: {{ .Values.observability.explainDays | quote }}
+            {{- end }}
+            {{- if .Values.observability.costLedgerClaim }}
+            - name: CERAG_COST_LEDGER
+              value: /var/lib/cerag/ledger
+            {{- end }}
             - name: CERAG_PG_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -101,6 +119,12 @@ spec:
               mountPath: /var/lib/cerag/mirrors
             - name: cache
               mountPath: /var/cache/cerag
+            - name: explain
+              mountPath: /var/lib/cerag/explain
+            {{- if .Values.observability.costLedgerClaim }}
+            - name: ledger
+              mountPath: /var/lib/cerag/ledger
+            {{- end }}
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -117,6 +141,14 @@ spec:
         - name: cache
           emptyDir:
             sizeLimit: {{ .Values.cache.sizeLimit }}
+        - name: explain
+          emptyDir:
+            sizeLimit: {{ .Values.observability.explainSizeLimit }}
+        {{- if .Values.observability.costLedgerClaim }}
+        - name: ledger
+          persistentVolumeClaim:
+            claimName: {{ .Values.observability.costLedgerClaim }}
+        {{- end }}
         - name: tmp
           emptyDir: {}
 ---

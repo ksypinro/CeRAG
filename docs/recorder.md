@@ -79,7 +79,9 @@ Later phases add their own kinds: context-pack inclusion (BP-19), citation check
 `tool.cursor_followed{tool}`, `cache.shards{result}`, `recorder.decisions_dropped`. Histograms:
 `tool.duration_ms{tool}`, `tool.stage_ms{tool,stage}`, `tool.tokens_returned{tool}`,
 `tool.results_returned{tool}`, `tool.results_omitted{tool}`, `search.candidates{path}`,
-`index.lag_seconds`. Model tokens and cost are in `model_called` events and `ledger.json`.
+`index.lag_seconds`. Model tokens and cost are in `model_called` events and `ledger.json`. BP-27 adds
+objective latencies, quality proxies, gauges and the server's metrics; the full list is in
+`docs/observability.md`, and `cerag observe slo BUNDLE` reports a bundle against the objectives.
 
 ## Replay
 

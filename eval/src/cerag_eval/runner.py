@@ -19,7 +19,7 @@ from typing import Any
 
 from . import env as envmod
 from .adapters import Adapter
-from .ledger import BudgetExceeded
+from .ledger import BudgetExceeded, attribute
 from .recorder import Bundle
 from .grading import Grade, context_metrics, detect_shortcuts, grade_t1, grade_t2, grade_t3, grade_t6
 from .model import ModelClient
@@ -106,7 +106,8 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
                 harness=harness, seed=seed, trace_id=trace.trace_id, workspace=str(Path(workspace).resolve()),
                 model=getattr(client, "model", None) or getattr(adapter, "model", None),
                 cerag=_cerag_info() if profile.cerag else None, **spec.manifest)
-        adapter.run(task, profile, workspace, trace)
+        with attribute(repo=getattr(task, "repo", None), task_class=task.task_class, task_id=tag):
+            adapter.run(task, profile, workspace, trace)
         trace.finished = time.time()
         g = grade(task, trace, workspace, spec.judge, ws)
         row.update(score=g.score, grade=g.details)
@@ -123,6 +124,8 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
         context=context_metrics(task, trace, workspace) if workspace else {},
         shortcut_flags=detect_shortcuts(trace, workspace) if workspace else [],
         tool_calls=len(trace.events), input_tokens=trace.input_tokens, output_tokens=trace.output_tokens,
+        cache_read_tokens=trace.cache_read_tokens, tool_definition_tokens=trace.tool_definition_tokens,
+        tool_result_tokens=-(-trace.tool_result_chars // 3),
         cost_usd=trace.cost_usd, wall_s=round(trace.wall_s, 2), error=trace.error,
         trace=str(trace.write(spec.out_dir / "traces")),
     )

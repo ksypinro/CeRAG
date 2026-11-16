@@ -22,6 +22,7 @@ mod fleet_cmd;
 mod graph_cmd;
 mod index_cmd;
 mod issues_cmd;
+mod observe_cmd;
 mod server_cmd;
 mod tools_cmd;
 mod worktree_cmd;
@@ -62,6 +63,12 @@ Commands:
   server admin status|pause|resume|reindex|rollback|canary|audit|migrate --config FILE ...
                  Operate the index: watermarks, pause, re-index, rollback by version, canaries,
                  the audit sampler, side-by-side migrations (BP-25)
+  observe rules|slo|explain ...
+                 Objectives' alert rules and dashboards, objective status from recorded metrics,
+                 a query's explanation records (BP-27)
+  cost showback|budgets|reconcile|storage ...
+                 The cost ledger as showback, budget alerts, invoice reconciliation, storage
+                 attribution (BP-27)
   server node --config FILE
                  Serve this process's query node: shards from object storage through the cold tier (BP-26)
   server fleet status|packages|capacity ...
@@ -235,6 +242,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["server", "audit", op, rest @ ..] => server_cmd::audit(op, rest),
         ["server", "admin", rest @ ..] => admin_cmd::admin(rest),
         ["server", "node", rest @ ..] => fleet_cmd::node(rest),
+        ["observe", rest @ ..] => observe_cmd::observe(rest),
+        ["cost", rest @ ..] => observe_cmd::cost(rest),
         ["server", "fleet", rest @ ..] => fleet_cmd::fleet(rest),
         ["server", "delete", what, rest @ ..] => server_cmd::delete(what, rest),
         ["server", "break-glass", op, rest @ ..] => server_cmd::break_glass(op, rest),

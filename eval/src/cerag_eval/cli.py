@@ -225,7 +225,7 @@ def cmd_ledger(a: argparse.Namespace) -> int:
 def cmd_report(a: argparse.Namespace) -> int:
     runs = Path(a.runs)
     rows = list(read_jsonl(runs / "results.jsonl"))
-    path = write_report(rows, runs, baseline=a.baseline, title=a.title)
+    path = write_report(rows, runs, baseline=a.baseline, title=a.title, production=a.production)
     print(f"report: {path}")
     return 0
 
@@ -391,6 +391,7 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("report", help="write report.md and cost_quality.svg for a run directory")
     s.add_argument("--runs", required=True)
+    s.add_argument("--production", default=None, help="profile in production, marked on the frontier (NFR-091)")
     s.add_argument("--baseline", default="B0")
     s.add_argument("--title", default="Evaluation report")
     s.set_defaults(fn=cmd_report)

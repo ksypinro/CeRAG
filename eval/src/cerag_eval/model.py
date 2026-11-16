@@ -22,6 +22,7 @@ class ModelReply:
     stop_reason: str
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0     # input tokens served from the provider's prompt cache (NFR-094)
 
     @property
     def text(self) -> str:
@@ -86,7 +87,10 @@ class AnthropicClient:
                 raise RuntimeError(f"model API error {e.code}: {e.read()[:500]!r}") from e
         usage = data.get("usage", {})
         return ModelReply(content=data.get("content", []), stop_reason=data.get("stop_reason", ""),
-                          input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0))
+                          input_tokens=usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
+                          + usage.get("cache_creation_input_tokens", 0),
+                          output_tokens=usage.get("output_tokens", 0),
+                          cache_read_tokens=usage.get("cache_read_input_tokens", 0))
 
 
 @dataclass

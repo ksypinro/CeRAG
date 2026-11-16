@@ -137,6 +137,17 @@ fleet:
     minShare: 0.3
   resources: {}
 
+# Observability (BP-27). Every process serves Prometheus metrics on this port (scrape annotations are
+# set); load deploy/observability/prometheus/cerag-rules.yaml into Prometheus and the dashboards in
+# deploy/observability/grafana into Grafana. Explanation records (route, candidates, scores) are kept
+# for explainDays (0 turns them off); they hold queries and paths, so they stay on the pod. Name a
+# ReadWriteMany claim to collect every process's cost ledger in one place for `cerag cost`.
+observability:
+  metricsPort: 9464
+  explainDays: 30
+  explainSizeLimit: 5Gi
+  costLedgerClaim: ""
+
 # Residency (SEC-062): the deployment refuses to start when the tenant, object storage, the
 # catalogue, a node or a provider is declared outside this region.
 residency:

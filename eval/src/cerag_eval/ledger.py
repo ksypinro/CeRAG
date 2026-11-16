@@ -108,6 +108,48 @@ class Ledger:
             return s["spent_usd"]
 
 
+_ATTRIBUTION = threading.local()
+
+
+class attribute:
+    """Attributes the paid calls made on this thread inside the block to a task (BP-27): the shared
+    cost ledger records them by tenant, repository, task class and task."""
+
+    def __init__(self, **fields: Any):
+        self.fields = fields
+
+    def __enter__(self) -> "attribute":
+        self.before = getattr(_ATTRIBUTION, "value", None)
+        _ATTRIBUTION.value = self.fields
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        _ATTRIBUTION.value = self.before
+
+
+def record_cost(model: str, prices: Prices, input_tokens: int, output_tokens: int,
+                directory: str | None = None) -> None:
+    """Appends a paid call to the shared cost ledger (`CERAG_COST_LEDGER`), in the format `cerag cost`
+    reads: one line per kind, with the price used and who it is attributed to."""
+    d = directory or os.environ.get("CERAG_COST_LEDGER")
+    if not d:
+        return
+    a = {"tenant": "eval", "repo": None, "task_class": None, "task_id": None,
+         **(getattr(_ATTRIBUTION, "value", None) or {})}
+    lines = []
+    for kind, units, per_mtok, side in [("model_input_tokens", input_tokens, prices.input_per_mtok, "in"),
+                                        ("model_output_tokens", output_tokens, prices.output_per_mtok, "out")]:
+        per = None if per_mtok is None else per_mtok / 1e6
+        lines.append(json.dumps({
+            "ts": int(time.time()), "kind": kind, "units": float(units),
+            "price": {"id": f"anthropic/{model}/{side}", "usd_per_unit": per},
+            "attribution": a, "usd": None if per is None else units * per,
+        }))
+    Path(d).mkdir(parents=True, exist_ok=True)
+    with open(Path(d) / f"eval-{os.getpid()}.jsonl", "a") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 @dataclass
 class BudgetGuard:
     """Checks each model call against the ledger before it is sent."""
@@ -162,6 +204,7 @@ class BudgetGuard:
             self.ledger.add(usd, step=self.step, run=self.run, model=model, input_tokens=input_tokens,
                             output_tokens=output_tokens, price_in=self.prices.input_per_mtok,
                             price_out=self.prices.output_per_mtok)
+        record_cost(model, self.prices, input_tokens, output_tokens)
         return usd
 
     def release(self, reserved: float) -> None:

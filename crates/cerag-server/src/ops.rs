@@ -215,6 +215,11 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                 .catalog
                 .put_meta(repo, &key, &serde_json::to_string(&o).unwrap_or_default());
             let was_passing = before.as_ref().is_none_or(|b| b.passed);
+            cerag_telemetry::recorder::count(
+                "canary.runs",
+                &[("result", if o.passed { "pass" } else { "fail" })],
+                1,
+            );
             if !o.passed {
                 self.stats
                     .canary_failures
@@ -281,8 +286,13 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                 Err(e) => tracing::warn!(repo = %r, error = %e, "freshness check"),
             }
         }
-        // The backpressure controller's lag signal (INC-082).
+        // The backpressure controller's lag signal (INC-082), and the freshness gauge (BP-27).
         self.lag_secs.store(worst, Ordering::Relaxed);
+        cerag_telemetry::recorder::global().metrics.set(
+            "index.lag_now_seconds",
+            &[("layer", "lexical")],
+            worst as f64,
+        );
         out
     }
 

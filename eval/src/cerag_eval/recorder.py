@@ -206,7 +206,10 @@ def merge_metrics(directory: Path) -> dict[str, Any] | None:
         return None
     counters: dict[str, int] = {}
     hists: dict[str, dict[str, Any]] = {}
+    gauges: dict[str, float] = {}
     for s in parts:
+        for k, v in s.get("gauges", {}).items():
+            gauges[k] = gauges.get(k, 0.0) + v
         for k, v in s.get("counters", {}).items():
             counters[k] = counters.get(k, 0) + v
         for k, h in s.get("histograms", {}).items():
@@ -217,7 +220,8 @@ def merge_metrics(directory: Path) -> dict[str, Any] | None:
             m["min"] = min(m["min"], h["min"])
             m["max"] = max(m["max"], h["max"])
             m["buckets"] = [a + b for a, b in zip(m["buckets"], h["buckets"])]
-    return {"bucket_bounds": parts[0].get("bucket_bounds", []), "counters": counters, "histograms": hists}
+    return {"bucket_bounds": parts[0].get("bucket_bounds", []), "counters": counters, "histograms": hists,
+            "gauges": gauges}
 
 
 class RecordingClient:

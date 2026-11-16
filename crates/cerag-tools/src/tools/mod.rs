@@ -163,6 +163,7 @@ pub fn call(
 ) -> Result<Envelope, ToolError> {
     use cerag_telemetry::recorder::{self, Outcome};
     let op = operation(name);
+    let started = std::time::Instant::now();
     let guard = recorder::begin(op, args);
     let mut result = dispatch(engine, profile, op, args, ctx);
     if let (Ok(env), Some(p)) = (&mut result, &engine.authors) {
@@ -171,6 +172,20 @@ pub fn call(
     match &result {
         Ok(env) => {
             let tool = [("tool", op)];
+            // The latency objectives (NFR-001, BP-27) and the quality proxies (empty and stale answers).
+            if let Some(o) = objective_op(op, args, env) {
+                recorder::observe(
+                    "objective.duration_ms",
+                    &[("op", o)],
+                    started.elapsed().as_secs_f64() * 1000.0,
+                );
+            }
+            if env.results.is_empty() {
+                recorder::count("tool.empty", &tool, 1);
+            }
+            if env.scope.freshness == crate::envelope::Freshness::Stale {
+                recorder::count("tool.stale", &tool, 1);
+            }
             recorder::observe("tool.tokens_returned", &tool, env.tokens as f64);
             recorder::observe("tool.results_returned", &tool, env.results.len() as f64);
             recorder::observe("tool.results_omitted", &tool, env.omitted as f64);
@@ -214,6 +229,42 @@ pub fn call(
         }
     }
     result
+}
+
+/// The latency objective a successful call counts towards (NFR-001): `search` by its mode or, for
+/// `auto`, by the paths its route ran; the other covered tools by name.
+pub fn objective_op(op: &str, args: &Value, env: &Envelope) -> Option<&'static str> {
+    Some(match op {
+        "search" => {
+            let mode = args.get("mode").and_then(Value::as_str).unwrap_or("auto");
+            let rerank = args.get("rerank").and_then(Value::as_bool).unwrap_or(false);
+            let paths: Vec<&str> = env
+                .route
+                .as_ref()
+                .map(|r| r.paths.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            let dense = matches!(mode, "semantic" | "hybrid")
+                || paths.iter().any(|p| *p == "semantic" || *p == "dense");
+            if dense && rerank {
+                "search.hybrid_rerank"
+            } else if dense {
+                "search.hybrid"
+            } else if mode == "symbol" || (mode == "auto" && paths == ["symbol"]) {
+                "search.symbol"
+            } else {
+                "search.lexical"
+            }
+        }
+        "open" => "open",
+        "outline" => "outline",
+        "references" => "references",
+        "graph" => "graph",
+        "impact" => "impact",
+        "repo_map" => "repo_map",
+        "context_pack" => "context_pack",
+        "history" => "history",
+        _ => return None,
+    })
 }
 
 /// Replaces author identities with their pseudonyms (ING-047): commit and blame authors, symbol-change
