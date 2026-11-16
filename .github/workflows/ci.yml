@@ -111,7 +111,8 @@ jobs:
   reproducible:
     name: Reproducible build of cerag
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Two clean release builds without a cache: about 12 minutes, so 15 left no room for slower runners.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
