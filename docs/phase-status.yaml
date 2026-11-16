@@ -175,7 +175,7 @@ exited:
       - "The T2 grader in the eval package still uses its file-existence stub (`grading.check_citations`); switching it to `cerag validate` needs an index of the task's workspace in the harness"
       - "The support check online on a sample (CTX-064's optional part) is not built"
   - phase: BP-21
-    merged: pending
+    merged: 2026-11-16
     open_items:
       - "M2 offline gate not met (docs/eval/m2-gate.md). GRA-081 is measured for three languages and met by none: Rust precision 0.978 and recall 0.839, Python 0.986 and 0.764, JavaScript 0.920 and 0.627 (resolved tier, methods and types)"
       - "Six Tier 1 languages are not measured (Go, Java, Kotlin, C, C++, C#): their indexers or runtimes are not installed here. TypeScript is not measured: no TypeScript source was available"
@@ -184,3 +184,12 @@ exited:
       - "T2 and T3 runs for profiles B2 and B2 with packs, and the share of evaluation failures attributable to graph imprecision (GRA-026), need model runs: deferred under the cost cap to BP-58"
       - "Accuracy regression runs are not scheduled nightly yet (the card's ongoing cost); the command and the reports are ready"
       - "Graph statistics alarms use fixed thresholds (25% edges per file, 10 points of resolved share or unresolved rate, half of an edge kind); they are not calibrated on generation histories"
+  - phase: BP-22
+    merged: pending
+    open_items:
+      - "Postgres is verified against Postgres 17 in the compose container (9 tests, three parallel runs; rollback 5 to 30 ms). The suite is not in CI: it needs CERAG_TEST_POSTGRES and a database. MinIO is not exercised: minio/minio is no longer on Docker Hub; object storage is tested against an in-process S3 server that verifies every signature"
+      - "Point-in-time recovery: WAL archiving was fixed and works in the compose file, but no base-backup-and-replay drill has run; the restore drill uses the logical dump"
+      - "Exit criteria are post-development (hosted, Section 1.5): staging serving the pilot repositories from object storage, managed Postgres point-in-time recovery, a hosted KMS. Measured locally: rollback is a pointer move under a second (SQLite, and in the restore drill), and a restore drill into a fresh environment passes against an in-process S3 server"
+      - "No TLS: the object-storage client speaks plain HTTP and Postgres uses NoTls (SEC-061 in transit). Linking rustls needs another dependency"
+      - "Query nodes, index workers, the scheduled garbage-collection job and Terraform arrive with BP-23 and later; the Helm chart holds the migration job and the storage configuration"
+      - "Key rotation and customer-managed keys (P2) are not built; LocalKms keeps key-encryption keys in files"

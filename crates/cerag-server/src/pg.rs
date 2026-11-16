@@ -1,0 +1,876 @@
+//! The generation catalogue on Postgres (BP-22, INC-060 to INC-062).
+//!
+//! The schema follows the implementation plan, with three changes:
+//! - **Composite keys.** Generation IDs are content hashes that include the repository name, so two
+//!   tenants indexing the same repository would produce the same ID. Generations, ref pointers and
+//!   pins are keyed by (repository, generation), and every query is scoped to the catalogue's tenant.
+//! - **`catalog_name`.** Repositories keep the catalogue's own name (`github.com/acme/payments`,
+//!   `local:/path`) next to host, owner and name, so names round-trip exactly.
+//! - **`version`** on `ref_pointer`, the compare-and-swap token, and a `ref_history` table for rollback.
+//!
+//! Publishing inserts the generation and moves the ref in one transaction: the ref row is locked
+//! (`FOR UPDATE`), its version compared with the caller's, and updated with `WHERE version = $expected`.
+//! A lost race is a [`CatalogError::Conflict`], and the caller retries from the new head (INC-060).
+//! Rollback is the same pointer move (INC-061). Migrations run in order under an advisory lock.
+
+use cerag_catalog::catalog::now;
+use cerag_catalog::store::{DUMP_VERSION, Dump, DumpMove, DumpObservation, DumpRef};
+use cerag_catalog::{CatalogError, CatalogStore, GenerationRecord, RefMove, RefState};
+pub use postgres::{Client, NoTls};
+use postgres::{GenericClient, Transaction};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+type Result<T> = std::result::Result<T, CatalogError>;
+
+fn be(e: postgres::Error) -> CatalogError {
+    CatalogError::Backend(e.to_string())
+}
+
+/// Schema migrations, applied in order. Never edit an applied one; add the next.
+pub const MIGRATIONS: &[(i32, &str)] = &[(
+    1,
+    "
+CREATE TABLE tenant (
+    id          UUID PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    kms_key_ref TEXT NOT NULL,
+    region      TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE repository (
+    id             UUID PRIMARY KEY,
+    tenant_id      UUID NOT NULL REFERENCES tenant,
+    host           TEXT NOT NULL,
+    owner          TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    catalog_name   TEXT NOT NULL,
+    default_branch TEXT NOT NULL DEFAULT 'main',
+    visibility     TEXT NOT NULL DEFAULT 'private',
+    config         JSONB NOT NULL DEFAULT '{}',
+    UNIQUE (tenant_id, host, owner, name),
+    UNIQUE (tenant_id, catalog_name)
+);
+CREATE TABLE generation (
+    repo_id        UUID NOT NULL REFERENCES repository,
+    id             TEXT NOT NULL,
+    commit_sha     TEXT NOT NULL,
+    parent_id      TEXT,
+    kind           TEXT NOT NULL CHECK (kind IN ('base', 'overlay')),
+    root_manifest  TEXT NOT NULL,
+    layers         JSONB NOT NULL,
+    extractor_set  TEXT NOT NULL,
+    model_versions JSONB NOT NULL,
+    stats          JSONB NOT NULL,
+    checksum       TEXT NOT NULL,
+    record         JSONB NOT NULL,
+    created_unix   BIGINT NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (repo_id, id)
+);
+CREATE INDEX generation_commit ON generation (repo_id, commit_sha);
+CREATE TABLE ref_pointer (
+    repo_id       UUID NOT NULL REFERENCES repository,
+    ref_name      TEXT NOT NULL,
+    generation_id TEXT NOT NULL,
+    version       BIGINT NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (repo_id, ref_name),
+    FOREIGN KEY (repo_id, generation_id) REFERENCES generation (repo_id, id)
+);
+CREATE TABLE ref_history (
+    seq       BIGSERIAL PRIMARY KEY,
+    repo_id   UUID NOT NULL REFERENCES repository,
+    ref_name  TEXT NOT NULL,
+    from_gen  TEXT,
+    to_gen    TEXT NOT NULL,
+    reason    TEXT NOT NULL,
+    at_unix   BIGINT NOT NULL
+);
+CREATE INDEX ref_history_ref ON ref_history (repo_id, ref_name, seq);
+CREATE TABLE overlay (
+    id              TEXT PRIMARY KEY,
+    repo_id         UUID NOT NULL REFERENCES repository,
+    base_generation TEXT NOT NULL,
+    owner_kind      TEXT NOT NULL,
+    owner_ref       TEXT NOT NULL,
+    expires_at      TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE ref_observation (
+    seq         BIGSERIAL PRIMARY KEY,
+    repo_id     UUID NOT NULL REFERENCES repository,
+    ref_name    TEXT NOT NULL,
+    commit_sha  TEXT NOT NULL,
+    observed_at BIGINT NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'index'
+);
+CREATE TABLE gc_root (
+    repo_id       UUID NOT NULL,
+    generation_id TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    until         TIMESTAMPTZ,
+    PRIMARY KEY (repo_id, generation_id),
+    FOREIGN KEY (repo_id, generation_id) REFERENCES generation (repo_id, id)
+);
+",
+)];
+
+/// A UUID derived from a name, so the same tenant or repository always gets the same ID.
+pub fn uuid_of(parts: &[&str]) -> String {
+    let h = blake3::hash(parts.join("\0").as_bytes());
+    let b = h.as_bytes();
+    let hex: String = b[..16].iter().map(|x| format!("{x:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// Splits a catalogue name into host, owner and name: `github.com/acme/payments` has all three; other
+/// names (`local:/path`) are kept whole as the name.
+fn split_name(repo: &str) -> (String, String, String) {
+    let parts: Vec<&str> = repo.split('/').collect();
+    if parts.len() == 3 && parts[0].contains('.') && !repo.contains(':') {
+        (parts[0].into(), parts[1].into(), parts[2].into())
+    } else {
+        (String::new(), String::new(), repo.into())
+    }
+}
+
+/// Applies pending migrations; returns the schema version.
+pub fn migrate(client: &mut Client) -> Result<i32> {
+    let mut tx = client.transaction().map_err(be)?;
+    // One migrator at a time across every process.
+    tx.execute("SELECT pg_advisory_xact_lock(7300001)", &[])
+        .map_err(be)?;
+    tx.batch_execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+    )
+    .map_err(be)?;
+    let current: i32 = tx
+        .query_one("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", &[])
+        .map_err(be)?
+        .get(0);
+    let latest = MIGRATIONS.last().map_or(0, |m| m.0);
+    if current > latest {
+        return Err(CatalogError::Corrupt(format!(
+            "the catalogue schema is at version {current}, newer than this CERAG ({latest})"
+        )));
+    }
+    for (v, sql) in MIGRATIONS.iter().filter(|m| m.0 > current) {
+        tx.batch_execute(sql).map_err(be)?;
+        tx.execute("INSERT INTO schema_migrations (version) VALUES ($1)", &[v])
+            .map_err(be)?;
+    }
+    tx.commit().map_err(be)?;
+    Ok(latest)
+}
+
+/// A tenant's view of a Postgres catalogue.
+pub struct PgCatalog {
+    url: String,
+    tenant: String,
+    pool: Mutex<Vec<Client>>,
+}
+
+impl std::fmt::Debug for PgCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PgCatalog").field("tenant", &self.tenant).finish()
+    }
+}
+
+/// A tenant's registration.
+#[derive(Debug, Clone)]
+pub struct Tenant {
+    /// Name.
+    pub name: String,
+    /// The key-encryption key that wraps its data key (a KMS reference).
+    pub kms_key_ref: String,
+    /// Region its data lives in.
+    pub region: String,
+}
+
+impl PgCatalog {
+    /// Connects, migrates, and registers the tenant if it is new.
+    pub fn connect(url: &str, tenant: &Tenant) -> Result<Self> {
+        let mut c = Client::connect(url, NoTls).map_err(be)?;
+        migrate(&mut c)?;
+        let id = uuid_of(&["tenant", &tenant.name]);
+        c.execute(
+            "INSERT INTO tenant (id, name, kms_key_ref, region) VALUES ($1::text::uuid, $2, $3, $4) ON CONFLICT (id) DO NOTHING",
+            &[&id, &tenant.name, &tenant.kms_key_ref, &tenant.region],
+        )
+        .map_err(be)?;
+        Ok(Self {
+            url: url.to_string(),
+            tenant: id,
+            pool: Mutex::new(vec![c]),
+        })
+    }
+
+    /// The tenant's ID.
+    pub fn tenant_id(&self) -> &str {
+        &self.tenant
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Client) -> Result<T>) -> Result<T> {
+        let taken = self.pool.lock().unwrap_or_else(|e| e.into_inner()).pop();
+        let mut c = match taken {
+            Some(c) if !c.is_closed() => c,
+            _ => Client::connect(&self.url, NoTls).map_err(be)?,
+        };
+        let r = f(&mut c);
+        if !c.is_closed() {
+            self.pool.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+        }
+        r
+    }
+
+    fn repo_id(&self, repo: &str) -> String {
+        uuid_of(&["repo", &self.tenant, repo])
+    }
+
+    fn ensure_repo(&self, tx: &mut Transaction<'_>, repo: &str) -> Result<String> {
+        let id = self.repo_id(repo);
+        let (host, owner, name) = split_name(repo);
+        tx.execute(
+            "INSERT INTO repository (id, tenant_id, host, owner, name, catalog_name)
+             VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+            &[&id, &self.tenant, &host, &owner, &name, &repo],
+        )
+        .map_err(be)?;
+        Ok(id)
+    }
+
+    fn ref_state(
+        c: &mut impl GenericClient,
+        repo_id: &str,
+        ref_name: &str,
+        lock: bool,
+    ) -> Result<Option<RefState>> {
+        let sql = if lock {
+            "SELECT generation_id, version FROM ref_pointer WHERE repo_id = $1::text::uuid AND ref_name = $2 FOR UPDATE"
+        } else {
+            "SELECT generation_id, version FROM ref_pointer WHERE repo_id = $1::text::uuid AND ref_name = $2"
+        };
+        Ok(c.query_opt(sql, &[&repo_id, &ref_name])
+            .map_err(be)?
+            .map(|r| RefState {
+                generation: r.get(0),
+                version: r.get(1),
+            }))
+    }
+
+    fn load(
+        c: &mut impl GenericClient,
+        repo_id: Option<&str>,
+        tenant: &str,
+        id: &str,
+    ) -> Result<Option<GenerationRecord>> {
+        let row = match repo_id {
+            Some(r) => c
+                .query_opt(
+                    "SELECT record::text FROM generation WHERE repo_id = $1::text::uuid AND id = $2",
+                    &[&r, &id],
+                )
+                .map_err(be)?,
+            None => c
+                .query_opt(
+                    "SELECT g.record::text FROM generation g JOIN repository r ON r.id = g.repo_id
+                     WHERE r.tenant_id = $1::text::uuid AND g.id = $2 LIMIT 1",
+                    &[&tenant, &id],
+                )
+                .map_err(be)?,
+        };
+        let Some(row) = row else { return Ok(None) };
+        let json: String = row.get(0);
+        let rec: GenerationRecord = serde_json::from_str(&json)
+            .map_err(|e| CatalogError::Corrupt(format!("generation {id}: {e}")))?;
+        if rec.id != id || !rec.verify() {
+            return Err(CatalogError::Corrupt(format!(
+                "generation {id} fails its checksum"
+            )));
+        }
+        Ok(Some(rec))
+    }
+
+    fn insert(tx: &mut Transaction<'_>, repo_id: &str, rec: &GenerationRecord) -> Result<()> {
+        let json = serde_json::to_string(rec).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+        let kind = match rec.kind {
+            cerag_catalog::GenerationKind::Base => "base",
+            cerag_catalog::GenerationKind::Overlay => "overlay",
+        };
+        let j = |v: &dyn erased::Json| v.json();
+        tx.execute(
+            "INSERT INTO generation (repo_id, id, commit_sha, parent_id, kind, root_manifest, layers, extractor_set,
+                model_versions, stats, checksum, record, created_unix)
+             VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9::text::jsonb, $10::text::jsonb, $11,
+                $12::text::jsonb, $13)
+             ON CONFLICT (repo_id, id) DO NOTHING",
+            &[
+                &repo_id,
+                &rec.id,
+                &rec.commit,
+                &rec.parent,
+                &kind,
+                &rec.root_manifest,
+                &j(&rec.layers),
+                &rec.extractor_set,
+                &j(&rec.model_versions),
+                &j(&rec.stats),
+                &rec.checksum,
+                &json,
+                &(rec.created_at_unix as i64),
+            ],
+        )
+        .map_err(be)?;
+        Ok(())
+    }
+
+    fn move_in(
+        tx: &mut Transaction<'_>,
+        repo_id: &str,
+        ref_name: &str,
+        to: &str,
+        expect: Option<i64>,
+        reason: &str,
+    ) -> Result<RefState> {
+        let exists = tx
+            .query_opt(
+                "SELECT 1 FROM generation WHERE repo_id = $1::text::uuid AND id = $2",
+                &[&repo_id, &to],
+            )
+            .map_err(be)?
+            .is_some();
+        if !exists {
+            return Err(CatalogError::NotFound(format!(
+                "generation `{to}` in this repository"
+            )));
+        }
+        let cur = Self::ref_state(tx, repo_id, ref_name, true)?;
+        let actual = cur.as_ref().map(|s| s.version);
+        if actual != expect {
+            return Err(CatalogError::Conflict {
+                ref_name: ref_name.to_string(),
+                expected: expect,
+                actual,
+            });
+        }
+        if let Some(s) = &cur
+            && s.generation == to
+        {
+            return Ok(s.clone());
+        }
+        let version = actual.unwrap_or(0) + 1;
+        let n = match expect {
+            None => tx
+                .execute(
+                    "INSERT INTO ref_pointer (repo_id, ref_name, generation_id, version) VALUES ($1::text::uuid, $2, $3, $4)
+                     ON CONFLICT (repo_id, ref_name) DO NOTHING",
+                    &[&repo_id, &ref_name, &to, &version],
+                )
+                .map_err(be)?,
+            Some(e) => tx
+                .execute(
+                    "UPDATE ref_pointer SET generation_id = $3, version = $4, updated_at = now()
+                     WHERE repo_id = $1::text::uuid AND ref_name = $2 AND version = $5",
+                    &[&repo_id, &ref_name, &to, &version, &e],
+                )
+                .map_err(be)?,
+        };
+        if n == 0 {
+            // A concurrent publish won between our read and our write.
+            return Err(CatalogError::Conflict {
+                ref_name: ref_name.to_string(),
+                expected: expect,
+                actual: None,
+            });
+        }
+        let from = cur.map(|s| s.generation);
+        tx.execute(
+            "INSERT INTO ref_history (repo_id, ref_name, from_gen, to_gen, reason, at_unix) VALUES ($1::text::uuid, $2, $3, $4, $5, $6)",
+            &[&repo_id, &ref_name, &from, &to, &reason, &(now() as i64)],
+        )
+        .map_err(be)?;
+        Ok(RefState {
+            generation: to.to_string(),
+            version,
+        })
+    }
+
+    /// Removes everything of this tenant, the tenant included (tests and offboarding). The handle is
+    /// unusable afterwards.
+    pub fn purge(&self) -> Result<()> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            for sql in [
+                "DELETE FROM gc_root WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM ref_history WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM ref_observation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM ref_pointer WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM overlay WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM generation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM repository WHERE tenant_id = $1::text::uuid",
+                "DELETE FROM tenant WHERE id = $1::text::uuid",
+            ] {
+                tx.execute(sql, &[&t]).map_err(be)?;
+            }
+            tx.commit().map_err(be)
+        })
+    }
+}
+
+/// JSON text of serialisable values, for the JSONB columns.
+mod erased {
+    pub trait Json {
+        fn json(&self) -> String;
+    }
+    impl<T: serde::Serialize> Json for T {
+        fn json(&self) -> String {
+            serde_json::to_string(self).unwrap_or_else(|_| "null".into())
+        }
+    }
+}
+
+impl CatalogStore for PgCatalog {
+    fn resolve(&self, repo: &str, ref_name: &str) -> Result<Option<RefState>> {
+        let r = self.repo_id(repo);
+        self.with(|c| Self::ref_state(c, &r, ref_name, false))
+    }
+
+    fn generation(&self, id: &str) -> Result<Option<GenerationRecord>> {
+        let t = self.tenant.clone();
+        self.with(|c| Self::load(c, None, &t, id))
+    }
+
+    fn generations(&self, repo: &str) -> Result<Vec<GenerationRecord>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            let ids: Vec<String> = c
+                .query(
+                    "SELECT id FROM generation WHERE repo_id = $1::text::uuid ORDER BY created_unix DESC, id",
+                    &[&r],
+                )
+                .map_err(be)?
+                .iter()
+                .map(|row| row.get(0))
+                .collect();
+            ids.iter()
+                .filter_map(|id| Self::load(c, Some(&r), "", id).transpose())
+                .collect()
+        })
+    }
+
+    fn repos(&self) -> Result<Vec<String>> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT r.catalog_name FROM repository r WHERE r.tenant_id = $1::text::uuid
+                 AND EXISTS (SELECT 1 FROM generation g WHERE g.repo_id = r.id) ORDER BY r.catalog_name",
+                &[&t],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|row| row.get(0))
+            .collect())
+        })
+    }
+
+    fn refs(&self, repo: &str) -> Result<Vec<(String, RefState)>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT ref_name, generation_id, version FROM ref_pointer WHERE repo_id = $1::text::uuid ORDER BY ref_name",
+                &[&r],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|row| {
+                (
+                    row.get(0),
+                    RefState {
+                        generation: row.get(1),
+                        version: row.get(2),
+                    },
+                )
+            })
+            .collect())
+        })
+    }
+
+    fn history(&self, repo: &str, ref_name: &str) -> Result<Vec<RefMove>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT seq, from_gen, to_gen, reason, at_unix FROM ref_history WHERE repo_id = $1::text::uuid AND ref_name = $2 ORDER BY seq",
+                &[&r, &ref_name],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|row| RefMove {
+                seq: row.get(0),
+                from: row.get(1),
+                to: row.get(2),
+                reason: row.get(3),
+                at: row.get::<_, i64>(4) as u64,
+            })
+            .collect())
+        })
+    }
+
+    fn publish(&self, rec: &GenerationRecord, ref_name: &str, expect: Option<i64>) -> Result<RefState> {
+        if !rec.verify() {
+            return Err(CatalogError::Corrupt(format!(
+                "generation {} fails its checksum",
+                rec.id
+            )));
+        }
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let repo_id = self.ensure_repo(&mut tx, &rec.repo)?;
+            Self::insert(&mut tx, &repo_id, rec)?;
+            let s = Self::move_in(&mut tx, &repo_id, ref_name, &rec.id, expect, "publish")?;
+            tx.commit().map_err(be)?;
+            Ok(s)
+        })
+    }
+
+    fn move_ref(
+        &self,
+        repo: &str,
+        ref_name: &str,
+        to: &str,
+        expect: Option<i64>,
+        reason: &str,
+    ) -> Result<RefState> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let s = Self::move_in(&mut tx, &r, ref_name, to, expect, reason)?;
+            tx.commit().map_err(be)?;
+            Ok(s)
+        })
+    }
+
+    fn rollback(&self, repo: &str, ref_name: &str, to: Option<&str>) -> Result<RefState> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let cur = Self::ref_state(&mut tx, &r, ref_name, true)?
+                .ok_or_else(|| CatalogError::NotFound(format!("ref `{ref_name}`")))?;
+            let target = match to {
+                Some(t) => t.to_string(),
+                None => tx
+                    .query_opt(
+                        "SELECT from_gen FROM ref_history WHERE repo_id = $1::text::uuid AND ref_name = $2 AND to_gen = $3
+                         AND from_gen IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                        &[&r, &ref_name, &cur.generation],
+                    )
+                    .map_err(be)?
+                    .map(|row| row.get::<_, String>(0))
+                    .ok_or_else(|| CatalogError::NotFound(format!("an earlier generation of `{ref_name}`")))?,
+            };
+            let s = Self::move_in(&mut tx, &r, ref_name, &target, Some(cur.version), "rollback")?;
+            tx.commit().map_err(be)?;
+            Ok(s)
+        })
+    }
+
+    fn observe(&self, repo: &str, ref_name: &str, commit: &str) -> Result<()> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let r = self.ensure_repo(&mut tx, repo)?;
+            tx.execute(
+                "INSERT INTO ref_observation (repo_id, ref_name, commit_sha, observed_at) VALUES ($1::text::uuid, $2, $3, $4)",
+                &[&r, &ref_name, &commit, &(now() as i64)],
+            )
+            .map_err(be)?;
+            tx.commit().map_err(be)
+        })
+    }
+
+    fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT commit_sha FROM ref_observation WHERE repo_id = $1::text::uuid AND ref_name = $2 ORDER BY seq",
+                &[&r, &ref_name],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|row| row.get(0))
+            .collect())
+        })
+    }
+
+    fn pin(&self, generation: &str, reason: &str) -> Result<()> {
+        let rec = self
+            .generation(generation)?
+            .ok_or_else(|| CatalogError::NotFound(format!("generation `{generation}`")))?;
+        let r = self.repo_id(&rec.repo);
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO gc_root (repo_id, generation_id, reason) VALUES ($1::text::uuid, $2, $3)
+                 ON CONFLICT (repo_id, generation_id) DO UPDATE SET reason = excluded.reason",
+                &[&r, &generation, &reason],
+            )
+            .map_err(be)?;
+            Ok(())
+        })
+    }
+
+    fn unpin(&self, generation: &str) -> Result<()> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM gc_root WHERE generation_id = $2 AND repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                &[&t, &generation],
+            )
+            .map_err(be)?;
+            Ok(())
+        })
+    }
+
+    fn retained(&self, keep: usize) -> Result<BTreeSet<String>> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            let mut out = BTreeSet::new();
+            for row in c
+                .query(
+                    "SELECT p.generation_id FROM ref_pointer p JOIN repository r ON r.id = p.repo_id WHERE r.tenant_id = $1::text::uuid
+                     UNION SELECT g.generation_id FROM gc_root g JOIN repository r ON r.id = g.repo_id WHERE r.tenant_id = $1::text::uuid",
+                    &[&t],
+                )
+                .map_err(be)?
+            {
+                out.insert(row.get::<_, String>(0));
+            }
+            let rows = c
+                .query(
+                    "SELECT h.repo_id::text, h.ref_name, h.to_gen FROM ref_history h JOIN repository r ON r.id = h.repo_id
+                     WHERE r.tenant_id = $1::text::uuid ORDER BY h.repo_id, h.ref_name, h.seq DESC",
+                    &[&t],
+                )
+                .map_err(be)?;
+            let mut seen: std::collections::HashMap<(String, String), BTreeSet<String>> = Default::default();
+            for row in rows {
+                let k = (row.get::<_, String>(0), row.get::<_, String>(1));
+                let s = seen.entry(k).or_default();
+                if s.len() < keep {
+                    s.insert(row.get(2));
+                }
+            }
+            for s in seen.into_values() {
+                out.extend(s);
+            }
+            Ok(out)
+        })
+    }
+
+    fn forget_except(&self, keep: &BTreeSet<String>) -> Result<Vec<String>> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let rows = tx
+                .query(
+                    "SELECT g.repo_id::text, g.id FROM generation g JOIN repository r ON r.id = g.repo_id
+                     WHERE r.tenant_id = $1::text::uuid ORDER BY g.id",
+                    &[&t],
+                )
+                .map_err(be)?;
+            let mut gone = Vec::new();
+            for row in rows {
+                let (repo_id, id): (String, String) = (row.get(0), row.get(1));
+                if keep.contains(&id) {
+                    continue;
+                }
+                tx.execute(
+                    "DELETE FROM ref_history WHERE repo_id = $1::text::uuid AND to_gen = $2",
+                    &[&repo_id, &id],
+                )
+                .map_err(be)?;
+                tx.execute(
+                    "UPDATE ref_history SET from_gen = NULL WHERE repo_id = $1::text::uuid AND from_gen = $2",
+                    &[&repo_id, &id],
+                )
+                .map_err(be)?;
+                tx.execute(
+                    "DELETE FROM generation WHERE repo_id = $1::text::uuid AND id = $2",
+                    &[&repo_id, &id],
+                )
+                .map_err(be)?;
+                gone.push(id);
+            }
+            tx.commit().map_err(be)?;
+            Ok(gone)
+        })
+    }
+
+    fn export(&self) -> Result<Dump> {
+        let t = self.tenant.clone();
+        self.with(|c| {
+            let mut generations = Vec::new();
+            for row in c
+                .query(
+                    "SELECT g.record::text FROM generation g JOIN repository r ON r.id = g.repo_id
+                     WHERE r.tenant_id = $1::text::uuid ORDER BY g.id",
+                    &[&t],
+                )
+                .map_err(be)?
+            {
+                let json: String = row.get(0);
+                generations.push(serde_json::from_str(&json).map_err(|e| CatalogError::Corrupt(e.to_string()))?);
+            }
+            let refs = c
+                .query(
+                    "SELECT r.catalog_name, p.ref_name, p.generation_id, p.version FROM ref_pointer p JOIN repository r ON r.id = p.repo_id
+                     WHERE r.tenant_id = $1::text::uuid ORDER BY r.catalog_name, p.ref_name",
+                    &[&t],
+                )
+                .map_err(be)?
+                .iter()
+                .map(|row| DumpRef {
+                    repo: row.get(0),
+                    ref_name: row.get(1),
+                    generation: row.get(2),
+                    version: row.get(3),
+                })
+                .collect();
+            let history = c
+                .query(
+                    "SELECT r.catalog_name, h.ref_name, h.from_gen, h.to_gen, h.reason, h.at_unix FROM ref_history h
+                     JOIN repository r ON r.id = h.repo_id WHERE r.tenant_id = $1::text::uuid ORDER BY h.seq",
+                    &[&t],
+                )
+                .map_err(be)?
+                .iter()
+                .map(|row| DumpMove {
+                    repo: row.get(0),
+                    ref_name: row.get(1),
+                    from: row.get(2),
+                    to: row.get(3),
+                    reason: row.get(4),
+                    at: row.get::<_, i64>(5) as u64,
+                })
+                .collect();
+            let observations = c
+                .query(
+                    "SELECT r.catalog_name, o.ref_name, o.commit_sha, o.observed_at FROM ref_observation o
+                     JOIN repository r ON r.id = o.repo_id WHERE r.tenant_id = $1::text::uuid ORDER BY o.seq",
+                    &[&t],
+                )
+                .map_err(be)?
+                .iter()
+                .map(|row| DumpObservation {
+                    repo: row.get(0),
+                    ref_name: row.get(1),
+                    commit: row.get(2),
+                    at: row.get::<_, i64>(3) as u64,
+                })
+                .collect();
+            let pins = c
+                .query(
+                    "SELECT g.generation_id, g.reason FROM gc_root g JOIN repository r ON r.id = g.repo_id
+                     WHERE r.tenant_id = $1::text::uuid ORDER BY g.generation_id",
+                    &[&t],
+                )
+                .map_err(be)?
+                .iter()
+                .map(|row| (row.get(0), row.get(1)))
+                .collect();
+            Ok(Dump {
+                version: DUMP_VERSION,
+                generations,
+                refs,
+                history,
+                observations,
+                pins,
+            })
+        })
+    }
+
+    fn import(&self, dump: &Dump) -> Result<()> {
+        dump.verify()?;
+        let t = self.tenant.clone();
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let n: i64 = tx
+                .query_one(
+                    "SELECT COUNT(*) FROM generation g JOIN repository r ON r.id = g.repo_id WHERE r.tenant_id = $1::text::uuid",
+                    &[&t],
+                )
+                .map_err(be)?
+                .get(0);
+            if n > 0 {
+                return Err(CatalogError::Corrupt("a dump is restored only into an empty catalogue".into()));
+            }
+            let repo_of: std::collections::HashMap<&str, &str> =
+                dump.generations.iter().map(|g| (g.id.as_str(), g.repo.as_str())).collect();
+            for g in &dump.generations {
+                let r = self.ensure_repo(&mut tx, &g.repo)?;
+                Self::insert(&mut tx, &r, g)?;
+            }
+            for p in &dump.refs {
+                let r = self.ensure_repo(&mut tx, &p.repo)?;
+                tx.execute(
+                    "INSERT INTO ref_pointer (repo_id, ref_name, generation_id, version) VALUES ($1::text::uuid, $2, $3, $4)",
+                    &[&r, &p.ref_name, &p.generation, &p.version],
+                )
+                .map_err(be)?;
+            }
+            for h in &dump.history {
+                let r = self.ensure_repo(&mut tx, &h.repo)?;
+                tx.execute(
+                    "INSERT INTO ref_history (repo_id, ref_name, from_gen, to_gen, reason, at_unix) VALUES ($1::text::uuid, $2, $3, $4, $5, $6)",
+                    &[&r, &h.ref_name, &h.from, &h.to, &h.reason, &(h.at as i64)],
+                )
+                .map_err(be)?;
+            }
+            for o in &dump.observations {
+                let r = self.ensure_repo(&mut tx, &o.repo)?;
+                tx.execute(
+                    "INSERT INTO ref_observation (repo_id, ref_name, commit_sha, observed_at) VALUES ($1::text::uuid, $2, $3, $4)",
+                    &[&r, &o.ref_name, &o.commit, &(o.at as i64)],
+                )
+                .map_err(be)?;
+            }
+            for (g, reason) in &dump.pins {
+                let repo = repo_of.get(g.as_str()).copied().unwrap_or_default();
+                let r = self.repo_id(repo);
+                tx.execute(
+                    "INSERT INTO gc_root (repo_id, generation_id, reason) VALUES ($1::text::uuid, $2, $3)",
+                    &[&r, &g, &reason],
+                )
+                .map_err(be)?;
+            }
+            tx.commit().map_err(be)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_and_names() {
+        let a = uuid_of(&["tenant", "acme"]);
+        assert_eq!(a.len(), 36);
+        assert_eq!(a, uuid_of(&["tenant", "acme"]));
+        assert_ne!(a, uuid_of(&["tenant", "acme2"]));
+        assert_eq!(
+            split_name("github.com/acme/payments"),
+            ("github.com".into(), "acme".into(), "payments".into())
+        );
+        assert_eq!(
+            split_name("local:/x/y"),
+            (String::new(), String::new(), "local:/x/y".into())
+        );
+        assert!(MIGRATIONS.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+}

@@ -1,0 +1,38 @@
+# Values for the CERAG chart (BP-22). Secrets are referenced, never inlined.
+
+image:
+  repository: ghcr.io/ksypinro/cerag
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# The generation catalogue: a managed Postgres with point-in-time recovery (recovery point at most
+# 5 minutes, NFR-032). The connection string is read from a Secret key.
+catalog:
+  postgresSecret:
+    name: cerag-postgres
+    key: url
+
+# Segments: an S3-compatible bucket with versioning on (INC-064). Credentials from a Secret.
+objectStorage:
+  endpoint: https://s3.us-east-1.amazonaws.com
+  region: us-east-1
+  bucket: cerag-segments
+  credentialsSecret:
+    name: cerag-object-storage
+    accessKeyKey: access-key
+    secretKeyKey: secret-key
+
+# Per-tenant encryption: each tenant's data key is wrapped by this KMS key (SEC-061).
+encryption:
+  kmsKeyRef: cerag-kek-1
+
+# Retention and garbage collection (INC-062): keep the last N generations per ref, sweep objects no
+# kept generation needs once they are older than the grace period. The scheduled job arrives with the
+# server services (BP-23).
+gc:
+  keep: 5
+  graceSeconds: 3600
+
+# The query-node cache on local NVMe (BP-22); used by query nodes from BP-23.
+cache:
+  sizeLimit: 200Gi

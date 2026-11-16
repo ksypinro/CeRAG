@@ -14,13 +14,15 @@ pub mod graph;
 pub mod ingest;
 pub mod manifest;
 pub mod overlay;
+pub mod store;
 
 pub use catalog::{Catalog, CatalogError, RefMove, RefState};
 pub use gc::{GcPolicy, GcReport, collect};
 pub use generation::{GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats};
-pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest};
+pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest, ingest_into};
 pub use manifest::{Change, FileMode, FileRecord, ManifestError};
 pub use overlay::{OverlayIndex, OverlayOptions, OverlayReport, overlay_ref, update_overlay};
+pub use store::{CatalogStore, Dump, rollback_extractor};
 
 use cerag_cas::{LocalStore, SegmentStore};
 use std::path::{Path, PathBuf};

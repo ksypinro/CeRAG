@@ -566,6 +566,33 @@ pub fn ingest_with<S: SegmentStore>(
     opts: &IngestOptions,
     before_commit: impl FnOnce(&str) -> std::result::Result<(), crate::catalog::CatalogError>,
 ) -> Result<IngestReport> {
+    ingest_core(repo, store, catalog, opts, |rec, expect| {
+        catalog.publish_with(rec, &opts.ref_name, expect, before_commit)
+    })
+}
+
+/// Ingests one revision into any catalogue backend: SQLite, or Postgres on servers (BP-22).
+pub fn ingest_into<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::store::CatalogStore,
+    opts: &IngestOptions,
+) -> Result<IngestReport> {
+    ingest_core(repo, store, catalog, opts, |rec, expect| {
+        catalog.publish(rec, &opts.ref_name, expect)
+    })
+}
+
+fn ingest_core<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::store::CatalogStore,
+    opts: &IngestOptions,
+    publish: impl FnOnce(
+        &GenerationRecord,
+        Option<i64>,
+    ) -> std::result::Result<crate::catalog::RefState, crate::catalog::CatalogError>,
+) -> Result<IngestReport> {
     let span = cerag_telemetry::spans::internal("index", "publish");
     let _enter = span.enter();
     let commit = repo.resolve(&opts.rev)?;
@@ -668,15 +695,11 @@ pub fn ingest_with<S: SegmentStore>(
     // Everything the generation refers to is durable before the generation is (BP-12: one batched
     // flush instead of a sync per segment).
     store.flush()?;
-    let published = catalog.publish_with(
-        &rec,
-        &opts.ref_name,
-        current.as_ref().map(|s| s.version),
-        before_commit,
-    );
+    let published = publish(&rec, current.as_ref().map(|s| s.version));
     // Another process may have published this same generation meanwhile (BP-12: the daemon's indexer
     // and `cerag index` both index HEAD).
-    let (state, adopted) = catalog.adopt_if_same(published, &opts.repo_name, &opts.ref_name, &rec.id)?;
+    let (state, adopted) =
+        crate::store::adopt_if_same(catalog, published, &opts.repo_name, &opts.ref_name, &rec.id)?;
     catalog.observe(&opts.repo_name, &opts.ref_name, &commit)?;
     let moved = !adopted
         && current

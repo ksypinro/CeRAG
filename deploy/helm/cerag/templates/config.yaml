@@ -1,0 +1,15 @@
+# Storage configuration shared by the services of later phases (query nodes, index workers).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-storage
+  labels:
+    app.kubernetes.io/name: cerag
+data:
+  CERAG_S3_ENDPOINT: {{ .Values.objectStorage.endpoint | quote }}
+  CERAG_S3_REGION: {{ .Values.objectStorage.region | quote }}
+  CERAG_S3_BUCKET: {{ .Values.objectStorage.bucket | quote }}
+  CERAG_KMS_KEY_REF: {{ .Values.encryption.kmsKeyRef | quote }}
+  CERAG_GC_KEEP: {{ .Values.gc.keep | quote }}
+  CERAG_GC_GRACE_SECONDS: {{ .Values.gc.graceSeconds | quote }}
+  CERAG_CACHE_SIZE_LIMIT: {{ .Values.cache.sizeLimit | quote }}

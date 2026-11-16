@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cerag
+description: CERAG server storage (BP-22) - catalogue migrations and garbage collection against a managed Postgres and object storage. Query nodes, index workers and the admin API arrive with BP-23 to BP-27.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
