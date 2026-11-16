@@ -41,3 +41,31 @@ data:
     [gc]
     keep = {{ .Values.gc.keep | int }}
     grace_secs = {{ .Values.gc.graceSeconds | int }}
+    {{- if .Values.pipeline.enabled }}
+
+    [pipeline]
+    nats = {{ .Values.pipeline.nats | quote }}
+    listen = "0.0.0.0:{{ .Values.pipeline.service.port }}"
+    mirrors = "/var/lib/cerag/mirrors"
+    repos = [{{- range $i, $r := .Values.pipeline.repos }}{{ if $i }}, {{ end }}{{ $r | quote }}{{ end -}}]
+    reconcile_secs = {{ .Values.pipeline.reconcileSeconds | int }}
+    all_branches = {{ .Values.pipeline.allBranches }}
+    max_overlays = {{ .Values.pipeline.maxOverlays | int }}
+    coalesce_ms = {{ .Values.pipeline.coalesceMs | int }}
+    {{- range $i, $c := .Values.connectors }}
+
+    [[connector]]
+    kind = {{ $c.kind | quote }}
+    host = {{ $c.host | quote }}
+    api = {{ $c.api | quote }}
+    {{- if $c.appId }}
+    app_id = {{ $c.appId | int64 }}
+    installation_id = {{ $c.installationId | int64 }}
+    private_key_env = "CERAG_CONNECTOR_{{ $i }}_KEY"
+    {{- end }}
+    {{- if $c.tokenSecret }}
+    token_env = "CERAG_CONNECTOR_{{ $i }}_TOKEN"
+    {{- end }}
+    webhook_secret_env = "CERAG_CONNECTOR_{{ $i }}_WEBHOOK_SECRET"
+    {{- end }}
+    {{- end }}

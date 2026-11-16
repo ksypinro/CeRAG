@@ -37,6 +37,9 @@ pub struct CachedStore<S> {
     origin: S,
     dir: PathBuf,
     limit: u64,
+    /// Bytes held, kept in memory so writes do not walk the directory; eviction rescans when the
+    /// count passes the limit.
+    bytes: std::sync::atomic::AtomicU64,
     /// Counters.
     pub stats: CacheStats,
 }
@@ -46,12 +49,16 @@ impl<S: SegmentStore> CachedStore<S> {
     pub fn new(origin: S, dir: impl Into<PathBuf>, limit: u64) -> Result<Self, CasError> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir).map_err(ioe)?;
-        Ok(Self {
+        let me = Self {
             origin,
             dir,
             limit,
+            bytes: Default::default(),
             stats: CacheStats::default(),
-        })
+        };
+        let held: u64 = me.entries().iter().map(|e| e.1).sum();
+        me.bytes.store(held, Ordering::Relaxed);
+        Ok(me)
     }
 
     /// The origin.
@@ -76,7 +83,7 @@ impl<S: SegmentStore> CachedStore<S> {
             return Some(bytes[32..].to_vec());
         }
         self.stats.corrupt.fetch_add(1, Ordering::Relaxed);
-        let _ = std::fs::remove_file(&path);
+        self.remove(&path);
         None
     }
 
@@ -89,14 +96,30 @@ impl<S: SegmentStore> CachedStore<S> {
         let mut out = Vec::with_capacity(bytes.len() + 32);
         out.extend_from_slice(blake3::hash(bytes).as_bytes());
         out.extend_from_slice(bytes);
+        let replaced = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         std::fs::write(&tmp, &out).map_err(ioe)?;
         std::fs::rename(&tmp, &path).map_err(ioe)?;
+        self.bytes.fetch_add(out.len() as u64, Ordering::Relaxed);
+        self.bytes.fetch_sub(
+            replaced.min(self.bytes.load(Ordering::Relaxed)),
+            Ordering::Relaxed,
+        );
         Ok(())
+    }
+
+    /// Removes a cache file, keeping the byte count.
+    fn remove(&self, path: &std::path::Path) {
+        if let Ok(m) = std::fs::metadata(path)
+            && std::fs::remove_file(path).is_ok()
+        {
+            let n = m.len().min(self.bytes.load(Ordering::Relaxed));
+            self.bytes.fetch_sub(n, Ordering::Relaxed);
+        }
     }
 
     /// Bytes the cache holds.
     pub fn size(&self) -> u64 {
-        self.entries().iter().map(|e| e.1).sum()
+        self.bytes.load(Ordering::Relaxed)
     }
 
     fn entries(&self) -> Vec<(PathBuf, u64, SystemTime)> {
@@ -115,8 +138,12 @@ impl<S: SegmentStore> CachedStore<S> {
 
     /// Evicts the least recently used entries until the cache is within its limit.
     pub fn evict(&self) {
+        if self.bytes.load(Ordering::Relaxed) <= self.limit {
+            return;
+        }
         let mut entries = self.entries();
         let mut total: u64 = entries.iter().map(|e| e.1).sum();
+        self.bytes.store(total, Ordering::Relaxed);
         if total <= self.limit {
             return;
         }
@@ -127,6 +154,8 @@ impl<S: SegmentStore> CachedStore<S> {
             }
             if std::fs::remove_file(&p).is_ok() {
                 total -= len;
+                self.bytes
+                    .fetch_sub(len.min(self.bytes.load(Ordering::Relaxed)), Ordering::Relaxed);
                 self.stats.evicted.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -174,7 +203,7 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
     }
 
     fn delete(&self, key: &SegmentKey) -> Result<(), CasError> {
-        let _ = std::fs::remove_file(self.path(key));
+        self.remove(&self.path(key));
         self.origin.delete(key)
     }
 

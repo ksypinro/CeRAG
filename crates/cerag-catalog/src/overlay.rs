@@ -127,10 +127,156 @@ pub fn update_overlay<S: SegmentStore>(
         return Err(IndexError::Corrupt("the repository has no commits yet".into()));
     };
     let (base, exact_base) = find_base(repo, catalog, &opts.repo_name, &head_commit)?;
+    let changes = worktree::changes(repo, &base.commit)?;
+    build_overlay(
+        repo,
+        store,
+        catalog,
+        Target {
+            repo_name: &opts.repo_name,
+            ref_name: &overlay_ref(&opts.workspace),
+            isolation: &opts.isolation,
+        },
+        base,
+        exact_base,
+        head,
+        head_commit,
+        changes,
+        start,
+    )
+}
+
+/// The catalogue ref of a pull request's overlay (INC-021).
+pub fn pull_request_ref(number: u64) -> String {
+    format!("pull/{number}")
+}
+
+/// Settings for an overlay between two commits.
+#[derive(Debug, Clone)]
+pub struct CommitOverlayOptions {
+    /// Repository name in the catalogue.
+    pub repo_name: String,
+    /// The ref to publish under (`pull/7`).
+    pub ref_name: String,
+    /// The commit whose base generation the overlay sits on (a pull request's merge base).
+    pub base_commit: String,
+    /// The commit the overlay describes (the pull request's head).
+    pub head_commit: String,
+    /// Where parsing runs.
+    pub isolation: cerag_parse::Isolation,
+}
+
+/// The paths that differ between two commits, as working-tree changes of `head` against `base`.
+pub fn commit_changes(repo: &Repo, base: &str, head: &str) -> Result<Vec<worktree::WorkChange>> {
+    let old: BTreeMap<String, cerag_git::TreeEntry> = repo
+        .ls_tree(base)?
+        .into_iter()
+        .map(|e| (e.path.clone(), e))
+        .collect();
+    let new: BTreeMap<String, cerag_git::TreeEntry> = repo
+        .ls_tree(head)?
+        .into_iter()
+        .map(|e| (e.path.clone(), e))
+        .collect();
+    let mut out = Vec::new();
+    for (path, e) in &new {
+        match old.get(path) {
+            Some(o) if o.oid == e.oid && o.kind == e.kind => {}
+            Some(_) => out.push(worktree::WorkChange {
+                path: path.clone(),
+                kind: ChangeKind::Modified,
+                entry: Some(e.clone()),
+            }),
+            None => out.push(worktree::WorkChange {
+                path: path.clone(),
+                kind: ChangeKind::Added,
+                entry: Some(e.clone()),
+            }),
+        }
+    }
+    for path in old.keys().filter(|p| !new.contains_key(*p)) {
+        out.push(worktree::WorkChange {
+            path: path.clone(),
+            kind: ChangeKind::Deleted,
+            entry: None,
+        });
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+/// The base generation built for exactly `commit`, in any catalogue backend.
+pub fn base_generation(
+    catalog: &dyn crate::CatalogStore,
+    repo_name: &str,
+    commit: &str,
+) -> Result<Option<GenerationRecord>> {
+    Ok(catalog
+        .generations(repo_name)?
+        .into_iter()
+        .find(|g| g.commit == commit && g.kind == GenerationKind::Base))
+}
+
+/// Builds and publishes an overlay of `head_commit` over the base generation of `base_commit`
+/// (pull-request overlays, INC-021): only the paths that differ are processed; everything else is
+/// shared with the base. The base generation must exist.
+pub fn commit_overlay<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::CatalogStore,
+    opts: &CommitOverlayOptions,
+) -> Result<OverlayReport> {
+    let start = Instant::now();
+    let span = cerag_telemetry::spans::internal("index", "pull_request_overlay");
+    let _enter = span.enter();
+    let base = base_generation(catalog, &opts.repo_name, &opts.base_commit)?.ok_or_else(|| {
+        IndexError::Corrupt(format!(
+            "{} has no base generation for {}",
+            opts.repo_name, opts.base_commit
+        ))
+    })?;
+    let changes = commit_changes(repo, &opts.base_commit, &opts.head_commit)?;
+    build_overlay(
+        repo,
+        store,
+        catalog,
+        Target {
+            repo_name: &opts.repo_name,
+            ref_name: &opts.ref_name,
+            isolation: &opts.isolation,
+        },
+        base,
+        true,
+        Some(opts.head_commit.clone()),
+        opts.head_commit.clone(),
+        changes,
+        start,
+    )
+}
+
+/// Where an overlay is published.
+struct Target<'a> {
+    repo_name: &'a str,
+    ref_name: &'a str,
+    isolation: &'a cerag_parse::Isolation,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_overlay<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::CatalogStore,
+    target: Target<'_>,
+    base: GenerationRecord,
+    exact_base: bool,
+    head: Option<String>,
+    head_commit: String,
+    changes: Vec<worktree::WorkChange>,
+    start: Instant,
+) -> Result<OverlayReport> {
     let base_root = base
         .root()
         .ok_or_else(|| IndexError::Corrupt("base generation has a malformed root".into()))?;
-    let changes = worktree::changes(repo, &base.commit)?;
 
     // Classification inputs: the base's, unless a control file changed, in which case every file is
     // reclassified against the working tree's control files.
@@ -160,7 +306,7 @@ pub fn update_overlay<S: SegmentStore>(
     } else {
         changes.iter().filter_map(|c| c.entry.clone()).collect()
     };
-    let processed = process_entries(repo, store, to_process, &inputs, &opts.isolation, warnings)?;
+    let processed = process_entries(repo, store, to_process, &inputs, target.isolation, warnings)?;
     let mut files = processed.files;
     let lexical_inputs = lexical_docs(repo, store, &mut files, processed.hard_cap)?;
 
@@ -234,8 +380,7 @@ pub fn update_overlay<S: SegmentStore>(
     let n_changed = changes.iter().filter(|c| c.entry.is_some()).count();
     let mut stats = processed.stats;
     stats.files = n_changed as u64;
-    let ref_name = overlay_ref(&opts.workspace);
-    let current = catalog.resolve(&opts.repo_name, &ref_name)?;
+    let current = catalog.resolve(target.repo_name, target.ref_name)?;
     let mut indexes = BTreeMap::new();
     indexes.insert(
         "lexical".to_string(),
@@ -247,7 +392,7 @@ pub fn update_overlay<S: SegmentStore>(
     let graph = crate::graph::build_for_root(repo, store, &root)?;
     indexes.extend(crate::graph::indexes(&graph));
     let rec = GenerationRecord::new(NewGeneration {
-        repo: opts.repo_name.clone(),
+        repo: target.repo_name.to_string(),
         commit: head_commit,
         parent: current.as_ref().map(|s| s.generation.clone()),
         kind: GenerationKind::Overlay,
@@ -266,8 +411,9 @@ pub fn update_overlay<S: SegmentStore>(
     .with_indexes(indexes)
     .with_base(base.id.clone());
     store.flush()?;
-    let published = catalog.publish(&rec, &ref_name, current.as_ref().map(|s| s.version));
-    let (state, _) = catalog.adopt_if_same(published, &opts.repo_name, &ref_name, &rec.id)?;
+    let published = catalog.publish(&rec, target.ref_name, current.as_ref().map(|s| s.version));
+    let (state, _) =
+        crate::store::adopt_if_same(catalog, published, target.repo_name, target.ref_name, &rec.id)?;
     let generation = catalog
         .generation(&state.generation)?
         .ok_or_else(|| IndexError::Corrupt("published overlay vanished".into()))?;

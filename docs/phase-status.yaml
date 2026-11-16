@@ -189,5 +189,17 @@ exited:
     open_items:
       - "MinIO is verified locally over TLS (release 2025-04-22 already on the machine: signing, paging past 1,000 keys, the indexing path), not in CI: minio/minio is no longer on Docker Hub for new pulls. CI runs the Postgres suite over TLS and the point-in-time recovery drill (server-storage job), and object storage against the in-process server"
       - "Exit criteria are post-development (hosted, Section 1.5): staging serving the pilot repositories from object storage, managed Postgres point-in-time recovery, a hosted KMS, Terraform. Measured locally: rollback is a pointer move (5 to 30 ms on Postgres), the restore drill and the point-in-time recovery drill pass"
-      - "Query nodes serve from Git working trees and the local index; serving from server storage needs the Git mirrors of BP-23's fetch stage. MCP over HTTP is loopback-only until BP-24's OAuth resource server"
+      - "Query nodes serve from Git working trees and the local index; serving from server storage needs the Git mirrors of BP-23's fetch stage (built in BP-23) and is not built yet. MCP over HTTP is loopback-only until BP-24's OAuth resource server"
+      - "Resolved in BP-23: the segment cache walked its whole directory after every write (quadratic); it now keeps its size in memory and scans only when over its limit. Found by BP-23's freshness measurement"
       - "The Helm chart (configuration, migration hook, garbage-collection CronJob) has not been rendered with Helm; KEKs are files in a Secret until a hosted KMS. Customer-managed keys are P2"
+  - phase: BP-23
+    merged: pending
+    open_items:
+      - "Exit criteria are on pilot repositories (D12). Measured locally on a synthetic 2,000-file Python repository with 500-file commits, webhook to queryable, coalescing window included: JetStream, Postgres and encrypted MinIO over TLS p50 12.0 s, p95 12.6 s (10 commits; targets 15 s and 60 s); in process p50 2.3 s, p95 2.3 s. Pull-request overlays p95 4.0 s and 2.3 s (target 2 minutes). Four weeks of freshness on pilot repositories (INC-006) is not measured"
+      - "No GitHub App or GitLab instance is connected during development: webhook streams are built from the hosts' documented payload shapes, not recorded from a live host, and the REST paths are tested against a fake host (GitHub) and canned answers (GitLab)"
+      - "Classification, parsing, linking and the lexical layer run as one index stage, and stages share one work stream with a subject per priority and stage, not one stream per stage. Embedding (BP-29) and precise indexing (BP-45) will attach as later generations of the same commit"
+      - "One pipeline replica holds the mirrors; scaling workers out (shared or sharded mirrors) is BP-26. The NATS connection is plain TCP inside the deployment; TLS to NATS is not implemented"
+      - "Trust class R1 (protected branches that passed review) needs the host's branch-protection rules; repository content stays R2 (BP-24). Member, team and repository-deletion events are received and routed to nothing until BP-24 (permission mirroring, governance)"
+      - "Merge preview overlays (INC-022, P2) and branch drift in index_status (INC-023) are not built; reconciliation polls every configured repository each interval rather than spreading the load"
+      - "Secret findings go to structured logs (cerag::secrets); a webhook or e-mail channel for repository owners is not built"
+      - "The issues tool's three labelled tool-selection queries were written alongside the tool"

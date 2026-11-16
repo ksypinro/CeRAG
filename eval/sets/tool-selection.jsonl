@@ -65,3 +65,6 @@
 {"query": "Before I send this answer, check that every file and line range I cited actually exists", "tool": "validate", "args": {"text": "Retries are in src/net.rs:41-78@4f2a9c1."}}
 {"query": "Is this explanation of the payment flow fully grounded in the code?", "tool": "validate", "args": {"text": "The ledger retries writes (services/ledger/retry.rs:10-30@abc1234).", "task_class": "T2"}}
 {"query": "Verify the citations and quoted code in my review comments", "tool": "validate", "args": {"text": "`fn retry()` at src/net.rs:41@4f2a9c1 never backs off.", "task_class": "T4"}}
+{"query": "Was there a bug report about checkout timing out, and what did reviewers say?", "tool": "issues", "args": {"query": "checkout timeout"}}
+{"query": "Read pull request 482 with its review comments", "tool": "issues", "args": {"number": 482}}
+{"query": "Which merged pull requests touched the retry logic?", "tool": "issues", "args": {"query": "retry", "kind": "pull_request", "state": "merged"}}

@@ -7,6 +7,7 @@
 //! - [`gc`]: mark and sweep.
 //! - [`Index`]: a segment store and a catalogue under one data directory.
 
+pub mod artefact;
 pub mod catalog;
 pub mod gc;
 pub mod generation;
@@ -16,12 +17,16 @@ pub mod manifest;
 pub mod overlay;
 pub mod store;
 
+pub use artefact::{Artefact, ArtefactKind, ArtefactQuery};
 pub use catalog::{Catalog, CatalogError, RefMove, RefState};
 pub use gc::{GcPolicy, GcReport, collect};
 pub use generation::{GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats};
 pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest, ingest_into};
 pub use manifest::{Change, FileMode, FileRecord, ManifestError};
-pub use overlay::{OverlayIndex, OverlayOptions, OverlayReport, overlay_ref, update_overlay};
+pub use overlay::{
+    CommitOverlayOptions, OverlayIndex, OverlayOptions, OverlayReport, commit_overlay, overlay_ref,
+    pull_request_ref, update_overlay,
+};
 pub use store::{CatalogStore, Dump, rollback_extractor};
 
 use cerag_cas::{LocalStore, SegmentStore};

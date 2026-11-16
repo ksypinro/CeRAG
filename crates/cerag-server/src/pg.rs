@@ -109,9 +109,10 @@ pub fn uses_tls(c: &mut Client) -> Result<bool> {
 }
 
 /// Schema migrations, applied in order. Never edit an applied one; add the next.
-pub const MIGRATIONS: &[(i32, &str)] = &[(
-    1,
-    "
+pub const MIGRATIONS: &[(i32, &str)] = &[
+    (
+        1,
+        "
 CREATE TABLE tenant (
     id          UUID PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE,
@@ -194,7 +195,24 @@ CREATE TABLE gc_root (
     FOREIGN KEY (repo_id, generation_id) REFERENCES generation (repo_id, id)
 );
 ",
-)];
+    ),
+    (
+        2,
+        "
+CREATE INDEX ref_observation_ref ON ref_observation (repo_id, ref_name, seq);
+CREATE TABLE artefact (
+    repo_id    UUID NOT NULL REFERENCES repository,
+    kind       TEXT NOT NULL,
+    number     BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    doc        JSONB NOT NULL,
+    search     TSVECTOR NOT NULL,
+    PRIMARY KEY (repo_id, kind, number)
+);
+CREATE INDEX artefact_search ON artefact USING GIN (search);
+",
+    ),
+];
 
 /// A UUID derived from a name, so the same tenant or repository always gets the same ID.
 pub fn uuid_of(parts: &[&str]) -> String {
@@ -526,6 +544,7 @@ impl PgCatalog {
                 "DELETE FROM ref_observation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM ref_pointer WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM overlay WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
+                "DELETE FROM artefact WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM generation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
                 "DELETE FROM repository WHERE tenant_id = $1::text::uuid",
                 "DELETE FROM tenant WHERE id = $1::text::uuid",
@@ -718,6 +737,128 @@ impl CatalogStore for PgCatalog {
             .map(|row| row.get(0))
             .collect())
         })
+    }
+
+    fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            Ok(c.query_opt(
+                "SELECT commit_sha FROM ref_observation WHERE repo_id = $1::text::uuid AND ref_name = $2 ORDER BY seq DESC LIMIT 1",
+                &[&r, &ref_name],
+            )
+            .map_err(be)?
+            .map(|row| row.get(0)))
+        })
+    }
+
+    fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let n = tx
+                .execute(
+                    "DELETE FROM ref_pointer WHERE repo_id = $1::text::uuid AND ref_name = $2",
+                    &[&r, &ref_name],
+                )
+                .map_err(be)?;
+            tx.execute(
+                "DELETE FROM ref_history WHERE repo_id = $1::text::uuid AND ref_name = $2",
+                &[&r, &ref_name],
+            )
+            .map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(n > 0)
+        })
+    }
+
+    fn put_artefact(&self, a: &cerag_catalog::Artefact) -> Result<bool> {
+        let doc = serde_json::to_string(a).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+        let (kind, number, updated) = (a.kind.as_str(), a.number as i64, a.updated_at as i64);
+        let text = a.search_text();
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let r = self.ensure_repo(&mut tx, &a.repo)?;
+            // Newer or equal versions replace; an older one delivered late changes nothing (INC-002).
+            let n = tx
+                .execute(
+                    "INSERT INTO artefact (repo_id, kind, number, updated_at, doc, search)
+                     VALUES ($1::text::uuid, $2, $3, $4, $5::text::jsonb,
+                             setweight(to_tsvector('simple', $6), 'A') || setweight(to_tsvector('simple', $7), 'B'))
+                     ON CONFLICT (repo_id, kind, number) DO UPDATE
+                     SET updated_at = excluded.updated_at, doc = excluded.doc, search = excluded.search
+                     WHERE artefact.updated_at <= excluded.updated_at",
+                    &[&r, &kind, &number, &updated, &doc, &a.title, &text],
+                )
+                .map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(n > 0)
+        })
+    }
+
+    fn artefact(
+        &self,
+        repo: &str,
+        kind: cerag_catalog::ArtefactKind,
+        number: u64,
+    ) -> Result<Option<cerag_catalog::Artefact>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            c.query_opt(
+                "SELECT doc::text FROM artefact WHERE repo_id = $1::text::uuid AND kind = $2 AND number = $3",
+                &[&r, &kind.as_str(), &(number as i64)],
+            )
+            .map_err(be)?
+            .map(|row| {
+                let doc: String = row.get(0);
+                serde_json::from_str(&doc).map_err(|e| CatalogError::Corrupt(e.to_string()))
+            })
+            .transpose()
+        })
+    }
+
+    fn search_artefacts(
+        &self,
+        repo: &str,
+        q: &cerag_catalog::ArtefactQuery,
+    ) -> Result<Vec<(cerag_catalog::Artefact, f64)>> {
+        let r = self.repo_id(repo);
+        let words: Vec<String> = q
+            .text
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| !w.is_empty())
+            .take(16)
+            .map(str::to_lowercase)
+            .collect();
+        let rows = self.with(|c| {
+            if words.is_empty() {
+                c.query(
+                    "SELECT doc::text, updated_at::float8 FROM artefact WHERE repo_id = $1::text::uuid
+                     ORDER BY updated_at DESC, number DESC LIMIT 500",
+                    &[&r],
+                )
+            } else {
+                // plainto_tsquery ANDs plain words; operators in user text are inert.
+                c.query(
+                    "SELECT doc::text, ts_rank(search, q)::float8 FROM artefact, plainto_tsquery('simple', $2) q
+                     WHERE repo_id = $1::text::uuid AND search @@ q ORDER BY 2 DESC, number DESC LIMIT 500",
+                    &[&r, &words.join(" ")],
+                )
+            }
+            .map_err(be)
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let doc: String = row.get(0);
+            let a: cerag_catalog::Artefact =
+                serde_json::from_str(&doc).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+            if q.admits(&a) {
+                out.push((a, row.get::<_, f64>(1)));
+                if out.len() >= q.limit.max(1) {
+                    break;
+                }
+            }
+        }
+        Ok(out)
     }
 
     fn pin(&self, generation: &str, reason: &str) -> Result<()> {

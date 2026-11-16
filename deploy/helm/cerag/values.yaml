@@ -50,3 +50,35 @@ gc:
 cache:
   sizeLimit: 20Gi
   maxBytes: 16106127360
+
+# The event pipeline (BP-23): `cerag server run`, the webhook gateway, workers and reconciliation.
+# Needs a NATS server with JetStream (an existing one, or a NATS chart beside this one).
+pipeline:
+  enabled: false
+  nats: nats.cerag.svc:4222
+  # Repositories to reconcile on a schedule (catches lost webhooks).
+  repos: []
+  reconcileSeconds: 600
+  allBranches: false
+  maxOverlays: 50
+  coalesceMs: 2000
+  # Bare mirrors of the repositories; rebuilt from the code host if lost.
+  mirrorsSizeLimit: 100Gi
+  service:
+    port: 8080
+  resources: {}
+
+# Code hosts. Secrets are read from Kubernetes Secrets as environment variables.
+connectors: []
+#  - kind: github
+#    host: github.com
+#    api: https://api.github.com
+#    appId: 123456
+#    installationId: 7890123
+#    privateKeySecret: { name: cerag-github-app, key: private-key.pem }
+#    webhookSecret: { name: cerag-github-app, key: webhook-secret }
+#  - kind: gitlab
+#    host: gitlab.example.com
+#    api: https://gitlab.example.com/api/v4
+#    tokenSecret: { name: cerag-gitlab, key: token }
+#    webhookSecret: { name: cerag-gitlab, key: webhook-secret }

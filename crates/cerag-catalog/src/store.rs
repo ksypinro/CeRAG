@@ -46,6 +46,27 @@ pub trait CatalogStore: Send + Sync {
     fn observe(&self, repo: &str, ref_name: &str, commit: &str) -> Result<()>;
     /// Commits a ref was seen at, oldest first.
     fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>>;
+    /// The commit a ref was last seen at.
+    fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
+        Ok(self.observations(repo, ref_name)?.pop())
+    }
+    /// Removes a ref and its history; returns whether it existed.
+    fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool>;
+    /// Stores a pull request or issue unless a newer version is stored; returns whether it was written.
+    fn put_artefact(&self, a: &crate::artefact::Artefact) -> Result<bool>;
+    /// One pull request or issue.
+    fn artefact(
+        &self,
+        repo: &str,
+        kind: crate::artefact::ArtefactKind,
+        number: u64,
+    ) -> Result<Option<crate::artefact::Artefact>>;
+    /// Pull requests and issues matching a query, best first.
+    fn search_artefacts(
+        &self,
+        repo: &str,
+        q: &crate::artefact::ArtefactQuery,
+    ) -> Result<Vec<(crate::artefact::Artefact, f64)>>;
     /// Keeps a generation from garbage collection.
     fn pin(&self, generation: &str, reason: &str) -> Result<()>;
     /// Removes a pin.
@@ -257,6 +278,35 @@ impl CatalogStore for Catalog {
     fn observe(&self, repo: &str, ref_name: &str, commit: &str) -> Result<()> {
         Catalog::observe(self, repo, ref_name, commit)
     }
+
+    fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
+        Catalog::latest_observation(self, repo, ref_name)
+    }
+
+    fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
+        Catalog::delete_ref(self, repo, ref_name)
+    }
+
+    fn put_artefact(&self, a: &crate::artefact::Artefact) -> Result<bool> {
+        Catalog::put_artefact(self, a)
+    }
+
+    fn artefact(
+        &self,
+        repo: &str,
+        kind: crate::artefact::ArtefactKind,
+        number: u64,
+    ) -> Result<Option<crate::artefact::Artefact>> {
+        Catalog::artefact(self, repo, kind, number)
+    }
+
+    fn search_artefacts(
+        &self,
+        repo: &str,
+        q: &crate::artefact::ArtefactQuery,
+    ) -> Result<Vec<(crate::artefact::Artefact, f64)>> {
+        Catalog::search_artefacts(self, repo, q)
+    }
     fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>> {
         Catalog::observations(self, repo, ref_name)
     }
@@ -308,6 +358,107 @@ pub mod conformance {
             },
             created_at_unix: 1_700_000_000 + n,
         })
+    }
+
+    fn artefact(repo: &str, number: u64, title: &str, body: &str, updated: u64) -> crate::artefact::Artefact {
+        use crate::artefact::{Artefact, ArtefactKind, Entry};
+        Artefact {
+            repo: repo.into(),
+            kind: ArtefactKind::Issue,
+            number,
+            title: title.into(),
+            state: "open".into(),
+            author: "a".into(),
+            association: "none".into(),
+            labels: vec!["bug".into()],
+            links: Vec::new(),
+            branches: None,
+            changed_files: Vec::new(),
+            entries: vec![Entry {
+                id: "body".into(),
+                entry: "body".into(),
+                author: "a".into(),
+                association: "none".into(),
+                trust: cerag_core::trust::TrustClass::External,
+                text: format!("{title}\n\n{body}"),
+                truncated_from: None,
+                state: None,
+                path: None,
+                line: None,
+                commit: None,
+                at: 0,
+            }],
+            updated_at: updated,
+        }
+    }
+
+    /// Ref deletion with its history; latest observations; artefacts: upsert keeping the newest,
+    /// lookup, search with filters, and operators in user text kept inert (BP-23).
+    pub fn refs_observations_and_artefacts(s: &dyn CatalogStore) {
+        use crate::artefact::{ArtefactKind, ArtefactQuery};
+        let g = record("r", "c1", "x", 1);
+        s.publish(&g, "pull/7", None).unwrap();
+        assert!(s.delete_ref("r", "pull/7").unwrap());
+        assert!(!s.delete_ref("r", "pull/7").unwrap());
+        assert_eq!(s.resolve("r", "pull/7").unwrap(), None);
+        assert!(s.history("r", "pull/7").unwrap().is_empty());
+        assert!(
+            !s.retained(5).unwrap().contains(&g.id),
+            "collectable once its ref is gone"
+        );
+        s.observe("r", "HEAD", "a").unwrap();
+        s.observe("r", "HEAD", "b").unwrap();
+        assert_eq!(s.latest_observation("r", "HEAD").unwrap().as_deref(), Some("b"));
+        assert_eq!(s.latest_observation("r", "other").unwrap(), None);
+
+        assert!(
+            s.put_artefact(&artefact("r", 3, "Checkout times out", "on slow networks", 100))
+                .unwrap()
+        );
+        assert!(
+            s.put_artefact(&artefact("r", 4, "Login page typo", "fix the label", 200))
+                .unwrap()
+        );
+        assert!(
+            s.put_artefact(&artefact("other", 3, "Checkout elsewhere", "", 300))
+                .unwrap()
+        );
+        // An older version cannot replace a newer one; the same version can.
+        assert!(!s.put_artefact(&artefact("r", 3, "stale", "", 50)).unwrap());
+        assert!(
+            s.put_artefact(&artefact("r", 3, "Checkout times out", "on slow networks", 100))
+                .unwrap()
+        );
+        let a = s.artefact("r", ArtefactKind::Issue, 3).unwrap().unwrap();
+        assert_eq!(a.title, "Checkout times out");
+        assert!(s.artefact("r", ArtefactKind::PullRequest, 3).unwrap().is_none());
+        let q = |text: &str| ArtefactQuery {
+            text: text.into(),
+            limit: 10,
+            ..Default::default()
+        };
+        let hits = s.search_artefacts("r", &q("checkout networks")).unwrap();
+        assert_eq!(
+            hits.iter().map(|h| h.0.number).collect::<Vec<_>>(),
+            [3],
+            "scoped to the repository"
+        );
+        assert!(
+            s.search_artefacts("r", &q("checkout OR login"))
+                .unwrap()
+                .is_empty(),
+            "words are ANDed"
+        );
+        assert!(s.search_artefacts("r", &q("\"unbalanced (")).is_ok());
+        let recent = s.search_artefacts("r", &q("")).unwrap();
+        assert_eq!(
+            recent.iter().map(|h| h.0.number).collect::<Vec<_>>(),
+            [4, 3],
+            "newest first"
+        );
+        let mut filtered = q("");
+        filtered.label = Some("feature".into());
+        assert!(s.search_artefacts("r", &filtered).unwrap().is_empty());
     }
 
     /// Publish, resolve, compare-and-swap conflicts, idempotence, history.

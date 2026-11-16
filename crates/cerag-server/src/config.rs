@@ -58,6 +58,130 @@ pub struct ServerConfig {
     /// Retention for garbage collection.
     #[serde(default)]
     pub gc: GcConfig,
+    /// The event pipeline (BP-23): `cerag server run`.
+    pub pipeline: Option<PipelineConfig>,
+    /// Code hosts.
+    #[serde(default, rename = "connector")]
+    pub connectors: Vec<ConnectorConfig>,
+}
+
+/// `[pipeline]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PipelineConfig {
+    /// NATS JetStream `host:port`; `memory` runs the bus in process (one replica only).
+    pub nats: String,
+    /// Where the webhook gateway listens (`0.0.0.0:8080`). Deliveries are authenticated by their
+    /// signatures, so any address may be used.
+    pub listen: String,
+    /// Bare mirrors of the repositories.
+    pub mirrors: PathBuf,
+    /// Repositories to reconcile (`github.com/acme/shop`).
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// Seconds between reconciliations.
+    #[serde(default = "ten_minutes")]
+    pub reconcile_secs: u64,
+    /// Index every branch, not only the default.
+    #[serde(default)]
+    pub all_branches: bool,
+    /// Live pull-request overlays per repository.
+    #[serde(default = "fifty")]
+    pub max_overlays: usize,
+    /// Coalescing window in milliseconds.
+    #[serde(default = "two_seconds")]
+    pub coalesce_ms: u64,
+}
+
+fn ten_minutes() -> u64 {
+    600
+}
+fn fifty() -> usize {
+    50
+}
+fn two_seconds() -> u64 {
+    2000
+}
+
+/// `[[connector]]`: a code host. Secrets come from the environment variables named here.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectorConfig {
+    /// `github` or `gitlab`.
+    pub kind: String,
+    /// Host name, as in repository names (`github.com`).
+    pub host: String,
+    /// API base (`https://api.github.com`, `https://HOST/api/v4`).
+    pub api: String,
+    /// Git base for clones (`https://github.com`); default `https://<host>`.
+    pub git_base: Option<String>,
+    /// GitHub App ID.
+    pub app_id: Option<u64>,
+    /// GitHub App installation ID.
+    pub installation_id: Option<u64>,
+    /// Variable holding the GitHub App private key (PEM).
+    pub private_key_env: Option<String>,
+    /// Variable holding a token (GitLab, or a GitHub token instead of an App).
+    pub token_env: Option<String>,
+    /// Variable holding the webhook secret.
+    pub webhook_secret_env: String,
+    /// An extra certificate authority (PEM).
+    pub ca_file: Option<PathBuf>,
+}
+
+impl ConnectorConfig {
+    /// The connector, with secrets from the environment.
+    pub fn build(&self) -> Result<std::sync::Arc<dyn cerag_connectors::Connector>, String> {
+        use cerag_connectors::github::{GitHub, GitHubAuth, GitHubConfig};
+        use cerag_connectors::gitlab::{GitLab, GitLabConfig};
+        let secret = env(&self.webhook_secret_env)?;
+        let token = self.token_env.as_deref().map(env).transpose()?;
+        let git_base = self
+            .git_base
+            .clone()
+            .unwrap_or_else(|| format!("https://{}", self.host));
+        Ok(match self.kind.as_str() {
+            "github" => {
+                let auth = match (self.app_id, self.installation_id, &self.private_key_env, token) {
+                    (Some(app_id), Some(installation_id), Some(key), _) => GitHubAuth::App {
+                        app_id,
+                        installation_id,
+                        private_key_pem: env(key)?,
+                    },
+                    (_, _, _, Some(t)) => GitHubAuth::Token(t),
+                    _ => {
+                        return Err(format!(
+                            "connector {}: set app_id, installation_id and private_key_env, or token_env",
+                            self.host
+                        ));
+                    }
+                };
+                std::sync::Arc::new(
+                    GitHub::new(GitHubConfig {
+                        host: self.host.clone(),
+                        api: self.api.clone(),
+                        auth,
+                        webhook_secret: Some(secret),
+                        ca_file: self.ca_file.clone(),
+                        git_base,
+                    })
+                    .map_err(|e| e.to_string())?,
+                )
+            }
+            "gitlab" => std::sync::Arc::new(
+                GitLab::new(GitLabConfig {
+                    host: self.host.clone(),
+                    api: self.api.clone(),
+                    token,
+                    webhook_secret: Some(secret),
+                    ca_file: self.ca_file.clone(),
+                    git_base,
+                })
+                .map_err(|e| e.to_string())?,
+            ),
+            other => return Err(format!("unknown connector kind `{other}`")),
+        })
+    }
 }
 
 /// `[tenant]`.
@@ -315,5 +439,20 @@ kms_dir = "/tmp/kms"
         let inline = EXAMPLE.replace("dbname=cerag\"", "dbname=cerag password=x\"");
         assert!(ServerConfig::parse(&inline).unwrap_err().contains("password_env"));
         assert!(ServerConfig::parse(&format!("{EXAMPLE}\nunknown = 1")).is_err());
+    }
+
+    #[test]
+    fn pipeline_and_connectors_parse_and_need_their_secrets() {
+        let text = format!(
+            "{EXAMPLE}\n[pipeline]\nnats = \"memory\"\nlisten = \"127.0.0.1:0\"\nmirrors = \"/tmp/m\"\nrepos = [\"github.com/acme/shop\"]\n\n[[connector]]\nkind = \"github\"\nhost = \"github.com\"\napi = \"https://api.github.com\"\ntoken_env = \"CERAG_TEST_UNSET_TOKEN\"\nwebhook_secret_env = \"CERAG_TEST_UNSET_SECRET\"\n"
+        );
+        let c = ServerConfig::parse(&text).unwrap();
+        let p = c.pipeline.as_ref().unwrap();
+        assert_eq!((p.reconcile_secs, p.max_overlays, p.coalesce_ms), (600, 50, 2000));
+        assert_eq!(c.connectors.len(), 1);
+        let Err(e) = c.connectors[0].build() else {
+            panic!("built without its secret")
+        };
+        assert!(e.contains("CERAG_TEST_UNSET_SECRET"), "{e}");
     }
 }

@@ -30,7 +30,7 @@ class ToolSelection(unittest.TestCase):
         self.assertTrue(all(n >= 3 for n in counts.values()), counts)
         full = toolsel.load_set(SET, "full")
         self.assertEqual(
-            len(full) - len(items), 28, "graph, dependencies, tests, impact, context_pack, validate and index_status count only for full"
+            len(full) - len(items), 31, "graph, dependencies, tests, impact, context_pack, validate, issues and index_status count only for full"
         )
 
     def test_choices_are_scored_with_intervals_recall_and_misses(self):

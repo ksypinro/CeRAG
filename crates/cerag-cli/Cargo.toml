@@ -20,6 +20,7 @@ cerag-server.workspace = true
 cerag-cas.workspace = true
 cerag-catalog.workspace = true
 cerag-classify.workspace = true
+cerag-connectors.workspace = true
 cerag-core.workspace = true
 cerag-daemon.workspace = true
 cerag-git.workspace = true
@@ -32,6 +33,7 @@ ignore.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 cerag-testkit.workspace = true

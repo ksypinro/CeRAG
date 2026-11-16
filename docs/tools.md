@@ -1,6 +1,6 @@
 # Read tools, the MCP server and the CLI (BP-11, BP-15 to BP-18)
 
-What every agent sees: fifteen read-only tools behind one result envelope, eight of them in the `core`
+What every agent sees: sixteen read-only tools behind one result envelope, eight of them in the `core`
 profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
 the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
 BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0). BP-17 made
@@ -32,6 +32,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `project`, `limit` |
 | `context_pack` |  | Budgeted, cited context for a task: seeds and what they connect to, fitted to a token budget, with a manifest and a snapshot token (BP-19, `docs/context.md`) | `task`, `task_class`, `seeds`, `focus`, `budget_tokens`, `format`, `model_family`, `snapshot`, `manifest` |
 | `validate` |  | Check every citation in an answer (commit, path, range, blob), compare quoted code, and say whether a T2 to T5 answer is grounded (BP-20, `docs/citations.md`) | `text`, `task_class` |
+| `issues` |  | Pull requests and issues synced from the code host: search, or read one in full with its reviews and comments, each entry labelled by its author's trust class (BP-23, `docs/pipeline.md`) | `query`, `number`, `kind`, `state`, `label`, `author`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
@@ -44,7 +45,7 @@ the repository comes from the server's configuration (TOOL-041).
 
 - **Profiles** (TOOL-001, TOOL-047). `core` has eight tools and is ~3,000 tokens under the conservative
   estimator, one under the budget (see below). `full` adds `graph`, `dependencies`, `tests`, `impact`,
-  `context_pack`, `validate` and `index_status`. `context_pack` stays out of `core`, which has no room left; whether
+  `context_pack`, `validate`, `issues` and `index_status`. `context_pack` stays out of `core`, which has no room left; whether
   it should replace a core tool is a question for the tool-selection evaluation.
 - **Names** are namespaced on the protocol as `cerag_<tool>` (SEC-043). Both forms are accepted.
 - **Annotations.** Every tool is read-only, non-destructive, idempotent and closed-world (TOOL-013,
@@ -78,8 +79,8 @@ every tool cost ~230 tokens of the core profile's 3,000, which `references` need
 item carries a trust class and a typed `data` payload: `location`, `snippet`, `withheld`, `entry`,
 `symbol`, `commit`, `blame`, `project`, `map_file`, `status`, `references`, `graph_node`, `dependency`,
 `package`, `symbol_change`, `co_change`, `test`, `impact`, `owner`, and for `context_pack` `context`
-(an item of the pack) and `candidate` (a candidate left out), and for `validate` `citation_check` and
-`uncited_claim`.
+(an item of the pack) and `candidate` (a candidate left out), for `validate` `citation_check` and
+`uncited_claim`, and for `issues` `artefact` (a pull request, an issue, or one of their entries).
 - `notes` are CERAG's own remarks and never contain repository text.
 - File content comes only through `ContentView`: secrets redacted, invisible and bidirectional
   characters shown as `⟦U+XXXX⟧`.
@@ -300,6 +301,8 @@ cerag context [TASK] [--class T1-T6] [--seed ID|PATH|CITATION|key:NAME|diff:REV]
               [--snapshot TOKEN] [--manifest] [--rules FILE]
 cerag validate [FILE|-] [--class T1-T6]      # the answer from a file or standard input
 cerag index-status
+cerag issues [--query Q] [--number N] [--kind pull_request|issue] [--state open|closed|merged]
+cerag issues sync --from HOST/OWNER/NAME [--days N|all] [--api URL] [--token-env VAR]
 cerag explain edge FROM TO | explain rank QUERY PATH | explain absent PATH
 cerag call TOOL [JSON]          # raw arguments, exactly as an MCP client sends them
 cerag tools [--profile P] [--json]
