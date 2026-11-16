@@ -260,6 +260,20 @@ impl Page {
 
 /// Cuts a snippet's text from the end, marking the cut lines as elided, until the item fits `budget`.
 fn shrink(item: &mut Item, budget: u64, family: crate::tokens::ModelFamily) {
+    if let Data::Artefact { text, truncated, .. } = &mut item.data {
+        let fixed =
+            tokens::estimate(&serde_json::to_string(&item.citation).unwrap_or_default(), family) + 160;
+        let mut lines: Vec<&str> = text.split('\n').collect();
+        let before = lines.len();
+        while lines.len() > 1 && fixed + tokens::estimate(&lines.join("\n"), family) > budget {
+            lines.pop();
+        }
+        if lines.len() < before {
+            *text = lines.join("\n");
+            *truncated = true;
+        }
+        return;
+    }
     let Data::Snippet {
         text,
         elided,

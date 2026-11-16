@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS generation (
@@ -49,6 +49,18 @@ CREATE TABLE IF NOT EXISTS ref_observation (
 CREATE TABLE IF NOT EXISTS gc_root (
     generation  TEXT PRIMARY KEY,
     reason      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ref_observation_ref ON ref_observation(repo, ref_name, seq);
+CREATE TABLE IF NOT EXISTS artefact (
+    repo        TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    number      INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    doc         TEXT NOT NULL,
+    PRIMARY KEY (repo, kind, number)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS artefact_fts USING fts5(
+    repo UNINDEXED, kind UNINDEXED, number UNINDEXED, title, body, tokenize = 'unicode61'
 );
 ";
 
@@ -406,6 +418,137 @@ impl Catalog {
                 .collect::<rusqlite::Result<_>>()?;
             Ok(rows)
         })
+    }
+
+    /// The commit a ref was last seen at.
+    pub fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT commit_id FROM ref_observation WHERE repo = ?1 AND ref_name = ?2 ORDER BY seq DESC LIMIT 1",
+                [repo, ref_name],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+    }
+
+    /// Removes a ref and its history (a closed pull request's overlay, INC-021). Its generations become
+    /// collectable unless another ref or a pin keeps them. Returns whether the ref existed.
+    pub fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let n = tx.execute(
+                "DELETE FROM ref_pointer WHERE repo = ?1 AND ref_name = ?2",
+                [repo, ref_name],
+            )?;
+            tx.execute(
+                "DELETE FROM ref_history WHERE repo = ?1 AND ref_name = ?2",
+                [repo, ref_name],
+            )?;
+            tx.commit()?;
+            Ok(n > 0)
+        })
+    }
+
+    /// Stores an artefact unless a newer version is already stored (INC-002: redelivered or reordered
+    /// events cannot roll it back). Returns whether it was written.
+    pub fn put_artefact(&self, a: &crate::artefact::Artefact) -> Result<bool> {
+        let doc = serde_json::to_string(a).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+        let kind = a.kind.as_str();
+        let number = a.number as i64;
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let stored: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM artefact WHERE repo = ?1 AND kind = ?2 AND number = ?3",
+                    params![a.repo, kind, number],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if stored.is_some_and(|t| t > a.updated_at as i64) {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO artefact (repo, kind, number, updated_at, doc) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![a.repo, kind, number, a.updated_at as i64, doc],
+            )?;
+            tx.execute(
+                "DELETE FROM artefact_fts WHERE repo = ?1 AND kind = ?2 AND number = ?3",
+                params![a.repo, kind, number],
+            )?;
+            tx.execute(
+                "INSERT INTO artefact_fts (repo, kind, number, title, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![a.repo, kind, number, a.title, a.search_text()],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// One artefact.
+    pub fn artefact(
+        &self,
+        repo: &str,
+        kind: crate::artefact::ArtefactKind,
+        number: u64,
+    ) -> Result<Option<crate::artefact::Artefact>> {
+        self.with(|c| {
+            let doc: Option<String> = c
+                .query_row(
+                    "SELECT doc FROM artefact WHERE repo = ?1 AND kind = ?2 AND number = ?3",
+                    params![repo, kind.as_str(), number as i64],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            doc.map(|d| serde_json::from_str(&d).map_err(|e| CatalogError::Corrupt(e.to_string())))
+                .transpose()
+        })
+    }
+
+    /// Artefacts matching a query, best first, with a score (higher is better).
+    pub fn search_artefacts(
+        &self,
+        repo: &str,
+        q: &crate::artefact::ArtefactQuery,
+    ) -> Result<Vec<(crate::artefact::Artefact, f64)>> {
+        let docs: Vec<(String, f64)> = self.with(|c| {
+            let rows = match crate::artefact::fts_query(&q.text) {
+                Some(fts) => {
+                    // bm25 is lower-is-better; titles weigh three times the text.
+                    let mut stmt = c.prepare(
+                        "SELECT a.doc, -bm25(artefact_fts, 0.0, 0.0, 0.0, 3.0, 1.0) FROM artefact_fts \
+                         JOIN artefact a ON a.repo = artefact_fts.repo AND a.kind = artefact_fts.kind \
+                         AND a.number = artefact_fts.number \
+                         WHERE artefact_fts MATCH ?2 AND artefact_fts.repo = ?1 \
+                         ORDER BY bm25(artefact_fts, 0.0, 0.0, 0.0, 3.0, 1.0) LIMIT 500",
+                    )?;
+                    stmt.query_map(params![repo, fts], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?
+                }
+                None => {
+                    let mut stmt = c.prepare(
+                        "SELECT doc, updated_at FROM artefact WHERE repo = ?1 ORDER BY updated_at DESC, number DESC LIMIT 500",
+                    )?;
+                    stmt.query_map(params![repo], |r| {
+                        Ok((r.get(0)?, r.get::<_, i64>(1)? as f64))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+                }
+            };
+            Ok(rows)
+        })?;
+        let mut out = Vec::new();
+        for (doc, score) in docs {
+            let a: crate::artefact::Artefact =
+                serde_json::from_str(&doc).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+            if q.admits(&a) {
+                out.push((a, score));
+                if out.len() >= q.limit.max(1) {
+                    break;
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Pins a generation so garbage collection keeps it.

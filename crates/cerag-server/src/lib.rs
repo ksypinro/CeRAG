@@ -1,4 +1,4 @@
-//! Server storage (BP-22): the generation catalogue on Postgres, segments in object storage with a
+//! Server storage (BP-22) and the event pipeline (BP-23): the generation catalogue on Postgres, segments in object storage with a
 //! local cache and per-tenant encryption, and backup and restore.
 //!
 //! - [`pg`]: the Postgres catalogue, one interface with the local SQLite catalogue
@@ -8,12 +8,20 @@
 //! - [`crypt`]: per-tenant encryption at rest, with data keys wrapped by a KMS key.
 //! - [`tls`]: TLS for connections to object storage and Postgres.
 //! - [`config`]: one tenant's server configuration (catalogue, object storage, cache, keys).
+//! - [`bus`], [`jetstream`]: the event bus, in process and on NATS JetStream (BP-23).
+//! - [`gateway`]: the webhook gateway (BP-23).
+//! - [`pipeline`]: the event pipeline: routing, fetch, index, pull-request overlays, artefacts,
+//!   reconciliation (BP-23).
 //!
-//! Query nodes, pipeline workers and the admin API arrive with BP-23 to BP-27.
+//! Query nodes and the admin API arrive with BP-24 to BP-27.
 
+pub mod bus;
 pub mod cache;
 pub mod config;
 pub mod crypt;
+pub mod gateway;
+pub mod jetstream;
 pub mod pg;
+pub mod pipeline;
 pub mod s3;
 pub mod tls;

@@ -83,6 +83,7 @@ connection string is refused.
 
 | Command | What it does |
 |---|---|
+| `cerag server run --config FILE` | The event pipeline (BP-23, `docs/pipeline.md`): gateway, workers, reconciliation |
 | `cerag server migrate --config FILE` | The catalogue's schema migrations (Helm pre-install and pre-upgrade hook) |
 | `cerag server gc --config FILE` | Retention and garbage collection over Postgres and object storage (Helm CronJob, one run at a time) |
 | `cerag server keys status --config FILE` | The tenant's data keys and how many objects each seals |

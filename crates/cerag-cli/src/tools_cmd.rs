@@ -339,6 +339,20 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             "__file",
             "cerag validate [FILE|-] [--class T1-T6] [--limit N] [--json]",
         ),
+        "issues" => (
+            &[
+                ("--query", "query", Kind::Str),
+                ("--number", "number", Kind::Int),
+                ("--kind", "kind", Kind::Str),
+                ("--state", "state", Kind::Str),
+                ("--label", "label", Kind::Str),
+                ("--author", "author", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "query",
+            "cerag issues [QUERY] [--number N] [--kind pull_request|issue] [--state open|closed|merged] \
+[--label L] [--author A] [--limit N] [--json]",
+        ),
         _ => return fail(format!("unknown tool `{tool}`")),
     };
     // `--regex` and `--ranked`/`--symbol` are shorthands kept from BP-09.

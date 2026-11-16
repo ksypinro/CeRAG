@@ -254,6 +254,47 @@ pub fn item(out: &mut String, it: &Item) {
                 let _ = writeln!(out, "    {s}");
             }
         }
+        Data::Artefact {
+            artefact: kind,
+            number,
+            title,
+            state,
+            labels,
+            entry,
+            author,
+            association,
+            review_state,
+            path,
+            line,
+            updated,
+            text,
+            truncated,
+        } => {
+            let _ = writeln!(out, "{}", header(it, ""));
+            let mut meta = format!("    {kind} #{number} [{state}] {}", crate::text::visible(title));
+            if !labels.is_empty() {
+                let _ = write!(meta, " ({})", labels.join(", "));
+            }
+            let _ = writeln!(out, "{meta}");
+            let mut who = format!("    {entry} by {author} ({association}), updated {updated}");
+            if let Some(r) = review_state {
+                let _ = write!(who, ", {r}");
+            }
+            if let Some(p) = path {
+                let _ = write!(
+                    who,
+                    ", on {p}{}",
+                    line.map(|l| format!(":{l}")).unwrap_or_default()
+                );
+            }
+            if *truncated {
+                who.push_str(", truncated");
+            }
+            let _ = writeln!(out, "{who}");
+            for l in text.lines() {
+                let _ = writeln!(out, "    | {l}");
+            }
+        }
         Data::Status { status } => {
             let _ = writeln!(out, "{}", header(it, ""));
             if let Some(o) = status.as_object() {

@@ -1,0 +1,1377 @@
+//! The event pipeline (BP-23): code-host events in; fresh generations, pull-request overlays and
+//! artefacts out (INC-001 to INC-006, INC-020 to INC-024, ING-040 to ING-046, SEC-035).
+//!
+//! ```text
+//! webhook ─▶ gateway ─▶ CERAG_EVENTS ─▶ router ─▶ CERAG_WORK ─▶ workers (one consumer per priority)
+//!                                                  ▲   fetch ─▶ index | overlay | close | artefact
+//! reconciliation poller ───────────────────────────┘
+//! ```
+//!
+//! - **Router.** Turns each verified delivery into work items: a push becomes *fetch, then index*; a
+//!   pull-request update *fetch, then overlay*; a close *close*; discussion *artefact*. Each item's
+//!   deduplication ID is the hash of its content, so a redelivered event adds nothing (INC-002).
+//! - **Priorities (INC-003)** are subjects with their own consumer and concurrency: interactive, pull
+//!   requests, default branch, other branches, backfill.
+//! - **Fetch** brings the repository's bare mirror up to date (branches and pull-request heads), then
+//!   publishes the follow-up items.
+//! - **Index** is idempotent by commit: generation IDs are content hashes. **Coalescing (INC-004):** an
+//!   item waits out a short window, then indexes only if the mirror's ref still points at its commit;
+//!   a newer push has superseded it otherwise, and the newer item indexes instead. Intermediate commits
+//!   are in the mirror, so their history metadata is available; they are not indexed. Reordered
+//!   deliveries are harmless for the same reason.
+//! - **Overlays (INC-021, INC-024)** are built over the generation of the pull request's merge base
+//!   (indexed first if missing), published as `pull/<n>`, removed when the pull request closes, and
+//!   capped per repository with least-recently-updated eviction.
+//! - **Artefacts** re-read the pull request or issue from the host and upsert it.
+//! - **Reconciliation (INC-001)** compares each repository's refs and recent pull requests with the
+//!   catalogue and enqueues work for any difference, at backfill priority: lost webhooks are caught.
+//! - **Secret findings (SEC-035)** in newly indexed files are reported to the repository's owners
+//!   through the configured [`Notifier`], with path, line and rule, never the secret.
+//!
+//! The pipeline's stages run in one work stream with a subject per priority and stage; the plan's
+//! separate embedding and precise-index stages arrive with BP-29 and BP-45, as new generations of the
+//! same commit (INC-005). Classification, parsing, linking and the lexical layer run in one step: the
+//! existing ingest builds them together and publishes as soon as they are ready.
+
+use crate::bus::{Bus, BusError, ConsumerSpec, Delivered, StreamSpec};
+use cerag_cas::SegmentStore;
+use cerag_catalog::artefact::{Artefact, ArtefactKind, Branches, Entry};
+use cerag_catalog::{CatalogStore, CommitOverlayOptions, IngestOptions, pull_request_ref};
+use cerag_connectors::{Connector, Delivery, Event, RepoName, is_zero_sha};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The stream of verified webhook deliveries.
+pub const EVENTS: &str = "CERAG_EVENTS";
+/// The work stream.
+pub const WORK: &str = "CERAG_WORK";
+
+/// Priority classes, highest first (INC-003).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    /// Pull-request heads and working trees being queried now.
+    Interactive,
+    /// Other pull-request heads.
+    PullRequest,
+    /// The default branch.
+    DefaultBranch,
+    /// Other indexed branches.
+    Branch,
+    /// Reconciliation, backfill and re-indexing.
+    Backfill,
+}
+
+impl Priority {
+    /// All classes, highest first.
+    pub const ALL: [Priority; 5] = [
+        Priority::Interactive,
+        Priority::PullRequest,
+        Priority::DefaultBranch,
+        Priority::Branch,
+        Priority::Backfill,
+    ];
+
+    /// Subject token: `p0` … `p4`.
+    pub fn token(self) -> &'static str {
+        match self {
+            Priority::Interactive => "p0",
+            Priority::PullRequest => "p1",
+            Priority::DefaultBranch => "p2",
+            Priority::Branch => "p3",
+            Priority::Backfill => "p4",
+        }
+    }
+}
+
+/// One unit of work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum Work {
+    /// Bring the mirror up to date, then publish `then`.
+    Fetch {
+        /// Repository.
+        repo: RepoName,
+        /// Follow-up items.
+        then: Vec<Work>,
+    },
+    /// Index `commit` for a catalogue ref, unless superseded (INC-004).
+    Index {
+        /// Repository.
+        repo: RepoName,
+        /// Catalogue ref (`HEAD` for the default branch).
+        ref_name: String,
+        /// The host ref it tracks (`refs/heads/main`).
+        host_ref: String,
+        /// Commit.
+        commit: String,
+        /// When the event was received (Unix milliseconds), for the coalescing window.
+        observed_ms: u64,
+    },
+    /// Build a pull request's overlay.
+    Overlay {
+        /// Repository.
+        repo: RepoName,
+        /// Pull-request number.
+        number: u64,
+        /// Head commit.
+        head: String,
+        /// Target branch.
+        base_ref: String,
+        /// When the event was received (Unix milliseconds).
+        observed_ms: u64,
+    },
+    /// A pull request closed: its overlay expires.
+    Close {
+        /// Repository.
+        repo: RepoName,
+        /// Pull-request number.
+        number: u64,
+    },
+    /// A ref was deleted on the host.
+    DropRef {
+        /// Repository.
+        repo: RepoName,
+        /// Catalogue ref.
+        ref_name: String,
+    },
+    /// Refresh a pull request or issue.
+    Artefact {
+        /// Repository.
+        repo: RepoName,
+        /// Kind.
+        kind: ArtefactKind,
+        /// Number.
+        number: u64,
+    },
+    /// Compare the host with the catalogue and enqueue the differences.
+    Reconcile {
+        /// Repository.
+        repo: RepoName,
+    },
+}
+
+impl Work {
+    /// The stage name, a subject token.
+    pub fn stage(&self) -> &'static str {
+        match self {
+            Work::Fetch { .. } => "fetch",
+            Work::Index { .. } => "index",
+            Work::Overlay { .. } => "overlay",
+            Work::Close { .. } => "close",
+            Work::DropRef { .. } => "drop",
+            Work::Artefact { .. } => "artefact",
+            Work::Reconcile { .. } => "reconcile",
+        }
+    }
+
+    /// The repository.
+    pub fn repo(&self) -> &RepoName {
+        match self {
+            Work::Fetch { repo, .. }
+            | Work::Index { repo, .. }
+            | Work::Overlay { repo, .. }
+            | Work::Close { repo, .. }
+            | Work::DropRef { repo, .. }
+            | Work::Artefact { repo, .. }
+            | Work::Reconcile { repo } => repo,
+        }
+    }
+
+    /// Deduplication ID: the hash of the item, so identical items collapse.
+    pub fn dedup_id(&self) -> String {
+        let bytes = serde_json::to_vec(self).unwrap_or_default();
+        format!("{}:{}", self.stage(), blake3::hash(&bytes).to_hex())
+    }
+}
+
+/// The subject a work item is published on.
+pub fn work_subject(priority: Priority, w: &Work) -> String {
+    format!("cerag.work.{}.{}", priority.token(), w.stage())
+}
+
+/// A secret found in a newly indexed file (SEC-035). Never the value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretReport {
+    /// Repository.
+    pub repo: String,
+    /// Commit.
+    pub commit: String,
+    /// Path.
+    pub path: String,
+    /// 1-based line.
+    pub line: u32,
+    /// Detection rule.
+    pub rule: String,
+}
+
+/// Where secret findings go: the repository owners' configured channel (SEC-035).
+pub trait Notifier: Send + Sync {
+    /// Reports findings for one repository and commit.
+    fn report(&self, findings: &[SecretReport]);
+}
+
+/// Findings as structured log lines (`tracing`, target `cerag::secrets`).
+#[derive(Debug, Default)]
+pub struct LogNotifier;
+
+impl Notifier for LogNotifier {
+    fn report(&self, findings: &[SecretReport]) {
+        for f in findings {
+            tracing::warn!(target: "cerag::secrets", repo = %f.repo, commit = %f.commit, path = %f.path,
+                line = f.line, rule = %f.rule, "secret found in repository");
+        }
+    }
+}
+
+/// Findings kept in memory (tests).
+#[derive(Debug, Default)]
+pub struct MemoryNotifier(pub Mutex<Vec<SecretReport>>);
+
+impl Notifier for MemoryNotifier {
+    fn report(&self, findings: &[SecretReport]) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(findings);
+    }
+}
+
+/// Pipeline settings.
+#[derive(Debug, Clone)]
+pub struct PipelineOptions {
+    /// Bare mirrors live here: `<dir>/<host>/<owner>/<name>.git`.
+    pub mirrors: PathBuf,
+    /// Pushes to one ref within this window coalesce to the newest (INC-004).
+    pub coalesce: Duration,
+    /// Live pull-request overlays per repository (INC-024).
+    pub max_overlays: usize,
+    /// Index every branch, not only the default one.
+    pub all_branches: bool,
+    /// Worker threads per priority class, highest first.
+    pub concurrency: [usize; 5],
+    /// Redelivery timeout for work.
+    pub ack_wait: Duration,
+    /// Attempts before a work item is dropped.
+    pub max_deliver: u32,
+    /// Where parsing runs.
+    pub isolation: cerag_parse::Isolation,
+    /// How far back the first reconciliation of a repository looks at pull requests and issues.
+    pub first_reconcile_window: Duration,
+}
+
+impl PipelineOptions {
+    /// Defaults with mirrors under `mirrors`.
+    pub fn new(mirrors: impl Into<PathBuf>) -> Self {
+        Self {
+            mirrors: mirrors.into(),
+            coalesce: Duration::from_secs(2),
+            max_overlays: 50,
+            all_branches: false,
+            concurrency: [4, 2, 2, 1, 1],
+            ack_wait: Duration::from_secs(600),
+            max_deliver: 5,
+            isolation: Default::default(),
+            first_reconcile_window: Duration::from_secs(30 * 86_400),
+        }
+    }
+}
+
+/// Counters.
+#[derive(Debug, Default)]
+pub struct PipelineStats {
+    /// Deliveries routed.
+    pub routed: AtomicU64,
+    /// Generations published by index items.
+    pub indexed: AtomicU64,
+    /// Index or overlay items skipped because a newer commit superseded them.
+    pub superseded: AtomicU64,
+    /// Overlays published.
+    pub overlays: AtomicU64,
+    /// Overlays evicted by the cap.
+    pub evicted: AtomicU64,
+    /// Artefacts written.
+    pub artefacts: AtomicU64,
+    /// Work items that failed and will be retried.
+    pub retried: AtomicU64,
+    /// Work items given up on.
+    pub failed: AtomicU64,
+}
+
+/// What handling a work item decided.
+enum Outcome {
+    Done,
+    Later(Duration),
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// The pipeline: its bus, connectors, catalogue and store.
+pub struct Pipeline<S: SegmentStore> {
+    bus: Arc<dyn Bus>,
+    connectors: BTreeMap<String, Arc<dyn Connector>>,
+    catalog: Arc<dyn CatalogStore>,
+    store: Arc<S>,
+    notifier: Arc<dyn Notifier>,
+    opts: PipelineOptions,
+    default_branches: Mutex<BTreeMap<RepoName, String>>,
+    last_reconcile: Mutex<BTreeMap<RepoName, u64>>,
+    mirror_locks: Mutex<BTreeMap<RepoName, Arc<Mutex<()>>>>,
+    /// Counters.
+    pub stats: PipelineStats,
+}
+
+impl<S: SegmentStore> std::fmt::Debug for Pipeline<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pipeline")
+            .field("connectors", &self.connectors.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+impl<S: SegmentStore + 'static> Pipeline<S> {
+    /// A pipeline. Creates its streams and consumers.
+    pub fn new(
+        bus: Arc<dyn Bus>,
+        connectors: Vec<Arc<dyn Connector>>,
+        catalog: Arc<dyn CatalogStore>,
+        store: Arc<S>,
+        notifier: Arc<dyn Notifier>,
+        opts: PipelineOptions,
+    ) -> Result<Self, BusError> {
+        bus.ensure_stream(&StreamSpec {
+            name: EVENTS.into(),
+            subjects: vec!["cerag.events.>".into()],
+            duplicate_window: Duration::from_secs(3600),
+            max_age: Duration::from_secs(7 * 86_400),
+            work_queue: true,
+        })?;
+        bus.ensure_stream(&StreamSpec {
+            name: WORK.into(),
+            subjects: vec!["cerag.work.>".into()],
+            duplicate_window: Duration::from_secs(120),
+            max_age: Duration::from_secs(7 * 86_400),
+            work_queue: true,
+        })?;
+        bus.ensure_consumer(&ConsumerSpec {
+            stream: EVENTS.into(),
+            durable: "router".into(),
+            filter: "cerag.events.>".into(),
+            ack_wait: Duration::from_secs(60),
+            max_deliver: opts.max_deliver,
+        })?;
+        for p in Priority::ALL {
+            bus.ensure_consumer(&ConsumerSpec {
+                stream: WORK.into(),
+                durable: format!("work-{}", p.token()),
+                filter: format!("cerag.work.{}.>", p.token()),
+                ack_wait: opts.ack_wait,
+                max_deliver: opts.max_deliver,
+            })?;
+        }
+        Ok(Self {
+            bus,
+            connectors: connectors
+                .into_iter()
+                .map(|c| (c.host().to_string(), c))
+                .collect(),
+            catalog,
+            store,
+            notifier,
+            opts,
+            default_branches: Mutex::new(BTreeMap::new()),
+            last_reconcile: Mutex::new(BTreeMap::new()),
+            mirror_locks: Mutex::new(BTreeMap::new()),
+            stats: PipelineStats::default(),
+        })
+    }
+
+    /// The bus.
+    pub fn bus(&self) -> &Arc<dyn Bus> {
+        &self.bus
+    }
+
+    /// The segment store.
+    pub fn store(&self) -> &Arc<S> {
+        &self.store
+    }
+
+    fn connector(&self, repo: &RepoName) -> Result<&Arc<dyn Connector>, String> {
+        self.connectors
+            .get(&repo.host)
+            .ok_or_else(|| format!("no connector for {}", repo.host))
+    }
+
+    /// Publishes a verified delivery to the events stream (the gateway's step). Returns whether it was
+    /// new (`false`: a duplicate within the window).
+    pub fn accept(&self, d: &Delivery) -> Result<bool, BusError> {
+        crate::gateway::publish(self.bus.as_ref(), d)
+    }
+
+    /// Publishes a work item.
+    pub fn enqueue(&self, priority: Priority, w: &Work) -> Result<(), BusError> {
+        let data = serde_json::to_vec(w).map_err(|e| BusError(e.to_string()))?;
+        self.bus
+            .publish(&work_subject(priority, w), &w.dedup_id(), &data)?;
+        Ok(())
+    }
+
+    fn default_branch(&self, repo: &RepoName) -> Result<String, String> {
+        if let Some(b) = self
+            .default_branches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+        {
+            return Ok(b.clone());
+        }
+        let b = self.connector(repo)?.default_branch(repo).map_err(err)?;
+        self.default_branches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.clone(), b.clone());
+        Ok(b)
+    }
+
+    /// The catalogue ref and priority for a host ref, or `None` when it is not indexed.
+    fn catalog_ref(&self, repo: &RepoName, host_ref: &str) -> Result<Option<(String, Priority)>, String> {
+        let Some(branch) = host_ref.strip_prefix("refs/heads/") else {
+            return Ok(None);
+        };
+        if branch == self.default_branch(repo)? {
+            return Ok(Some(("HEAD".into(), Priority::DefaultBranch)));
+        }
+        Ok(self
+            .opts
+            .all_branches
+            .then(|| (host_ref.to_string(), Priority::Branch)))
+    }
+
+    /// Work items for one event.
+    pub fn route(&self, e: &Event) -> Result<Vec<(Priority, Work)>, String> {
+        let t = now_ms();
+        Ok(match e {
+            Event::Push {
+                repo,
+                ref_name,
+                after,
+                ..
+            } => match self.catalog_ref(repo, ref_name)? {
+                None => Vec::new(),
+                Some((cat_ref, _)) if is_zero_sha(after) => vec![(
+                    Priority::Branch,
+                    Work::DropRef {
+                        repo: repo.clone(),
+                        ref_name: cat_ref,
+                    },
+                )],
+                Some((cat_ref, p)) => {
+                    self.catalog
+                        .observe(&repo.catalog_name(), &cat_ref, after)
+                        .map_err(err)?;
+                    vec![(
+                        p,
+                        Work::Fetch {
+                            repo: repo.clone(),
+                            then: vec![Work::Index {
+                                repo: repo.clone(),
+                                ref_name: cat_ref,
+                                host_ref: ref_name.clone(),
+                                commit: after.clone(),
+                                observed_ms: t,
+                            }],
+                        },
+                    )]
+                }
+            },
+            Event::PullRequest {
+                repo,
+                number,
+                action,
+                head,
+                base_ref,
+                ..
+            } => {
+                let artefact = (
+                    Priority::PullRequest,
+                    Work::Artefact {
+                        repo: repo.clone(),
+                        kind: ArtefactKind::PullRequest,
+                        number: *number,
+                    },
+                );
+                match action.as_str() {
+                    "closed" => vec![
+                        (
+                            Priority::PullRequest,
+                            Work::Close {
+                                repo: repo.clone(),
+                                number: *number,
+                            },
+                        ),
+                        artefact,
+                    ],
+                    "opened" | "reopened" | "synchronize" | "ready_for_review" | "edited" => {
+                        self.catalog
+                            .observe(&repo.catalog_name(), &pull_request_ref(*number), head)
+                            .map_err(err)?;
+                        vec![
+                            (
+                                Priority::PullRequest,
+                                Work::Fetch {
+                                    repo: repo.clone(),
+                                    then: vec![Work::Overlay {
+                                        repo: repo.clone(),
+                                        number: *number,
+                                        head: head.clone(),
+                                        base_ref: base_ref.clone(),
+                                        observed_ms: t,
+                                    }],
+                                },
+                            ),
+                            artefact,
+                        ]
+                    }
+                    _ => vec![artefact],
+                }
+            }
+            Event::Issue { repo, number, .. } => vec![(
+                Priority::Backfill,
+                Work::Artefact {
+                    repo: repo.clone(),
+                    kind: ArtefactKind::Issue,
+                    number: *number,
+                },
+            )],
+            Event::Discussion {
+                repo,
+                number,
+                on_pull_request,
+            } => vec![(
+                Priority::Backfill,
+                Work::Artefact {
+                    repo: repo.clone(),
+                    kind: if *on_pull_request {
+                        ArtefactKind::PullRequest
+                    } else {
+                        ArtefactKind::Issue
+                    },
+                    number: *number,
+                },
+            )],
+            Event::Repository { repo, action } => match action.as_str() {
+                "created" | "added" | "publicized" | "renamed" | "project_create" | "project_rename"
+                | "project_transfer" => vec![(Priority::Backfill, Work::Reconcile { repo: repo.clone() })],
+                // Deletion of a repository's derived data is governance (BP-24).
+                _ => Vec::new(),
+            },
+            // Permission mirroring is BP-24.
+            Event::Access { .. } => Vec::new(),
+        })
+    }
+
+    /// Routes up to `max` deliveries from the events stream. Returns how many were handled.
+    pub fn route_once(&self, max: usize, wait: Duration) -> Result<usize, BusError> {
+        let batch = self.bus.fetch(EVENTS, "router", max, wait)?;
+        let n = batch.len();
+        for d in batch {
+            let delivery: Delivery = match serde_json::from_slice(&d.data) {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::warn!(error = %e, "dropping an unreadable delivery");
+                    self.bus.term(&d)?;
+                    continue;
+                }
+            };
+            let mut ok = true;
+            for e in &delivery.events {
+                match self.route(e) {
+                    Ok(items) => {
+                        for (p, w) in items {
+                            if let Err(e) = self.enqueue(p, &w) {
+                                tracing::warn!(error = %e, "enqueue failed");
+                                ok = false;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, delivery = %delivery.id, "routing failed");
+                        ok = false;
+                    }
+                }
+            }
+            if ok {
+                self.stats.routed.fetch_add(1, Ordering::Relaxed);
+                self.bus.ack(&d)?;
+            } else {
+                self.bus.nak(&d, backoff(d.attempt))?;
+            }
+        }
+        Ok(n)
+    }
+
+    /// Runs up to `max` work items of one priority. Returns how many were handled.
+    pub fn work_once(&self, priority: Priority, max: usize, wait: Duration) -> Result<usize, BusError> {
+        let batch = self
+            .bus
+            .fetch(WORK, &format!("work-{}", priority.token()), max, wait)?;
+        let n = batch.len();
+        for d in batch {
+            self.run_item(priority, &d)?;
+        }
+        Ok(n)
+    }
+
+    fn run_item(&self, priority: Priority, d: &Delivered) -> Result<(), BusError> {
+        let w: Work = match serde_json::from_slice(&d.data) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(error = %e, "dropping an unreadable work item");
+                return self.bus.term(d);
+            }
+        };
+        let span = cerag_telemetry::spans::internal("pipeline", w.stage());
+        let _e = span.enter();
+        match self.handle(priority, &w) {
+            Ok(Outcome::Done) => self.bus.ack(d),
+            Ok(Outcome::Later(delay)) => self.bus.nak(d, delay),
+            Err(e) if d.attempt >= self.opts.max_deliver => {
+                self.stats.failed.fetch_add(1, Ordering::Relaxed);
+                tracing::error!(error = %e, stage = w.stage(), repo = %w.repo(), "work item failed; giving up");
+                self.bus.term(d)
+            }
+            Err(e) => {
+                self.stats.retried.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(error = %e, stage = w.stage(), repo = %w.repo(), attempt = d.attempt, "work item failed; retrying");
+                self.bus.nak(d, backoff(d.attempt))
+            }
+        }
+    }
+
+    fn handle(&self, priority: Priority, w: &Work) -> Result<Outcome, String> {
+        match w {
+            Work::Fetch { repo, then } => {
+                self.fetch(repo, then)?;
+                for t in then {
+                    self.enqueue(priority, t).map_err(err)?;
+                }
+                Ok(Outcome::Done)
+            }
+            Work::Index {
+                repo,
+                ref_name,
+                host_ref,
+                commit,
+                observed_ms,
+            } => self.index(priority, repo, ref_name, host_ref, commit, *observed_ms),
+            Work::Overlay {
+                repo,
+                number,
+                head,
+                base_ref,
+                observed_ms,
+            } => self.overlay(priority, repo, *number, head, base_ref, *observed_ms),
+            Work::Close { repo, number } => {
+                let name = repo.catalog_name();
+                self.catalog
+                    .delete_ref(&name, &pull_request_ref(*number))
+                    .map_err(err)?;
+                self.catalog
+                    .delete_ref(&name, &format!("{}/base", pull_request_ref(*number)))
+                    .map_err(err)?;
+                Ok(Outcome::Done)
+            }
+            Work::DropRef { repo, ref_name } => {
+                self.catalog
+                    .delete_ref(&repo.catalog_name(), ref_name)
+                    .map_err(err)?;
+                Ok(Outcome::Done)
+            }
+            Work::Artefact { repo, kind, number } => {
+                self.artefact(repo, *kind, *number)?;
+                Ok(Outcome::Done)
+            }
+            Work::Reconcile { repo } => {
+                self.reconcile(repo)?;
+                Ok(Outcome::Done)
+            }
+        }
+    }
+
+    /// The bare mirror's path.
+    pub fn mirror_path(&self, repo: &RepoName) -> PathBuf {
+        let mut p = self.opts.mirrors.join(&repo.host);
+        for part in repo.owner.split('/') {
+            p = p.join(part);
+        }
+        p.join(format!("{}.git", repo.name))
+    }
+
+    fn mirror_lock(&self, repo: &RepoName) -> Arc<Mutex<()>> {
+        self.mirror_locks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(repo.clone())
+            .or_default()
+            .clone()
+    }
+
+    /// Brings the mirror up to date. Always fetches, even when the commits are present: the mirror's
+    /// refs decide supersession, so they must reflect the host.
+    fn fetch(&self, repo: &RepoName, _then: &[Work]) -> Result<(), String> {
+        let lock = self.mirror_lock(repo);
+        let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mirror = cerag_git::Repo::open_or_init_bare(&self.mirror_path(repo)).map_err(err)?;
+        let auth = self.connector(repo)?.fetch_auth(repo).map_err(err)?;
+        let refspecs: Vec<&str> = auth.refspecs.iter().map(String::as_str).collect();
+        mirror
+            .fetch_from(&auth.url, &refspecs, auth.header.as_deref())
+            .map_err(err)
+    }
+
+    fn mirror(&self, repo: &RepoName) -> Result<cerag_git::Repo, String> {
+        cerag_git::Repo::open(self.mirror_path(repo)).map_err(err)
+    }
+
+    fn index(
+        &self,
+        priority: Priority,
+        repo: &RepoName,
+        ref_name: &str,
+        host_ref: &str,
+        commit: &str,
+        observed_ms: u64,
+    ) -> Result<Outcome, String> {
+        let ready = observed_ms + self.opts.coalesce.as_millis() as u64;
+        let now = now_ms();
+        if now < ready {
+            return Ok(Outcome::Later(Duration::from_millis(ready - now)));
+        }
+        let mirror = self.mirror(repo)?;
+        if !mirror.has_commit(commit) {
+            // The mirror is behind (a reconciliation item, or a fetch that raced): fetch first.
+            self.enqueue(
+                priority,
+                &Work::Fetch {
+                    repo: repo.clone(),
+                    then: vec![Work::Index {
+                        repo: repo.clone(),
+                        ref_name: ref_name.into(),
+                        host_ref: host_ref.into(),
+                        commit: commit.into(),
+                        observed_ms,
+                    }],
+                },
+            )
+            .map_err(err)?;
+            return Ok(Outcome::Done);
+        }
+        // Superseded: the host's ref has moved on since this push (INC-004).
+        if mirror.resolve(host_ref).ok().as_deref() != Some(commit) {
+            self.stats.superseded.fetch_add(1, Ordering::Relaxed);
+            return Ok(Outcome::Done);
+        }
+        let name = repo.catalog_name();
+        let previous = self
+            .catalog
+            .resolve(&name, ref_name)
+            .map_err(err)?
+            .and_then(|s| self.catalog.generation(&s.generation).ok().flatten());
+        if previous.as_ref().is_some_and(|g| g.commit == commit) {
+            return Ok(Outcome::Done);
+        }
+        let report = cerag_catalog::ingest_into(
+            &mirror,
+            self.store.as_ref(),
+            self.catalog.as_ref(),
+            &IngestOptions {
+                repo_name: name.clone(),
+                rev: commit.into(),
+                ref_name: ref_name.into(),
+                config_hash: "pipeline".into(),
+                isolation: self.opts.isolation.clone(),
+            },
+        )
+        .map_err(err)?;
+        self.stats.indexed.fetch_add(1, Ordering::Relaxed);
+        self.report_secrets(&name, commit, previous.as_ref(), &report.generation)?;
+        Ok(Outcome::Done)
+    }
+
+    /// Reports secrets in files that are new in `generation` (SEC-035).
+    fn report_secrets(
+        &self,
+        repo: &str,
+        commit: &str,
+        previous: Option<&cerag_catalog::GenerationRecord>,
+        generation: &cerag_catalog::GenerationRecord,
+    ) -> Result<(), String> {
+        if generation.stats.secret_findings == 0 {
+            return Ok(());
+        }
+        let store = self.store.as_ref();
+        let new_root = generation.root().ok_or("malformed root")?;
+        let changed: Vec<(String, cerag_catalog::FileRecord)> = match previous.and_then(|p| p.root()) {
+            Some(old_root) => {
+                let mut out = Vec::new();
+                for c in cerag_catalog::manifest::diff(store, &old_root, &new_root).map_err(err)? {
+                    let path = match c {
+                        cerag_catalog::Change::Added(p) | cerag_catalog::Change::Modified(p) => p,
+                        cerag_catalog::Change::Removed(_) => continue,
+                    };
+                    if let Some(rec) =
+                        cerag_catalog::manifest::lookup(store, &new_root, &path).map_err(err)?
+                    {
+                        out.push((path, rec));
+                    }
+                }
+                out
+            }
+            None => cerag_catalog::manifest::files(store, &new_root).map_err(err)?,
+        };
+        let mut findings = Vec::new();
+        for (path, rec) in changed {
+            let Some((_, key)) = rec
+                .segments
+                .iter()
+                .find(|(n, _)| n == cerag_catalog::ingest::SCAN_SEGMENT)
+            else {
+                continue;
+            };
+            let Some(scan) = store.get::<cerag_catalog::BlobScan>(key).map_err(err)? else {
+                continue;
+            };
+            for s in &scan.scan.secrets {
+                findings.push(SecretReport {
+                    repo: repo.into(),
+                    commit: commit.into(),
+                    path: path.clone(),
+                    line: s.line,
+                    rule: s.rule.clone(),
+                });
+            }
+        }
+        if !findings.is_empty() {
+            self.notifier.report(&findings);
+        }
+        Ok(())
+    }
+
+    fn pr_mirror_ref(&self, repo: &RepoName, number: u64) -> Result<String, String> {
+        let auth = self.connector(repo)?.fetch_auth(repo).map_err(err)?;
+        Ok(auth.pull_ref.replace("{n}", &number.to_string()))
+    }
+
+    fn overlay(
+        &self,
+        priority: Priority,
+        repo: &RepoName,
+        number: u64,
+        head: &str,
+        base_ref: &str,
+        observed_ms: u64,
+    ) -> Result<Outcome, String> {
+        let ready = observed_ms + self.opts.coalesce.as_millis() as u64;
+        let now = now_ms();
+        if now < ready {
+            return Ok(Outcome::Later(Duration::from_millis(ready - now)));
+        }
+        let mirror = self.mirror(repo)?;
+        let pr_ref = self.pr_mirror_ref(repo, number)?;
+        if !mirror.has_commit(head) {
+            self.enqueue(
+                priority,
+                &Work::Fetch {
+                    repo: repo.clone(),
+                    then: vec![Work::Overlay {
+                        repo: repo.clone(),
+                        number,
+                        head: head.into(),
+                        base_ref: base_ref.into(),
+                        observed_ms,
+                    }],
+                },
+            )
+            .map_err(err)?;
+            return Ok(Outcome::Done);
+        }
+        if mirror.resolve(&pr_ref).ok().as_deref() != Some(head) {
+            self.stats.superseded.fetch_add(1, Ordering::Relaxed);
+            return Ok(Outcome::Done);
+        }
+        let name = repo.catalog_name();
+        let ref_name = pull_request_ref(number);
+        let current = self
+            .catalog
+            .resolve(&name, &ref_name)
+            .map_err(err)?
+            .and_then(|s| self.catalog.generation(&s.generation).ok().flatten());
+        if current.as_ref().is_some_and(|g| g.commit == head) {
+            return Ok(Outcome::Done);
+        }
+        let base_tip = mirror.resolve(&format!("refs/heads/{base_ref}")).map_err(err)?;
+        let merge_base = mirror.merge_base(head, &base_tip).map_err(err)?;
+        if cerag_catalog::overlay::base_generation(self.catalog.as_ref(), &name, &merge_base)
+            .map_err(err)?
+            .is_none()
+        {
+            cerag_catalog::ingest_into(
+                &mirror,
+                self.store.as_ref(),
+                self.catalog.as_ref(),
+                &IngestOptions {
+                    repo_name: name.clone(),
+                    rev: merge_base.clone(),
+                    ref_name: format!("{ref_name}/base"),
+                    config_hash: "pipeline".into(),
+                    isolation: self.opts.isolation.clone(),
+                },
+            )
+            .map_err(err)?;
+        }
+        cerag_catalog::commit_overlay(
+            &mirror,
+            self.store.as_ref(),
+            self.catalog.as_ref(),
+            &CommitOverlayOptions {
+                repo_name: name.clone(),
+                ref_name: ref_name.clone(),
+                base_commit: merge_base,
+                head_commit: head.into(),
+                isolation: self.opts.isolation.clone(),
+            },
+        )
+        .map_err(err)?;
+        self.stats.overlays.fetch_add(1, Ordering::Relaxed);
+        self.evict_overlays(&name)?;
+        Ok(Outcome::Done)
+    }
+
+    /// Keeps at most `max_overlays` pull-request overlays, evicting the least recently updated
+    /// (INC-024). An evicted overlay is rebuilt on its next update or on demand.
+    fn evict_overlays(&self, repo: &str) -> Result<(), String> {
+        let mut live: Vec<(u64, String)> = Vec::new();
+        for (r, _) in self.catalog.refs(repo).map_err(err)? {
+            if r.starts_with("pull/") && !r.ends_with("/base") {
+                let at = self
+                    .catalog
+                    .history(repo, &r)
+                    .map_err(err)?
+                    .last()
+                    .map(|m| m.at)
+                    .unwrap_or(0);
+                live.push((at, r));
+            }
+        }
+        if live.len() <= self.opts.max_overlays {
+            return Ok(());
+        }
+        live.sort();
+        let excess = live.len() - self.opts.max_overlays;
+        for (_, r) in live.into_iter().take(excess) {
+            self.catalog.delete_ref(repo, &r).map_err(err)?;
+            self.catalog.delete_ref(repo, &format!("{r}/base")).map_err(err)?;
+            self.stats.evicted.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn artefact(&self, repo: &RepoName, kind: ArtefactKind, number: u64) -> Result<(), String> {
+        let c = self.connector(repo)?;
+        let a = match kind {
+            ArtefactKind::PullRequest => {
+                from_pull_request(&repo.catalog_name(), &c.pull_request(repo, number).map_err(err)?)
+            }
+            ArtefactKind::Issue => from_issue(&repo.catalog_name(), &c.issue(repo, number).map_err(err)?),
+        };
+        if self.catalog.put_artefact(&a).map_err(err)? {
+            self.stats.artefacts.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// Compares the host with the catalogue and enqueues the differences at backfill priority.
+    pub fn reconcile(&self, repo: &RepoName) -> Result<usize, String> {
+        let c = self.connector(repo)?;
+        let name = repo.catalog_name();
+        let mut queued = 0;
+        let mut index = Vec::new();
+        for r in c.refs(repo).map_err(err)? {
+            let Some((cat_ref, _)) = self.catalog_ref(repo, &r.name)? else {
+                continue;
+            };
+            let indexed = self
+                .catalog
+                .resolve(&name, &cat_ref)
+                .map_err(err)?
+                .and_then(|s| self.catalog.generation(&s.generation).ok().flatten())
+                .map(|g| g.commit);
+            if indexed.as_deref() != Some(r.commit.as_str()) {
+                self.catalog.observe(&name, &cat_ref, &r.commit).map_err(err)?;
+                index.push(Work::Index {
+                    repo: repo.clone(),
+                    ref_name: cat_ref,
+                    host_ref: r.name.clone(),
+                    commit: r.commit.clone(),
+                    observed_ms: 0,
+                });
+            }
+        }
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let since = self
+            .last_reconcile
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+            .copied()
+            .unwrap_or_else(|| started.saturating_sub(self.opts.first_reconcile_window.as_secs()));
+        let mut follow = Vec::new();
+        for n in c.pull_requests(repo, Some(since)).map_err(err)? {
+            let pr = c.pull_request(repo, n).map_err(err)?;
+            let overlay = self
+                .catalog
+                .resolve(&name, &pull_request_ref(n))
+                .map_err(err)?
+                .and_then(|s| self.catalog.generation(&s.generation).ok().flatten())
+                .map(|g| g.commit);
+            match pr.state {
+                cerag_connectors::State::Open if overlay.as_deref() != Some(pr.head_commit.as_str()) => {
+                    self.catalog
+                        .observe(&name, &pull_request_ref(n), &pr.head_commit)
+                        .map_err(err)?;
+                    index.push(Work::Overlay {
+                        repo: repo.clone(),
+                        number: n,
+                        head: pr.head_commit.clone(),
+                        base_ref: pr.base_ref.clone(),
+                        observed_ms: 0,
+                    });
+                }
+                cerag_connectors::State::Closed | cerag_connectors::State::Merged if overlay.is_some() => {
+                    follow.push(Work::Close {
+                        repo: repo.clone(),
+                        number: n,
+                    });
+                }
+                _ => {}
+            }
+            if self
+                .catalog
+                .put_artefact(&from_pull_request(&name, &pr))
+                .map_err(err)?
+            {
+                self.stats.artefacts.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        for n in c.issues(repo, Some(since)).map_err(err)? {
+            follow.push(Work::Artefact {
+                repo: repo.clone(),
+                kind: ArtefactKind::Issue,
+                number: n,
+            });
+        }
+        if !index.is_empty() {
+            queued += index.len();
+            self.enqueue(
+                Priority::Backfill,
+                &Work::Fetch {
+                    repo: repo.clone(),
+                    then: index,
+                },
+            )
+            .map_err(err)?;
+        }
+        for w in &follow {
+            self.enqueue(Priority::Backfill, w).map_err(err)?;
+        }
+        queued += follow.len();
+        self.last_reconcile
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.clone(), started.saturating_sub(60));
+        Ok(queued)
+    }
+
+    /// Routes and works until nothing is left (tests and one-shot runs). Returns items handled.
+    pub fn drain(&self, idle: Duration) -> Result<usize, BusError> {
+        let mut total = 0;
+        let mut quiet_since = Instant::now();
+        loop {
+            let mut n = self.route_once(64, Duration::ZERO)?;
+            for p in Priority::ALL {
+                n += self.work_once(p, 16, Duration::ZERO)?;
+            }
+            total += n;
+            if n > 0 {
+                quiet_since = Instant::now();
+            } else if quiet_since.elapsed() >= idle {
+                return Ok(total);
+            } else {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    /// Runs the router and the workers on threads until `stop` is set.
+    pub fn run(self: &Arc<Self>, stop: Arc<AtomicBool>) -> Vec<std::thread::JoinHandle<()>> {
+        let mut handles = Vec::new();
+        let poll = Duration::from_millis(500);
+        {
+            let (me, stop) = (self.clone(), stop.clone());
+            handles.push(std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    if let Err(e) = me.route_once(64, poll) {
+                        tracing::warn!(error = %e, "router");
+                        std::thread::sleep(poll);
+                    }
+                }
+            }));
+        }
+        for (i, p) in Priority::ALL.into_iter().enumerate() {
+            for _ in 0..self.opts.concurrency[i].max(1) {
+                let (me, stop) = (self.clone(), stop.clone());
+                handles.push(std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        if let Err(e) = me.work_once(p, 1, poll) {
+                            tracing::warn!(error = %e, priority = p.token(), "worker");
+                            std::thread::sleep(poll);
+                        }
+                    }
+                }));
+            }
+        }
+        handles
+    }
+
+    /// Enqueues reconciliation for `repos` every `every` until `stop` is set (INC-001).
+    pub fn reconcile_every(
+        self: &Arc<Self>,
+        repos: Vec<RepoName>,
+        every: Duration,
+        stop: Arc<AtomicBool>,
+    ) -> std::thread::JoinHandle<()> {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                for r in &repos {
+                    if let Err(e) = me.enqueue(Priority::Backfill, &Work::Reconcile { repo: r.clone() }) {
+                        tracing::warn!(error = %e, repo = %r, "reconciliation");
+                    }
+                }
+                let until = Instant::now() + every;
+                while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        })
+    }
+}
+
+/// Copies a repository's pull requests and issues updated since `since` (all when `None`) into
+/// `catalog` under `catalog_name` (local mode: `cerag issues sync`). Returns (pull requests, issues).
+pub fn sync_artefacts(
+    connector: &dyn Connector,
+    repo: &RepoName,
+    catalog: &dyn CatalogStore,
+    catalog_name: &str,
+    since: Option<u64>,
+) -> Result<(usize, usize), String> {
+    let mut n = (0, 0);
+    for number in connector.pull_requests(repo, since).map_err(err)? {
+        let pr = connector.pull_request(repo, number).map_err(err)?;
+        catalog
+            .put_artefact(&from_pull_request(catalog_name, &pr))
+            .map_err(err)?;
+        n.0 += 1;
+    }
+    for number in connector.issues(repo, since).map_err(err)? {
+        let i = connector.issue(repo, number).map_err(err)?;
+        catalog.put_artefact(&from_issue(catalog_name, &i)).map_err(err)?;
+        n.1 += 1;
+    }
+    Ok(n)
+}
+
+/// Retry delay after a failure: 1, 2, 4, … seconds, at most a minute.
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_secs(1u64 << attempt.saturating_sub(1).min(6)).min(Duration::from_secs(60))
+}
+
+fn assoc(a: cerag_connectors::Association) -> String {
+    serde_json::to_value(a)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_else(|| "none".into())
+}
+
+fn entry_of(c: &cerag_connectors::Comment) -> Entry {
+    Entry {
+        id: c.id.clone(),
+        entry: if c.path.is_some() {
+            "review_comment"
+        } else {
+            "comment"
+        }
+        .into(),
+        author: c.author.login.clone(),
+        association: assoc(c.author.association),
+        trust: c.author.association.trust(),
+        text: c.body.body.clone(),
+        truncated_from: c.body.truncated_from,
+        state: None,
+        path: c.path.clone(),
+        line: c.line,
+        commit: c.commit.clone(),
+        at: c.created_at,
+    }
+}
+
+fn state_str(s: cerag_connectors::State) -> String {
+    match s {
+        cerag_connectors::State::Open => "open",
+        cerag_connectors::State::Closed => "closed",
+        cerag_connectors::State::Merged => "merged",
+    }
+    .into()
+}
+
+/// A pull request as an artefact.
+pub fn from_pull_request(catalog_name: &str, pr: &cerag_connectors::PullRequest) -> Artefact {
+    let mut entries = vec![Entry {
+        id: "body".into(),
+        entry: "body".into(),
+        author: pr.author.login.clone(),
+        association: assoc(pr.author.association),
+        trust: pr.author.association.trust(),
+        text: format!("{}\n\n{}", pr.title.body, pr.body.body),
+        truncated_from: pr.body.truncated_from,
+        state: None,
+        path: None,
+        line: None,
+        commit: None,
+        at: 0,
+    }];
+    for r in &pr.reviews {
+        entries.push(Entry {
+            id: r.id.clone(),
+            entry: "review".into(),
+            author: r.author.login.clone(),
+            association: assoc(r.author.association),
+            trust: r.author.association.trust(),
+            text: r.body.body.clone(),
+            truncated_from: r.body.truncated_from,
+            state: serde_json::to_value(r.state)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from)),
+            path: None,
+            line: None,
+            commit: r.commit.clone(),
+            at: r.submitted_at,
+        });
+    }
+    entries.extend(pr.comments.iter().map(entry_of));
+    entries[1..].sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
+    let mut links: Vec<String> = pr.linked_issues.iter().map(|n| format!("#{n}")).collect();
+    links.extend(pr.merge_commit.iter().cloned());
+    Artefact {
+        repo: catalog_name.to_string(),
+        kind: ArtefactKind::PullRequest,
+        number: pr.number,
+        title: pr.title.body.clone(),
+        state: state_str(pr.state),
+        author: pr.author.login.clone(),
+        association: assoc(pr.author.association),
+        labels: pr.labels.clone(),
+        links,
+        branches: Some(Branches {
+            base_ref: pr.base_ref.clone(),
+            base_commit: pr.base_commit.clone(),
+            head_ref: pr.head_ref.clone(),
+            head_commit: pr.head_commit.clone(),
+            merge_commit: pr.merge_commit.clone(),
+        }),
+        changed_files: pr.changed_files.clone(),
+        entries,
+        updated_at: pr.updated_at,
+    }
+}
+
+/// An issue as an artefact.
+pub fn from_issue(catalog_name: &str, i: &cerag_connectors::Issue) -> Artefact {
+    let mut entries = vec![Entry {
+        id: "body".into(),
+        entry: "body".into(),
+        author: i.author.login.clone(),
+        association: assoc(i.author.association),
+        trust: i.author.association.trust(),
+        text: format!("{}\n\n{}", i.title.body, i.body.body),
+        truncated_from: i.body.truncated_from,
+        state: None,
+        path: None,
+        line: None,
+        commit: None,
+        at: 0,
+    }];
+    entries.extend(i.comments.iter().map(entry_of));
+    Artefact {
+        repo: catalog_name.to_string(),
+        kind: ArtefactKind::Issue,
+        number: i.number,
+        title: i.title.body.clone(),
+        state: state_str(i.state),
+        author: i.author.login.clone(),
+        association: assoc(i.author.association),
+        labels: i.labels.clone(),
+        links: i.linked.clone(),
+        branches: None,
+        changed_files: Vec::new(),
+        entries,
+        updated_at: i.updated_at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_work_items_share_a_deduplication_id() {
+        let r = RepoName::new("github.com", "acme", "shop");
+        let a = Work::Artefact {
+            repo: r.clone(),
+            kind: ArtefactKind::Issue,
+            number: 3,
+        };
+        assert_eq!(a.dedup_id(), a.clone().dedup_id());
+        let b = Work::Artefact {
+            repo: r,
+            kind: ArtefactKind::Issue,
+            number: 4,
+        };
+        assert_ne!(a.dedup_id(), b.dedup_id());
+        assert_eq!(work_subject(Priority::Backfill, &a), "cerag.work.p4.artefact");
+    }
+
+    #[test]
+    fn backoff_doubles_to_a_minute() {
+        assert_eq!(backoff(1), Duration::from_secs(1));
+        assert_eq!(backoff(3), Duration::from_secs(4));
+        assert_eq!(backoff(20), Duration::from_secs(60));
+    }
+}

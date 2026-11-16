@@ -68,6 +68,8 @@ fn calls() -> Vec<(&'static str, Value)> {
             "validate",
             json!({"text": "Routing is in src/server.py:9-11@worktree and `route` (src/server.py:1@0000000).\n\n- It also logs.", "task_class": "T2"}),
         ),
+        ("issues", json!({})),
+        ("issues", json!({"query": "checkout", "state": "open"})),
     ]
 }
 

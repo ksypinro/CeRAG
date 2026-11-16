@@ -34,3 +34,8 @@ fn sqlite_concurrent_publish() {
 fn sqlite_backup_and_restore() {
     conformance::backup_and_restore(&fresh(), &fresh());
 }
+
+#[test]
+fn sqlite_refs_observations_and_artefacts() {
+    conformance::refs_observations_and_artefacts(&fresh());
+}

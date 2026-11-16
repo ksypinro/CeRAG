@@ -7,7 +7,8 @@ use cerag_server::crypt;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cerag server migrate --config FILE
+const USAGE: &str = "usage: cerag server run --config FILE
+       cerag server migrate --config FILE
        cerag server gc --config FILE
        cerag server keys status|rotate|reencrypt --config FILE
        cerag server keys rewrap --config FILE --to NEW_KMS_KEY_REF";
@@ -37,6 +38,86 @@ fn catalog(cfg: &ServerConfig) -> Result<cerag_server::pg::PgCatalog, String> {
         ));
     }
     Ok(catalog)
+}
+
+/// `cerag server run --config FILE`: the event pipeline (BP-23): the webhook gateway, the router,
+/// the workers per priority, and reconciliation on a schedule. Runs until stopped.
+pub fn run(args: &[&str]) -> ExitCode {
+    use cerag_server::bus::Bus;
+    use cerag_server::pipeline::{LogNotifier, Pipeline, PipelineOptions};
+    use std::sync::Arc;
+    let go = || -> Result<(), String> {
+        let (cfg, _) = options(args)?;
+        let p = cfg
+            .pipeline
+            .clone()
+            .ok_or("the configuration has no [pipeline] section")?;
+        if cfg.connectors.is_empty() {
+            return Err("the configuration has no [[connector]]".into());
+        }
+        let catalog = catalog(&cfg)?;
+        let store = cfg.store(catalog.tenant_id())?;
+        let connectors = cfg
+            .connectors
+            .iter()
+            .map(|c| c.build())
+            .collect::<Result<Vec<_>, _>>()?;
+        let bus: Arc<dyn Bus> = if p.nats == "memory" {
+            Arc::new(cerag_server::bus::MemoryBus::new())
+        } else {
+            Arc::new(cerag_server::jetstream::JetStream::connect(&p.nats).map_err(|e| e.to_string())?)
+        };
+        let mut opts = PipelineOptions::new(&p.mirrors);
+        opts.all_branches = p.all_branches;
+        opts.max_overlays = p.max_overlays;
+        opts.coalesce = std::time::Duration::from_millis(p.coalesce_ms);
+        opts.isolation = crate::index_cmd::parse_isolation();
+        let pipeline = Arc::new(
+            Pipeline::new(
+                bus.clone(),
+                connectors.clone(),
+                Arc::new(catalog),
+                Arc::new(store),
+                Arc::new(LogNotifier),
+                opts,
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        let repos = p
+            .repos
+            .iter()
+            .map(|r| cerag_connectors::RepoName::parse(r).ok_or_else(|| format!("bad repository name `{r}`")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let _workers = pipeline.run(stop.clone());
+        let _reconciler = pipeline.reconcile_every(
+            repos,
+            std::time::Duration::from_secs(p.reconcile_secs.max(10)),
+            stop,
+        );
+        let gateway = cerag_server::gateway::Gateway::new(connectors, bus);
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind(&p.listen)
+                .await
+                .map_err(|e| format!("{}: {e}", p.listen))?;
+            eprintln!(
+                "cerag: pipeline running; webhooks at http://{}/webhooks/<host>",
+                listener.local_addr().map_err(|e| e.to_string())?
+            );
+            gateway
+                .serve(listener, std::future::pending())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    };
+    match go() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(e),
+    }
 }
 
 /// `cerag server migrate --config FILE`: the catalogue's schema migrations (the Helm pre-install and

@@ -17,6 +17,7 @@ cerag-core = { path = "crates/cerag-core" }
 cerag-testkit = { path = "crates/cerag-testkit" }
 cerag-telemetry = { path = "crates/cerag-telemetry" }
 cerag-git = { path = "crates/cerag-git" }
+cerag-connectors = { path = "crates/cerag-connectors" }
 cerag-cas = { path = "crates/cerag-cas" }
 cerag-catalog = { path = "crates/cerag-catalog" }
 cerag-classify = { path = "crates/cerag-classify" }

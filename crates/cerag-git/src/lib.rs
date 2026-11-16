@@ -235,6 +235,81 @@ impl Repo {
         &self.path
     }
 
+    /// Opens the bare repository at `path`, creating it if needed (the pipeline's mirrors, BP-23).
+    pub fn open_or_init_bare(path: &Path) -> Result<Self> {
+        if path.join("HEAD").is_file() {
+            return Self::open(path);
+        }
+        std::fs::create_dir_all(path).map_err(|e| GitError {
+            action: "init".into(),
+            message: e.to_string(),
+        })?;
+        run(Some(path), "init", ["init", "--quiet", "--bare"])?;
+        Self::open(path)
+    }
+
+    /// Fetches `refspecs` from `url` into this repository. A credential header (`Authorization: …`)
+    /// reaches Git through `GIT_CONFIG_*` environment variables, so it never appears on a command line
+    /// or in the repository's configuration.
+    pub fn fetch_from(&self, url: &str, refspecs: &[&str], header: Option<&str>) -> Result<()> {
+        check_url(url)?;
+        if refspecs.iter().any(|r| r.starts_with('-')) {
+            return Err(GitError {
+                action: "fetch".into(),
+                message: "invalid refspec".into(),
+            });
+        }
+        let mut c = git_command(Some(&self.path));
+        c.args([
+            "fetch",
+            "--quiet",
+            "--prune",
+            "--no-tags",
+            "--end-of-options",
+            url,
+        ])
+        .args(refspecs);
+        if let Some(h) = header {
+            c.env("GIT_CONFIG_COUNT", "1")
+                .env("GIT_CONFIG_KEY_0", "http.extraHeader")
+                .env("GIT_CONFIG_VALUE_0", h);
+        }
+        let out = c.output().map_err(|e| GitError {
+            action: "fetch".into(),
+            message: e.to_string(),
+        })?;
+        if !out.status.success() {
+            return Err(GitError {
+                action: "fetch".into(),
+                message: String::from_utf8_lossy(&out.stderr).trim().into(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether the repository has `commit`.
+    pub fn has_commit(&self, commit: &str) -> bool {
+        !commit.starts_with('-')
+            && run(
+                Some(&self.path),
+                "cat-file",
+                ["cat-file", "-e", &format!("{commit}^{{commit}}")],
+            )
+            .is_ok()
+    }
+
+    /// The best common ancestor of two commits.
+    pub fn merge_base(&self, a: &str, b: &str) -> Result<String> {
+        if a.starts_with('-') || b.starts_with('-') {
+            return Err(GitError {
+                action: "merge-base".into(),
+                message: "invalid revision".into(),
+            });
+        }
+        let out = run(Some(&self.path), "merge-base", ["merge-base", a, b])?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
     /// Fetches all branches and tags, pruning deleted ones.
     pub fn fetch(&self) -> Result<()> {
         run(

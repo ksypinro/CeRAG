@@ -71,6 +71,13 @@ fn pg_rollback_is_a_pointer_move_under_a_second() {
 }
 
 #[test]
+fn pg_refs_observations_and_artefacts() {
+    let Some(c) = fresh("artefacts") else { return };
+    conformance::refs_observations_and_artefacts(&c);
+    c.purge().unwrap();
+}
+
+#[test]
 fn pg_retention() {
     let Some(c) = fresh("retention") else { return };
     conformance::retention(&c);

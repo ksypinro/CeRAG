@@ -469,6 +469,41 @@ pub enum Data {
         /// The rule that names it: `path:line` of `CODEOWNERS` or `OWNERS`.
         rule: String,
     },
+    /// A pull request or issue, or one entry of one (BP-23). Text is the host's, labelled by the
+    /// item's trust class.
+    Artefact {
+        /// `pull_request` or `issue`.
+        artefact: String,
+        /// Number.
+        number: u64,
+        /// Title.
+        title: String,
+        /// `open`, `closed` or `merged`.
+        state: String,
+        /// Labels.
+        labels: Vec<String>,
+        /// `body`, `comment`, `review_comment` or `review`.
+        entry: String,
+        /// Author login.
+        author: String,
+        /// Author association (`member`, `contributor`, …).
+        association: String,
+        /// Review decision, for reviews.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review_state: Option<String>,
+        /// Anchor file, for review comments.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// Anchor line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u64>,
+        /// Last update on the host, ISO 8601.
+        updated: String,
+        /// Display-safe text.
+        text: String,
+        /// The text was cut (by the host-text cap or for this result).
+        truncated: bool,
+    },
 }
 
 /// One item of a context pack (BP-19, CTX-031, CTX-050).

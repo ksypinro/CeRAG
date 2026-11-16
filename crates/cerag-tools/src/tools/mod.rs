@@ -8,6 +8,7 @@ mod graph_tool;
 mod history;
 mod impact;
 mod index_status;
+mod issues;
 mod open;
 mod outline;
 mod references;
@@ -28,7 +29,7 @@ pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, contex
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.5.0";
+pub const TOOLS_VERSION: &str = "1.6.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -94,6 +95,7 @@ fn table() -> Vec<(ToolDef, Run)> {
         (impact::def(), impact::run as Run),
         (context_pack::def(), context_pack::run as Run),
         (validate::def(), validate::run as Run),
+        (issues::def(), issues::run as Run),
         (index_status::def(), index_status::run as Run),
     ]
 }

@@ -1343,6 +1343,102 @@
             "files",
             "rule"
           ]
+        },
+        {
+          "description": "A pull request or issue, or one entry of one (BP-23). Text is the host's, labelled by the\nitem's trust class.",
+          "type": "object",
+          "properties": {
+            "artefact": {
+              "description": "`pull_request` or `issue`.",
+              "type": "string"
+            },
+            "association": {
+              "description": "Author association (`member`, `contributor`, …).",
+              "type": "string"
+            },
+            "author": {
+              "description": "Author login.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "`body`, `comment`, `review_comment` or `review`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "artefact"
+            },
+            "labels": {
+              "description": "Labels.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "line": {
+              "description": "Anchor line.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "number": {
+              "description": "Number.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "path": {
+              "description": "Anchor file, for review comments.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "review_state": {
+              "description": "Review decision, for reviews.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "description": "`open`, `closed` or `merged`.",
+              "type": "string"
+            },
+            "text": {
+              "description": "Display-safe text.",
+              "type": "string"
+            },
+            "title": {
+              "description": "Title.",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "The text was cut (by the host-text cap or for this result).",
+              "type": "boolean"
+            },
+            "updated": {
+              "description": "Last update on the host, ISO 8601.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "artefact",
+            "number",
+            "title",
+            "state",
+            "labels",
+            "entry",
+            "author",
+            "association",
+            "updated",
+            "text",
+            "truncated"
+          ]
         }
       ]
     },

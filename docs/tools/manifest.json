@@ -1073,6 +1073,93 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Searches the repository's pull requests and issues, synced from the code host: titles, descriptions, review decisions and comments, each labelled with its author's trust class. Use it to find why code changed, a bug's discussion, or review feedback; with `number`, read one in full. Not for code: use search. Example: {\"query\": \"checkout timeout\", \"state\": \"closed\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "description": "Only items opened by this login.",
+            "type": "string"
+          },
+          "kind": {
+            "default": "any",
+            "description": "Pull requests, issues, or both.",
+            "enum": [
+              "any",
+              "pull_request",
+              "issue"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Only items with this label.",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Results to return.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "number": {
+            "default": 1,
+            "description": "Read one pull request or issue in full, with its reviews and comments.",
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Words to find in titles, descriptions, comments and reviews; omit to list by recency.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "repo": {
+            "description": "Repository name or path; default: the server's repository.",
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "state": {
+            "default": "any",
+            "description": "Filter by state.",
+            "enum": [
+              "any",
+              "open",
+              "closed",
+              "merged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_issues",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "full"
+      ],
+      "title": "Pull requests and issues"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Reports what the index covers: the commit and generation that answer, freshness against HEAD, the working-tree overlay, files per language with each language's tier (1: full symbols, 3: text only), and which retrieval layers are built. Call it before planning, or when results look stale or missing. Example: {}",
       "inputSchema": {
         "additionalProperties": false,
@@ -1107,5 +1194,5 @@
       "title": "Index status"
     }
   ],
-  "version": "1.5.0"
+  "version": "1.6.0"
 }

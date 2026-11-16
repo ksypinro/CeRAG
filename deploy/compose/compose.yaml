@@ -1,10 +1,11 @@
-# Local server storage for development and the BP-22 tests: the generation catalogue on Postgres and
-# segments in MinIO (S3-compatible). Nothing here is for production; hosted deployments use
-# deploy/helm/cerag with a managed Postgres and object storage.
+# Local server storage for development and the BP-22 and BP-23 tests: the generation catalogue on
+# Postgres, segments in MinIO (S3-compatible), and NATS JetStream for the event pipeline. Nothing here
+# is for production; hosted deployments use deploy/helm/cerag with managed services.
 #
 #   docker compose -f deploy/compose/compose.yaml up -d
 #   export CERAG_TEST_POSTGRES="host=localhost port=5432 user=cerag password=cerag dbname=cerag"
 #   export CERAG_TEST_S3="http://localhost:9000,cerag,cerag-secret,cerag"
+#   export CERAG_TEST_NATS="localhost:4222"
 #   cargo test -p cerag-server
 #
 # TLS (SEC-061 in transit): run deploy/compose/dev-certs.sh first, and both services serve TLS with
@@ -75,7 +76,23 @@ services:
       timeout: 2s
       retries: 30
 
+  # The event pipeline's bus (BP-23): NATS with JetStream, file storage in a volume.
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    volumes:
+      - jetstream:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
 volumes:
   pgdata:
   wal-archive:
   objects:
+  jetstream:

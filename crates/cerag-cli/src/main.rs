@@ -19,6 +19,7 @@ mod doctor_cmd;
 mod explain_cmd;
 mod graph_cmd;
 mod index_cmd;
+mod issues_cmd;
 mod server_cmd;
 mod tools_cmd;
 mod worktree_cmd;
@@ -50,6 +51,8 @@ Commands:
                  Load a dump into an empty catalogue (a fresh CERAG_HOME)
   catalog migrate POSTGRES_URL
                  Apply the server catalogue's schema migrations
+  server run --config FILE
+                 The event pipeline: webhook gateway, workers and reconciliation (BP-23)
   server migrate --config FILE
                  Apply the catalogue's schema migrations (server configuration file)
   server gc --config FILE
@@ -108,6 +111,10 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  The pinned tool definitions, their version and hash
   mcp [--profile core|full] [--no-daemon]
                  Serve the tools over MCP on stdio, through the shared daemon (started if needed)
+  issues [--query Q] [--number N] [--kind K] [--state S]
+                 Pull requests and issues synced from the code host, labelled by trust class
+  issues sync --from HOST/OWNER/NAME [--repo DIR] [--days N] [--api URL]
+                 Sync them into the local index (token from GITHUB_TOKEN or GITLAB_TOKEN)
   mcp --http 127.0.0.1:PORT [--profile core|full]
                  Serve the tools over MCP Streamable HTTP at /mcp (loopback only until BP-24)
   Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
@@ -205,6 +212,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["catalog", "backup", rest @ ..] => index_cmd::backup(rest),
         ["catalog", "restore", rest @ ..] => index_cmd::restore(rest),
         ["catalog", "migrate", rest @ ..] => index_cmd::migrate(rest),
+        ["server", "run", rest @ ..] => server_cmd::run(rest),
         ["server", "migrate", rest @ ..] => server_cmd::migrate(rest),
         ["server", "gc", rest @ ..] => server_cmd::gc(rest),
         ["server", "keys", op, rest @ ..] => server_cmd::keys(op, rest),
@@ -222,6 +230,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["context", rest @ ..] => tools_cmd::run("context_pack", rest),
         ["validate", rest @ ..] => tools_cmd::run("validate", rest),
         ["index-status", rest @ ..] => tools_cmd::run("index_status", rest),
+        ["issues", "sync", rest @ ..] => issues_cmd::sync(rest),
+        ["issues", rest @ ..] => tools_cmd::run("issues", rest),
         ["call", rest @ ..] => tools_cmd::call(rest),
         ["tools", rest @ ..] => tools_cmd::list(rest),
         ["mcp", rest @ ..] => tools_cmd::mcp(rest),
