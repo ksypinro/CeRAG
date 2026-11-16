@@ -205,7 +205,7 @@ exited:
       - "Secret findings go to structured logs (cerag::secrets); a webhook or e-mail channel for repository owners is not built"
       - "The issues tool's three labelled tool-selection queries were written alongside the tool"
   - phase: BP-24
-    merged: pending
+    merged: 2026-11-16
     open_items:
       - "Exit criteria measured locally, not on pilot repositories (D12): the parity suite (6 users, a service and an operator without and with a grant; all 16 tools; 6 repositories with private, team, public, internal, private-fork and cross-organisation access; 864 checked calls) found 0 leaks. Revocation over HTTP took 43 ms through a member event and 1.6 s through reconciliation every 2 seconds (targets 5 and 60 minutes). The host is the fake GitHub; no App, GitLab instance or authorization server was connected"
       - "Permissions are mirrored per repository from the host's collaborator lists (teams and base permissions as the host expands them). Teams are not mirrored as principals of their own, so a team or organisation change re-reads every mirrored repository of that owner. GitHub internal repositories are approximated by the organisation's members (enterprise members of other organisations are not seen). The readable set is a sorted set of names, not a compressed bitmap; it is cached per user while the permission store is unchanged"
@@ -219,3 +219,15 @@ exited:
       - "Catalogues created before BP-24 live in the public schema and are not moved into tenant schemas"
       - "Alerts (SEC-073) are structured log lines (cerag::alerts) for rate limits, permission probing, break-glass use, live-check and store failures; injection, egress and canary alerts belong to later phases. Write App with cerag/* rulesets is BP-45"
       - "The Helm chart's new [auth], [retention] and [governance] rendering has not been rendered with Helm"
+  - phase: BP-25
+    merged: pending
+    open_items:
+      - "Exit criteria measured locally, not on staging repositories (D12): a tenant-wide rollback of 600 refs in 300 repositories on Postgres over TLS took 5.3 s (plan 3.9 s; target 15 minutes); freshness alarms fired at 1.29 s and 3.48 s for 1 s and 3 s thresholds, checked every 200 ms. The rollback of a simulated faulty extractor across all staging repositories is not measured"
+      - "Shadow reads run on stored queries (canaries and given queries) when a migration is compared, not on live traffic: live shadow reads need query nodes serving from server storage, which are not built"
+      - "The admin interface is the CLI (`cerag server admin`) over the catalogue, plus the existing `cerag server gc`; there is no HTTP admin API. `admin reindex` needs a JetStream deployment (the in-process bus belongs to the running pipeline)"
+      - "Quotas cover the number of repositories (`max_repos`) and live overlays (`max_overlays`, BP-23); storage-size quotas are not built"
+      - "Migrations are driven by the operator (plan, build in throttled steps, compare, switch); they do not run as pipeline work at backfill priority, and the throughput used for the estimate is an assumption (`--files-per-sec`), not measured per tenant"
+      - "Commit-level poison is recorded when the pipeline gives up on a work item; there is no automatic retry after a fix other than removing the record (no admin command for it yet). File quarantine is per blob and extractor: a new extractor version retries the file"
+      - "INC-014: co-change and importance are computed at the call's commit, so their staleness is the ref's; there is no separate schedule. Flakiness is not computed (BP-47)"
+      - "The tool-contract deprecation policy (INC-073) is documented, not enforced by a test; no tool has been removed or renamed yet"
+      - "The Helm chart's new pipeline settings have not been rendered with Helm"

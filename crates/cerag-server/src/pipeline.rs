@@ -285,6 +285,10 @@ pub struct PipelineOptions {
     pub isolation: cerag_parse::Isolation,
     /// How far back the first reconciliation of a repository looks at pull requests and issues.
     pub first_reconcile_window: Duration,
+    /// Repositories the tenant may index (a quota, NFR-062); `None` is unlimited.
+    pub max_repos: Option<usize>,
+    /// Freshness thresholds for alarms (INC-050).
+    pub freshness: cerag_catalog::freshness::Policy,
 }
 
 impl PipelineOptions {
@@ -300,6 +304,8 @@ impl PipelineOptions {
             max_deliver: 5,
             isolation: Default::default(),
             first_reconcile_window: Duration::from_secs(30 * 86_400),
+            max_repos: None,
+            freshness: Default::default(),
         }
     }
 }
@@ -313,6 +319,12 @@ pub struct PipelineStats {
     pub indexed: AtomicU64,
     /// Index or overlay items skipped because a newer commit superseded them.
     pub superseded: AtomicU64,
+    /// Index or overlay items deferred because the repository is paused (BP-25).
+    pub paused: AtomicU64,
+    /// Commits recorded as poison after failing every attempt (INC-054).
+    pub poisoned: AtomicU64,
+    /// Canary runs that failed (INC-053).
+    pub canary_failures: AtomicU64,
     /// Overlays published.
     pub overlays: AtomicU64,
     /// Overlays evicted by the cap.
@@ -346,10 +358,12 @@ fn now_ms() -> u64 {
 pub struct Pipeline<S: SegmentStore> {
     bus: Arc<dyn Bus>,
     connectors: BTreeMap<String, Arc<dyn Connector>>,
-    catalog: Arc<dyn CatalogStore>,
-    store: Arc<S>,
+    pub(crate) catalog: Arc<dyn CatalogStore>,
+    pub(crate) store: Arc<S>,
     notifier: Arc<dyn Notifier>,
-    opts: PipelineOptions,
+    pub(crate) opts: PipelineOptions,
+    pub(crate) alarms: Arc<dyn crate::ops::Alarms>,
+    pub(crate) monitor: cerag_catalog::freshness::Monitor,
     default_branches: Mutex<BTreeMap<RepoName, String>>,
     last_reconcile: Mutex<BTreeMap<RepoName, u64>>,
     mirror_locks: Mutex<BTreeMap<RepoName, Arc<Mutex<()>>>>,
@@ -425,6 +439,8 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             default_branches: Mutex::new(BTreeMap::new()),
             last_reconcile: Mutex::new(BTreeMap::new()),
             mirror_locks: Mutex::new(BTreeMap::new()),
+            alarms: Arc::new(crate::ops::LogAlarms),
+            monitor: Default::default(),
             authz: None,
             audit: Arc::new(cerag_authz::audit::NoAudit),
             authors: None,
@@ -530,6 +546,7 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                         ref_name: cat_ref,
                     },
                 )],
+                Some(_) if !self.within_quota(repo)? => Vec::new(),
                 Some((cat_ref, p)) => {
                     self.catalog
                         .observe(&repo.catalog_name(), &cat_ref, after)
@@ -748,6 +765,7 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             Err(e) if d.attempt >= self.opts.max_deliver => {
                 self.stats.failed.fetch_add(1, Ordering::Relaxed);
                 tracing::error!(error = %e, stage = w.stage(), repo = %w.repo(), "work item failed; giving up");
+                self.record_poison(&w, &e);
                 self.bus.term(d)
             }
             Err(e) => {
@@ -958,7 +976,7 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             .map_err(err)
     }
 
-    fn mirror(&self, repo: &RepoName) -> Result<cerag_git::Repo, String> {
+    pub(crate) fn mirror(&self, repo: &RepoName) -> Result<cerag_git::Repo, String> {
         cerag_git::Repo::open(self.mirror_path(repo)).map_err(err)
     }
 
@@ -975,6 +993,10 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         let now = now_ms();
         if now < ready {
             return Ok(Outcome::Later(Duration::from_millis(ready - now)));
+        }
+        let name = repo.catalog_name();
+        if let Some(wait) = self.held(&name, commit)? {
+            return Ok(wait);
         }
         let mirror = self.mirror(repo)?;
         if !mirror.has_commit(commit) {
@@ -1000,7 +1022,6 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             self.stats.superseded.fetch_add(1, Ordering::Relaxed);
             return Ok(Outcome::Done);
         }
-        let name = repo.catalog_name();
         let previous = self
             .catalog
             .resolve(&name, ref_name)
@@ -1024,7 +1045,35 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         .map_err(err)?;
         self.stats.indexed.fetch_add(1, Ordering::Relaxed);
         self.report_secrets(&name, commit, previous.as_ref(), &report.generation)?;
+        if ref_name == "HEAD" {
+            self.run_canaries(&name, &report.generation);
+        }
         Ok(Outcome::Done)
+    }
+
+    /// Whether index work for `commit` must wait (the repository is paused) or be skipped (the commit
+    /// is poison). Paused work is deferred, not dropped, so the ref falls behind visibly and freshness
+    /// alarms fire (BP-25).
+    fn held(&self, repo: &str, commit: &str) -> Result<Option<Outcome>, String> {
+        if self
+            .catalog
+            .meta(repo, crate::ops::PAUSED)
+            .map_err(err)?
+            .is_some()
+        {
+            self.stats.paused.fetch_add(1, Ordering::Relaxed);
+            return Ok(Some(Outcome::Later(Duration::from_secs(30))));
+        }
+        if self
+            .catalog
+            .meta(repo, &format!("{}{commit}", crate::ops::POISON))
+            .map_err(err)?
+            .is_some()
+        {
+            tracing::info!(repo = %repo, commit = %commit, "skipping a poison commit");
+            return Ok(Some(Outcome::Done));
+        }
+        Ok(None)
     }
 
     /// Reports secrets in files that are new in `generation` (SEC-035).
@@ -1104,6 +1153,9 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         let now = now_ms();
         if now < ready {
             return Ok(Outcome::Later(Duration::from_millis(ready - now)));
+        }
+        if let Some(wait) = self.held(&repo.catalog_name(), head)? {
+            return Ok(wait);
         }
         let mirror = self.mirror(repo)?;
         let pr_ref = self.pr_mirror_ref(repo, number)?;

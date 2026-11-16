@@ -90,6 +90,16 @@ data:
     all_branches = {{ .Values.pipeline.allBranches }}
     max_overlays = {{ .Values.pipeline.maxOverlays | int }}
     coalesce_ms = {{ .Values.pipeline.coalesceMs | int }}
+    {{- if .Values.pipeline.maxRepos }}
+    max_repos = {{ .Values.pipeline.maxRepos | int }}
+    {{- end }}
+    watch_secs = {{ .Values.pipeline.watchSeconds | int }}
+    audit_files = {{ .Values.pipeline.auditFiles | int }}
+
+    [pipeline.freshness]
+    lagging_secs = {{ .Values.pipeline.freshness.laggingSeconds | int }}
+    stale_secs = {{ .Values.pipeline.freshness.staleSeconds | int }}
+    stale_commits = {{ .Values.pipeline.freshness.staleCommits | int }}
     {{- range $i, $c := .Values.connectors }}
 
     [[connector]]

@@ -439,3 +439,55 @@ fn pg_retention_removes_old_rows_and_keeps_each_refs_newest_history() {
     assert!(none.values().all(|n| *n == 0), "{none:?}");
     c.purge().unwrap();
 }
+
+#[test]
+fn pg_observations_and_settings() {
+    let Some(c) = fresh("settings") else { return };
+    conformance::observations_and_settings(&c);
+    c.purge().unwrap();
+}
+
+/// BP-25's exit criterion, measured locally: a faulty extractor's generations rolled back across a
+/// whole tenant. Each repository has a good generation and then a bad one at `HEAD` and a branch.
+#[test]
+fn pg_rollback_across_a_tenant() {
+    use cerag_catalog::migrate::{Selector, rollback};
+    let Some(c) = fresh("tenant-rollback") else { return };
+    let repos = 300;
+    let setup = std::time::Instant::now();
+    for i in 0..repos {
+        let repo = format!("github.com/acme/r{i}");
+        for r in ["HEAD", "refs/heads/release"] {
+            let good = conformance::record(&repo, &format!("{r}-1"), "extractors-v1", 1);
+            let bad = conformance::record(&repo, &format!("{r}-2"), "extractors-v2-bad", 2);
+            c.publish(&good, r, None).unwrap();
+            let v = c.resolve(&repo, r).unwrap().unwrap().version;
+            c.publish(&bad, r, Some(v)).unwrap();
+        }
+    }
+    eprintln!("set up {repos} repositories in {:?}", setup.elapsed());
+    let sel = Selector::Extractor("extractors-v2-bad".into());
+    let t = std::time::Instant::now();
+    let plan = rollback(&c, &[], &sel, true).unwrap();
+    let planned = t.elapsed();
+    assert_eq!(plan.moves.len(), repos * 2);
+    let t = std::time::Instant::now();
+    let done = rollback(&c, &[], &sel, false).unwrap();
+    let applied = t.elapsed();
+    assert_eq!(done.moves.len(), repos * 2);
+    assert!(done.conflicts.is_empty() && done.stuck.is_empty());
+    for i in [0, repos / 2, repos - 1] {
+        let repo = format!("github.com/acme/r{i}");
+        let g = c
+            .generation(&c.resolve(&repo, "HEAD").unwrap().unwrap().generation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(g.extractor_set, "extractors-v1");
+    }
+    eprintln!(
+        "tenant rollback of {} refs in {repos} repositories: plan {planned:?}, apply {applied:?} (target 15 minutes)",
+        repos * 2
+    );
+    assert!(applied < std::time::Duration::from_secs(900));
+    c.purge().unwrap();
+}

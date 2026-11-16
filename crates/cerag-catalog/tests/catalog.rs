@@ -249,3 +249,35 @@ fn gc_keeps_retained_generations_and_sweeps_the_rest() {
         "rollback to the previous generation still works"
     );
 }
+
+/// NFR-034: a release reads the previous release's catalogue. A catalogue at schema version 2 (before
+/// BP-25's repository settings) opens, keeps its generations and refs, and gains the new table.
+#[test]
+fn the_previous_schema_opens_and_upgrades() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("catalog.db");
+    let store = MemoryStore::new();
+    let g = generation(&store, "c1", &[("a.rs", "fn a() {}\n")]);
+    {
+        let c = Catalog::open(&path).unwrap();
+        c.publish(&g, "HEAD", None).unwrap();
+    }
+    // Make it look like the previous release wrote it.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TABLE repo_meta; PRAGMA user_version = 2;")
+            .unwrap();
+    }
+    let c = Catalog::open(&path).unwrap();
+    let st = c.resolve(&g.repo, "HEAD").unwrap().unwrap();
+    assert_eq!(st.generation, g.id);
+    let back = c.generation(&g.id).unwrap().unwrap();
+    assert_eq!(back, g, "records round-trip, checksum included");
+    c.put_meta(&g.repo, "paused", "x").unwrap();
+    assert_eq!(c.meta(&g.repo, "paused").unwrap().as_deref(), Some("x"));
+    // A record serialised without BP-25's fields still reads (and an unquarantined one is unchanged).
+    let json = serde_json::to_string(&g).unwrap();
+    assert!(!json.contains("quarantined"));
+    let parsed: cerag_catalog::GenerationRecord = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed.stats.quarantined, 0);
+}

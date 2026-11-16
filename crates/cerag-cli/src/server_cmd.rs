@@ -78,6 +78,8 @@ pub fn run(args: &[&str]) -> ExitCode {
         opts.max_overlays = p.max_overlays;
         opts.coalesce = std::time::Duration::from_millis(p.coalesce_ms);
         opts.isolation = crate::index_cmd::parse_isolation();
+        opts.max_repos = p.max_repos;
+        opts.freshness = p.freshness;
         let pipeline = Arc::new({
             let mut pl = Pipeline::new(
                 bus.clone(),
@@ -104,8 +106,15 @@ pub fn run(args: &[&str]) -> ExitCode {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let _workers = pipeline.run(stop.clone());
         let _reconciler = pipeline.reconcile_every(
-            repos,
+            repos.clone(),
             std::time::Duration::from_secs(p.reconcile_secs.max(10)),
+            stop.clone(),
+        );
+        // Freshness alarms and the audit sampler (BP-25).
+        let _watch = pipeline.watch_every(
+            repos,
+            std::time::Duration::from_secs(p.watch_secs.max(5)),
+            p.audit_files,
             stop,
         );
         let gateway = cerag_server::gateway::Gateway::new(connectors, bus);

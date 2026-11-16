@@ -269,6 +269,18 @@ CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_log
     FOR EACH STATEMENT EXECUTE FUNCTION audit_append_only();
 ",
     ),
+    (
+        4,
+        "
+CREATE TABLE repo_meta (
+    repo       TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (repo, key)
+);
+",
+    ),
 ];
 
 /// The schema holding a tenant's tables: its namespace (SEC-023).
@@ -688,6 +700,7 @@ impl PgCatalog {
                 "overlay",
                 "gc_root",
                 "artefact",
+                "repo_meta",
                 "repo_access",
                 "repo_reader",
                 "breakglass_grant",
@@ -879,6 +892,67 @@ impl CatalogStore for PgCatalog {
         })
     }
 
+    fn observations_at(&self, repo: &str, ref_name: &str) -> Result<Vec<(String, u64)>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT commit_sha, observed_at FROM ref_observation WHERE repo_id = $1::text::uuid AND ref_name = $2 ORDER BY seq",
+                &[&r, &ref_name],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1) as u64))
+            .collect())
+        })
+    }
+
+    fn put_meta(&self, repo: &str, key: &str, value: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO repo_meta (repo, key, value, updated_at) VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (repo, key) DO UPDATE SET value = $3, updated_at = $4",
+                &[&repo, &key, &value, &(now() as i64)],
+            )
+            .map_err(be)?;
+            Ok(())
+        })
+    }
+
+    fn meta(&self, repo: &str, key: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            Ok(c.query_opt(
+                "SELECT value FROM repo_meta WHERE repo = $1 AND key = $2",
+                &[&repo, &key],
+            )
+            .map_err(be)?
+            .map(|r| r.get(0)))
+        })
+    }
+
+    fn metas(&self, repo: &str, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT key, value FROM repo_meta WHERE repo = $1 AND left(key, length($2)) = $2 ORDER BY key",
+                &[&repo, &prefix],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect())
+        })
+    }
+
+    fn delete_meta(&self, repo: &str, key: &str) -> Result<bool> {
+        self.with(|c| {
+            Ok(c.execute(
+                "DELETE FROM repo_meta WHERE repo = $1 AND key = $2",
+                &[&repo, &key],
+            )
+            .map_err(be)?
+                > 0)
+        })
+    }
+
     fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>> {
         let r = self.repo_id(repo);
         self.with(|c| {
@@ -932,6 +1006,10 @@ impl CatalogStore for PgCatalog {
                 let n = tx.execute(sql, &[&r]).map_err(be)?;
                 out.insert(name.to_string(), n);
             }
+            let n = tx
+                .execute("DELETE FROM repo_meta WHERE repo = $1", &[&repo])
+                .map_err(be)?;
+            out.insert("settings".to_string(), n);
             tx.commit().map_err(be)?;
             Ok(out)
         })

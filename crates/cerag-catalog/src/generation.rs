@@ -31,6 +31,10 @@ pub enum LayerState {
     Ready,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Counts recorded at publication.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stats {
@@ -65,6 +69,9 @@ pub struct Stats {
     /// Files that could not be parsed (worker crash, timeout); they keep their other facts.
     #[serde(default)]
     pub parse_failures: u64,
+    /// Files skipped because their parse failed repeatedly (INC-054). Their other data is kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quarantined: u64,
 }
 
 /// An immutable generation.

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS generation (
@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS artefact (
     updated_at  INTEGER NOT NULL,
     doc         TEXT NOT NULL,
     PRIMARY KEY (repo, kind, number)
+);
+CREATE TABLE IF NOT EXISTS repo_meta (
+    repo        TEXT NOT NULL,
+    key         TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (repo, key)
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS artefact_fts USING fts5(
     repo UNINDEXED, kind UNINDEXED, number UNINDEXED, title, body, tokenize = 'unicode61'
@@ -420,6 +427,63 @@ impl Catalog {
         })
     }
 
+    /// The commits a ref was observed at, with when (Unix seconds), oldest first.
+    pub fn observations_at(&self, repo: &str, ref_name: &str) -> Result<Vec<(String, u64)>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT commit_id, at FROM ref_observation WHERE repo = ?1 AND ref_name = ?2 ORDER BY seq",
+            )?;
+            let rows = stmt
+                .query_map([repo, ref_name], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Sets a repository setting (pause, canaries, quarantine, migrations: BP-25).
+    pub fn put_meta(&self, repo: &str, key: &str, value: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO repo_meta (repo, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (repo, key) DO UPDATE SET value = ?3, updated_at = ?4",
+                params![repo, key, value, now() as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// A repository setting.
+    pub fn meta(&self, repo: &str, key: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT value FROM repo_meta WHERE repo = ?1 AND key = ?2",
+                [repo, key],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+    }
+
+    /// A repository's settings whose keys start with `prefix`, by key.
+    pub fn metas(&self, repo: &str, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT key, value FROM repo_meta WHERE repo = ?1 AND substr(key, 1, length(?2)) = ?2 ORDER BY key",
+            )?;
+            let rows = stmt
+                .query_map([repo, prefix], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Removes a repository setting. Returns whether it existed.
+    pub fn delete_meta(&self, repo: &str, key: &str) -> Result<bool> {
+        self.with(|c| Ok(c.execute("DELETE FROM repo_meta WHERE repo = ?1 AND key = ?2", [repo, key])? > 0))
+    }
+
     /// The commit a ref was last seen at.
     pub fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
         self.with(|c| {
@@ -468,6 +532,7 @@ impl Catalog {
                 ("generations", "DELETE FROM generation WHERE repo = ?1"),
                 ("artefacts", "DELETE FROM artefact WHERE repo = ?1"),
                 ("artefact_index", "DELETE FROM artefact_fts WHERE repo = ?1"),
+                ("settings", "DELETE FROM repo_meta WHERE repo = ?1"),
             ] {
                 let n = tx.execute(sql, [repo])?;
                 out.insert(table.to_string(), n as u64);

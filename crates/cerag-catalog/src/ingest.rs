@@ -31,6 +31,29 @@ pub const SCAN_SEGMENT: &str = "classify.scan";
 /// Segment name for a blob's facts in [`FileRecord::segments`] (BP-08).
 pub const FACTS_SEGMENT: &str = "facts";
 
+/// Segment name for a file whose parse failed repeatedly and is skipped (INC-054). Its key names the
+/// failure marker; the file keeps its scan and classification.
+pub const QUARANTINE_SEGMENT: &str = "quarantined";
+
+/// A file is quarantined after this many failed parses of the same blob with the same extractor.
+pub const QUARANTINE_AFTER: u32 = 2;
+
+/// A recorded parse failure (INC-054).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParseFailure {
+    /// The path it failed at.
+    pub path: String,
+    /// Which attempt.
+    pub attempt: u32,
+    /// The error, one line.
+    pub error: String,
+}
+
+/// The key of the `attempt`-th failure marker for a facts segment key.
+pub fn failure_key(facts: &SegmentKey, attempt: u32) -> SegmentKey {
+    SegmentKey::derive(&facts.to_hex(), "facts", "parse.failure", attempt, "")
+}
+
 /// Parse jobs are run in batches of at most this many bytes or files.
 const PARSE_BATCH_BYTES: usize = 32 << 20;
 const PARSE_BATCH_FILES: usize = 256;
@@ -79,6 +102,19 @@ impl ParseBatch {
                     if warnings.len() < 100 {
                         warnings.push(format!("{}: not parsed: {e}", files[i].0));
                     }
+                    // Record the attempt; after QUARANTINE_AFTER the file is skipped (INC-054).
+                    let attempt = (1..=QUARANTINE_AFTER)
+                        .find(|n| !store.contains(&failure_key(&key, *n)).unwrap_or(true))
+                        .unwrap_or(QUARANTINE_AFTER);
+                    let error = e.to_string();
+                    store.put(
+                        &failure_key(&key, attempt),
+                        &ParseFailure {
+                            path: files[i].0.clone(),
+                            attempt,
+                            error: error.lines().next().unwrap_or("").chars().take(200).collect(),
+                        },
+                    )?;
                 }
             }
         }
@@ -505,8 +541,14 @@ pub(crate) fn process_entries<S: SegmentStore>(
                 );
                 *stats.languages.entry(name.clone()).or_default() += 1;
                 language = Some(name);
+                let quarantine = failure_key(&key, QUARANTINE_AFTER);
                 if store.contains(&key)? {
                     segments.push((FACTS_SEGMENT.to_string(), key));
+                } else if store.contains(&quarantine)? {
+                    // Failed repeatedly: skipped, with a visible marker; never blocks publication.
+                    stats.quarantined += 1;
+                    segments.push((QUARANTINE_SEGMENT.to_string(), quarantine));
+                    segments.sort();
                 } else {
                     let mut bytes = match fresh.take().or(head) {
                         Some(b) => b,
