@@ -62,6 +62,17 @@ pub trait CatalogStore: Send + Sync {
     fn metas(&self, repo: &str, prefix: &str) -> Result<Vec<(String, String)>>;
     /// Removes a repository setting; whether it existed.
     fn delete_meta(&self, repo: &str, key: &str) -> Result<bool>;
+    /// Replaces a repository's package records from one source (BP-26, INC-040).
+    fn put_packages(
+        &self,
+        repo: &str,
+        source: crate::packages::Source,
+        recs: &[crate::packages::PackageRecord],
+    ) -> Result<()>;
+    /// Every record of a package: all versions, repositories and sources.
+    fn packages(&self, ecosystem: &str, name: &str) -> Result<Vec<crate::packages::PackageRecord>>;
+    /// A repository's package records.
+    fn repo_packages(&self, repo: &str) -> Result<Vec<crate::packages::PackageRecord>>;
     /// Deletes everything held for a repository (SEC-064); rows removed per table.
     fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>>;
     /// Stores a pull request or issue unless a newer version is stored; returns whether it was written.
@@ -313,6 +324,20 @@ impl CatalogStore for Catalog {
     fn delete_meta(&self, repo: &str, key: &str) -> Result<bool> {
         Catalog::delete_meta(self, repo, key)
     }
+    fn put_packages(
+        &self,
+        repo: &str,
+        source: crate::packages::Source,
+        recs: &[crate::packages::PackageRecord],
+    ) -> Result<()> {
+        Catalog::put_packages(self, repo, source, recs)
+    }
+    fn packages(&self, ecosystem: &str, name: &str) -> Result<Vec<crate::packages::PackageRecord>> {
+        Catalog::packages(self, ecosystem, name)
+    }
+    fn repo_packages(&self, repo: &str) -> Result<Vec<crate::packages::PackageRecord>> {
+        Catalog::repo_packages(self, repo)
+    }
     fn delete_ref(&self, repo: &str, ref_name: &str) -> Result<bool> {
         Catalog::delete_ref(self, repo, ref_name)
     }
@@ -454,6 +479,73 @@ pub mod conformance {
         s.purge_repo("m").unwrap();
         assert!(s.metas("m", "").unwrap().is_empty());
         assert_eq!(s.metas("other", "").unwrap().len(), 1);
+    }
+
+    /// The package catalogue (BP-26): records replace per repository and source, look up by
+    /// ecosystem and name, and go with the repository when it is purged.
+    pub fn package_catalogue(s: &dyn CatalogStore) {
+        use crate::packages::{PackageRecord, Source};
+        let r = |repo: &str, name: &str, version: &str, source: Source| PackageRecord {
+            ecosystem: "npm".into(),
+            name: name.into(),
+            version: version.into(),
+            repo: repo.into(),
+            commit: format!("{repo}-{version}"),
+            generation: (source == Source::Manifest).then(|| format!("g-{repo}")),
+            root: "ui".into(),
+            source,
+        };
+        s.put_packages(
+            "lib",
+            Source::Manifest,
+            &[
+                r("lib", "@acme/ui", "3.1.0", Source::Manifest),
+                r("lib", "left-pad", "1.0.0", Source::Manifest),
+            ],
+        )
+        .unwrap();
+        s.put_packages(
+            "lib",
+            Source::Tag,
+            &[
+                r("lib", "@acme/ui", "3.0.0", Source::Tag),
+                r("lib", "@acme/ui", "2.9.0", Source::Tag),
+            ],
+        )
+        .unwrap();
+        s.put_packages(
+            "fork",
+            Source::Manifest,
+            &[r("fork", "@acme/ui", "3.1.0", Source::Manifest)],
+        )
+        .unwrap();
+        let mut got = s.packages("npm", "@acme/ui").unwrap();
+        got.sort_by(|a, b| (&a.repo, &a.version).cmp(&(&b.repo, &b.version)));
+        assert_eq!(
+            got.iter()
+                .map(|p| (p.repo.as_str(), p.version.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("fork", "3.1.0"),
+                ("lib", "2.9.0"),
+                ("lib", "3.0.0"),
+                ("lib", "3.1.0")
+            ]
+        );
+        let m = got
+            .iter()
+            .find(|p| p.repo == "lib" && p.version == "3.1.0")
+            .unwrap();
+        assert_eq!(m, &r("lib", "@acme/ui", "3.1.0", Source::Manifest));
+        assert!(s.packages("cargo", "@acme/ui").unwrap().is_empty());
+        // Replacing one source leaves the others.
+        s.put_packages("lib", Source::Tag, &[r("lib", "@acme/ui", "3.0.0", Source::Tag)])
+            .unwrap();
+        assert_eq!(s.packages("npm", "@acme/ui").unwrap().len(), 3);
+        assert_eq!(s.repo_packages("lib").unwrap().len(), 3);
+        s.purge_repo("lib").unwrap();
+        assert!(s.repo_packages("lib").unwrap().is_empty());
+        assert_eq!(s.packages("npm", "@acme/ui").unwrap().len(), 1);
     }
 
     /// Purging one repository removes its refs, history, observations, generations, pins and

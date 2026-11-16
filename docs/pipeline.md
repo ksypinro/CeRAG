@@ -145,6 +145,15 @@ which catches lost webhooks.
 - A watcher checks freshness and samples files for the audit.
 See `docs/operations.md`.
 
+**Fleet (BP-26).**
+- A bulk change (thousands of files, or a large share of the tree) is indexed lexical layer first, with
+  progress recorded as `bulk:<commit>`.
+- Each `HEAD` publish updates the package catalogue from manifests, tags and registry metadata.
+- Under backpressure, backfill-priority work waits; permission changes and deletions never do.
+- Index work draws from the tenant's indexing quota.
+- A pull request's overlay pre-warms query nodes.
+See `docs/fleet.md`.
+
 **Permissions and deletion (BP-24).** *Access* re-reads who may read a repository and mirrors it;
 *forget* deletes everything derived from a repository. See `docs/access-control.md`.
 

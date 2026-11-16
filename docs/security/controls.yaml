@@ -319,6 +319,16 @@ controls:
     test: crates/cerag-authz/src/access.rs::operators_need_a_grant_and_services_their_list
     abuse_cases: [AC-03]
 
+  - id: C-39
+    title: Federated queries apply the caller's read scope at the front and again in every shard; node calls are authenticated; declared scope is never widened
+    requirements: [INC-043, INC-045, SEC-022]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-26
+    status: implemented
+    test: crates/cerag-server/tests/fleet.rs::each_node_checks_access_itself
+    abuse_cases: [AC-03]
+
   - id: C-40
     title: Independent verification from a fresh checkout with base-branch configuration; secret gate on diff and messages
     requirements: [VER-001, VER-002, VER-041]
@@ -458,3 +468,23 @@ controls:
     status: implemented
     test: crates/cerag-cli/tests/daemon.rs::one_daemon_per_home_with_a_private_socket
     abuse_cases: [AC-21]
+
+  - id: C-55
+    title: Per-tenant and per-user query quotas, indexing quotas, run caps and backpressure that sheds backfill before fresh work
+    requirements: [INC-082, INC-083, SEC-052]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-26
+    status: implemented
+    test: crates/cerag-server/src/fleet/quota.rs::a_user_cannot_take_the_tenants_share
+    abuse_cases: [AC-20]
+
+  - id: C-56
+    title: A deployment refuses a tenant, object storage, catalogue, node or provider declared outside its region
+    requirements: [SEC-062]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-26
+    status: implemented
+    test: crates/cerag-server/src/config.rs::fleet_and_residency_parse_and_are_checked
+    abuse_cases: [AC-10]

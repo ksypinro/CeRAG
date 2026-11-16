@@ -14,4 +14,7 @@ pub mod tokenize;
 pub mod trigram;
 
 pub use index::{DocMeta, LEX_VERSION, LexDoc, Shard, ShardBuilder, SymbolEntry, lex_doc};
-pub use search::{Filters, Hit, Limits, Mode, SearchError, SearchResult, TextSource, grep, ranked, symbols};
+pub use search::{
+    Filters, Hit, Limits, Mode, SearchError, SearchResult, SymbolQuery, TextSource, grep, ranked, symbols,
+    symbols_with,
+};

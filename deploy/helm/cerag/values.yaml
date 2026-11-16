@@ -64,8 +64,8 @@ retention:
 governance:
   pseudonymSecret: ""
 
-# MCP over HTTP as an OAuth 2.1 resource server (BP-24). Query nodes that serve from server storage
-# are not built yet; this renders the [auth] section for `cerag mcp --http --config`.
+# MCP over HTTP as an OAuth 2.1 resource server (BP-24). This renders the [auth] section for
+# `cerag mcp --http --config`; query nodes (BP-26) resolve permissions per shard when it is enabled.
 auth:
   enabled: false
   resource: ""            # https://cerag.example.com/mcp, the audience tokens must name
@@ -102,6 +102,49 @@ pipeline:
   service:
     port: 8080
   resources: {}
+
+# Query nodes (BP-26): a StatefulSet of `cerag server node`, serving shards from object storage
+# through the cold tier on local disk. Nodes authenticate calls with a shared key (at least 32
+# bytes) from a Secret. Calls between nodes are plain HTTP inside the cluster: run a service mesh
+# with mutual TLS (allow_plaintext is rendered for that reason).
+fleet:
+  enabled: false
+  nodes: 3
+  replicas: 2
+  deadlineMs: 2000
+  port: 7443
+  keySecret:
+    name: cerag-node-key
+    key: key
+  # The cold tier on each node: an NVMe-backed volume.
+  cold:
+    sizeLimit: 200Gi
+    diskBytes: 193273528320
+    namespaceBytes: 21474836480
+    memoryBytes: 8589934592
+  quotas:
+    tenantQueriesPerMin: 60000
+    userQueriesPerMin: 1200
+    tenantIndexPerMin: 6000
+    runsPerTenant: 100
+  # Queue depth and lag (seconds) above which backfill, then precise indexing, then embeddings wait.
+  backpressure:
+    shedBackfill: [2000, 120]
+    delayPrecise: [5000, 300]
+    delayEmbeddings: [10000, 600]
+  bulk:
+    minFiles: 5000
+    minShare: 0.3
+  resources: {}
+
+# Residency (SEC-062): the deployment refuses to start when the tenant, object storage, the
+# catalogue, a node or a provider is declared outside this region.
+residency:
+  enabled: false
+  catalogRegion: ""
+  providers: []
+  # - name: self-hosted
+  #   region: eu-west-1
 
 # Code hosts. Secrets are read from Kubernetes Secrets as environment variables.
 connectors: []

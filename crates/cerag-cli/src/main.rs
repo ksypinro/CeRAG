@@ -18,6 +18,7 @@ mod daemon_cmd;
 mod debug_cmd;
 mod doctor_cmd;
 mod explain_cmd;
+mod fleet_cmd;
 mod graph_cmd;
 mod index_cmd;
 mod issues_cmd;
@@ -61,6 +62,10 @@ Commands:
   server admin status|pause|resume|reindex|rollback|canary|audit|migrate --config FILE ...
                  Operate the index: watermarks, pause, re-index, rollback by version, canaries,
                  the audit sampler, side-by-side migrations (BP-25)
+  server node --config FILE
+                 Serve this process's query node: shards from object storage through the cold tier (BP-26)
+  server fleet status|packages|capacity ...
+                 The shard map, the package catalogue (sync, find) and the capacity model (BP-26)
   server audit verify|export --config FILE [--after SEQ] [--out FILE]
                  Check the audit log's hash chain, or export it as JSON Lines
   server delete repo NAME|tenant --config FILE --yes [--audit-export FILE]
@@ -229,6 +234,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["server", "keys", op, rest @ ..] => server_cmd::keys(op, rest),
         ["server", "audit", op, rest @ ..] => server_cmd::audit(op, rest),
         ["server", "admin", rest @ ..] => admin_cmd::admin(rest),
+        ["server", "node", rest @ ..] => fleet_cmd::node(rest),
+        ["server", "fleet", rest @ ..] => fleet_cmd::fleet(rest),
         ["server", "delete", what, rest @ ..] => server_cmd::delete(what, rest),
         ["server", "break-glass", op, rest @ ..] => server_cmd::break_glass(op, rest),
         ["mcp", "--http", rest @ ..] => tools_cmd::mcp_http(rest),

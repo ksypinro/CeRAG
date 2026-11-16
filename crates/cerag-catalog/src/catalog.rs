@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS generation (
@@ -66,6 +66,19 @@ CREATE TABLE IF NOT EXISTS repo_meta (
     updated_at  INTEGER NOT NULL,
     PRIMARY KEY (repo, key)
 );
+CREATE TABLE IF NOT EXISTS package (
+    ecosystem   TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    version     TEXT NOT NULL,
+    repo        TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    commit_id   TEXT NOT NULL,
+    generation  TEXT,
+    root        TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (ecosystem, name, version, repo, source)
+);
+CREATE INDEX IF NOT EXISTS package_repo ON package(repo, source);
 CREATE VIRTUAL TABLE IF NOT EXISTS artefact_fts USING fts5(
     repo UNINDEXED, kind UNINDEXED, number UNINDEXED, title, body, tokenize = 'unicode61'
 );
@@ -484,6 +497,83 @@ impl Catalog {
         self.with(|c| Ok(c.execute("DELETE FROM repo_meta WHERE repo = ?1 AND key = ?2", [repo, key])? > 0))
     }
 
+    /// Replaces a repository's package records from one source (BP-26).
+    pub fn put_packages(
+        &self,
+        repo: &str,
+        source: crate::packages::Source,
+        recs: &[crate::packages::PackageRecord],
+    ) -> Result<()> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "DELETE FROM package WHERE repo = ?1 AND source = ?2",
+                [repo, source.as_str()],
+            )?;
+            for r in recs {
+                tx.execute(
+                    "INSERT OR REPLACE INTO package
+                     (ecosystem, name, version, repo, source, commit_id, generation, root, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        r.ecosystem,
+                        r.name,
+                        r.version,
+                        repo,
+                        source.as_str(),
+                        r.commit,
+                        r.generation,
+                        r.root,
+                        now() as i64
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    fn package_rows(&self, sql: &str, args: &[&str]) -> Result<Vec<crate::packages::PackageRecord>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(sql)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+                    let source: String = r.get(4)?;
+                    Ok(crate::packages::PackageRecord {
+                        ecosystem: r.get(0)?,
+                        name: r.get(1)?,
+                        version: r.get(2)?,
+                        repo: r.get(3)?,
+                        source: crate::packages::Source::parse(&source)
+                            .unwrap_or(crate::packages::Source::Registry),
+                        commit: r.get(5)?,
+                        generation: r.get(6)?,
+                        root: r.get(7)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Every record of a package.
+    pub fn packages(&self, ecosystem: &str, name: &str) -> Result<Vec<crate::packages::PackageRecord>> {
+        self.package_rows(
+            "SELECT ecosystem, name, version, repo, source, commit_id, generation, root FROM package
+             WHERE ecosystem = ?1 AND name = ?2 ORDER BY repo, version, source",
+            &[ecosystem, name],
+        )
+    }
+
+    /// A repository's package records.
+    pub fn repo_packages(&self, repo: &str) -> Result<Vec<crate::packages::PackageRecord>> {
+        self.package_rows(
+            "SELECT ecosystem, name, version, repo, source, commit_id, generation, root FROM package
+             WHERE repo = ?1 ORDER BY ecosystem, name, version, source",
+            &[repo],
+        )
+    }
+
     /// The commit a ref was last seen at.
     pub fn latest_observation(&self, repo: &str, ref_name: &str) -> Result<Option<String>> {
         self.with(|c| {
@@ -533,6 +623,7 @@ impl Catalog {
                 ("artefacts", "DELETE FROM artefact WHERE repo = ?1"),
                 ("artefact_index", "DELETE FROM artefact_fts WHERE repo = ?1"),
                 ("settings", "DELETE FROM repo_meta WHERE repo = ?1"),
+                ("packages", "DELETE FROM package WHERE repo = ?1"),
             ] {
                 let n = tx.execute(sql, [repo])?;
                 out.insert(table.to_string(), n as u64);

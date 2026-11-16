@@ -117,3 +117,52 @@ data:
     webhook_secret_env = "CERAG_CONNECTOR_{{ $i }}_WEBHOOK_SECRET"
     {{- end }}
     {{- end }}
+    {{- if .Values.fleet.enabled }}
+
+    [fleet]
+    listen = "0.0.0.0:{{ .Values.fleet.port }}"
+    key_env = "CERAG_NODE_KEY"
+    replicas = {{ .Values.fleet.replicas | int }}
+    deadline_ms = {{ .Values.fleet.deadlineMs | int }}
+    {{- range $i, $_ := until (int .Values.fleet.nodes) }}
+
+    [[fleet.nodes]]
+    name = "{{ $.Release.Name }}-node-{{ $i }}"
+    url = "http://{{ $.Release.Name }}-node-{{ $i }}.{{ $.Release.Name }}-node.{{ $.Release.Namespace }}.svc:{{ $.Values.fleet.port }}"
+    region = {{ $.Values.tenant.region | quote }}
+    allow_plaintext = true
+    {{- end }}
+
+    [fleet.cold]
+    dir = "/var/lib/cerag/cold"
+    disk_bytes = {{ .Values.fleet.cold.diskBytes | int64 }}
+    namespace_bytes = {{ .Values.fleet.cold.namespaceBytes | int64 }}
+    memory_bytes = {{ .Values.fleet.cold.memoryBytes | int64 }}
+
+    [fleet.quotas]
+    tenant_queries_per_min = {{ .Values.fleet.quotas.tenantQueriesPerMin | int }}
+    user_queries_per_min = {{ .Values.fleet.quotas.userQueriesPerMin | int }}
+    tenant_index_per_min = {{ .Values.fleet.quotas.tenantIndexPerMin | int }}
+    runs_per_tenant = {{ .Values.fleet.quotas.runsPerTenant | int }}
+
+    [fleet.backpressure]
+    shed_backfill = [{{ index .Values.fleet.backpressure.shedBackfill 0 | int }}, {{ index .Values.fleet.backpressure.shedBackfill 1 | int }}]
+    delay_precise = [{{ index .Values.fleet.backpressure.delayPrecise 0 | int }}, {{ index .Values.fleet.backpressure.delayPrecise 1 | int }}]
+    delay_embeddings = [{{ index .Values.fleet.backpressure.delayEmbeddings 0 | int }}, {{ index .Values.fleet.backpressure.delayEmbeddings 1 | int }}]
+
+    [fleet.bulk]
+    min_files = {{ .Values.fleet.bulk.minFiles | int }}
+    min_share = {{ .Values.fleet.bulk.minShare }}
+    {{- end }}
+    {{- if .Values.residency.enabled }}
+
+    [residency]
+    region = {{ .Values.tenant.region | quote }}
+    catalog_region = {{ .Values.residency.catalogRegion | quote }}
+    {{- range .Values.residency.providers }}
+
+    [[residency.providers]]
+    name = {{ .name | quote }}
+    region = {{ .region | quote }}
+    {{- end }}
+    {{- end }}

@@ -14,15 +14,19 @@
 //!   reconciliation (BP-23).
 //!
 //! - [`governance`]: deletion reports, tenant deletion and retention (BP-24).
+//! - [`ops`]: freshness, canaries, poison inputs, pause and quotas (BP-25).
+//! - [`fleet`]: sharding and fan-out, the cold tier and hot sets, federation across repositories,
+//!   backpressure, quotas, bulk changes, residency and the capacity model (BP-26).
 //!
 //! Permissions are mirrored by the pipeline into the catalogue ([`cerag_authz::AuthzStore`] on
 //! [`pg::PgCatalog`]), which also holds the audit log (BP-24). Query nodes serving from server
-//! storage and the admin API arrive with BP-25 to BP-27.
+//! storage are [`fleet::node`] (BP-26); the admin API is the CLI (BP-25).
 
 pub mod bus;
 pub mod cache;
 pub mod config;
 pub mod crypt;
+pub mod fleet;
 pub mod gateway;
 pub mod governance;
 pub mod jetstream;

@@ -625,11 +625,39 @@ pub fn ingest_into<S: SegmentStore>(
     })
 }
 
+/// The first step of a bulk change (BP-26, INC-084): publishes the revision with its lexical layer
+/// ready and its graph layer pending, skipping the link step. A following [`ingest_into`] of the same
+/// revision reuses the lexical shards and adds the graph.
+pub fn ingest_lexical_first<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::store::CatalogStore,
+    opts: &IngestOptions,
+) -> Result<IngestReport> {
+    ingest_stage(repo, store, catalog, opts, true, |rec, expect| {
+        catalog.publish(rec, &opts.ref_name, expect)
+    })
+}
+
 fn ingest_core<S: SegmentStore>(
     repo: &Repo,
     store: &S,
     catalog: &dyn crate::store::CatalogStore,
     opts: &IngestOptions,
+    publish: impl FnOnce(
+        &GenerationRecord,
+        Option<i64>,
+    ) -> std::result::Result<crate::catalog::RefState, crate::catalog::CatalogError>,
+) -> Result<IngestReport> {
+    ingest_stage(repo, store, catalog, opts, false, publish)
+}
+
+fn ingest_stage<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::store::CatalogStore,
+    opts: &IngestOptions,
+    lexical_only: bool,
     publish: impl FnOnce(
         &GenerationRecord,
         Option<i64>,
@@ -670,7 +698,14 @@ fn ingest_core<S: SegmentStore>(
         layers: {
             let mut l = manifest_only_layers();
             l.insert("facts".into(), crate::generation::LayerState::Ready);
-            l.insert("graph".into(), crate::generation::LayerState::Ready);
+            l.insert(
+                "graph".into(),
+                if lexical_only {
+                    crate::generation::LayerState::Pending
+                } else {
+                    crate::generation::LayerState::Ready
+                },
+            );
             l
         },
         extractor_set: format!(
@@ -690,13 +725,25 @@ fn ingest_core<S: SegmentStore>(
         .clone()
         .with_indexes(BTreeMap::from([("lexical".to_string(), Vec::new())]));
     let existing = catalog.generation(&probe.id)?;
-    let shards = match &existing {
-        Some(e) if e.indexes.contains_key("lexical") => e.indexes["lexical"].clone(),
+    // A lexical-first generation of the same tree at the ref (a bulk change's first step) has them too.
+    let staged = current
+        .as_ref()
+        .and_then(|s| catalog.generation(&s.generation).ok().flatten())
+        .filter(|g| {
+            g.commit == commit
+                && g.root_manifest == rec.root_manifest
+                && g.extractor_set == rec.extractor_set
+                && g.indexes.contains_key("lexical")
+        });
+    let shards = match (&existing, &staged) {
+        (Some(e), _) if e.indexes.contains_key("lexical") => e.indexes["lexical"].clone(),
+        (_, Some(g)) => g.indexes["lexical"].clone(),
         _ => build_shards(store, lexical_inputs)?,
     };
     // The graph layer (BP-14): reused from an identical generation, else linked (incrementally).
     let mut graph_report = None;
     let graph: Vec<(String, Vec<String>)> = match &existing {
+        _ if lexical_only => Vec::new(),
         Some(e) if e.indexes.contains_key(crate::graph::GRAPH_INDEX) => [
             crate::graph::GRAPH_INDEX,
             crate::graph::GRAPH_CACHE_INDEX,

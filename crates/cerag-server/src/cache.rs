@@ -117,6 +117,11 @@ impl<S: SegmentStore> CachedStore<S> {
         }
     }
 
+    /// Whether `key` is held on local disk (it may still fail verification when read).
+    pub fn is_cached(&self, key: &SegmentKey) -> bool {
+        self.path(key).is_file()
+    }
+
     /// Bytes the cache holds.
     pub fn size(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)

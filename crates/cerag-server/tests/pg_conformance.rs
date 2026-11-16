@@ -441,6 +441,13 @@ fn pg_retention_removes_old_rows_and_keeps_each_refs_newest_history() {
 }
 
 #[test]
+fn pg_package_catalogue() {
+    let Some(c) = fresh("packages") else { return };
+    conformance::package_catalogue(&c);
+    c.purge().unwrap();
+}
+
+#[test]
 fn pg_observations_and_settings() {
     let Some(c) = fresh("settings") else { return };
     conformance::observations_and_settings(&c);

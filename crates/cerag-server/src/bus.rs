@@ -110,6 +110,11 @@ pub trait Bus: Send + Sync {
     fn nak(&self, d: &Delivered, delay: Duration) -> Result<(), BusError>;
     /// Give up on this message: never deliver again, and do not count it as handled.
     fn term(&self, d: &Delivered) -> Result<(), BusError>;
+    /// Messages held by a stream, when the bus can tell (backpressure, BP-26).
+    fn depth(&self, stream: &str) -> Result<Option<u64>, BusError> {
+        let _ = stream;
+        Ok(None)
+    }
 }
 
 /// Whether a NATS subject matches a pattern with `*` (one token) and `>` (one or more tokens).
@@ -434,6 +439,10 @@ impl Bus for MemoryBus {
                 s.msgs.remove(&seq);
             }
         })
+    }
+
+    fn depth(&self, stream: &str) -> Result<Option<u64>, BusError> {
+        Ok(Some(self.len(stream) as u64))
     }
 }
 

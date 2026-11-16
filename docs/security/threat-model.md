@@ -87,14 +87,14 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 |---|---|---|---|---|---|---|
 | 1 | AC-01 | Instructions hidden in a comment, README or issue make an agent run commands that read credentials and send them out | B2, B3, B4 | 3 | 3 | C-01, C-02, C-10, C-11, C-12, C-20 |
 | 2 | AC-02 | A malicious test or build script exfiltrates secrets or credentials during verification or an agent run | B4 | 3 | 3 | C-10, C-11, C-12, C-13 |
-| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38 |
+| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38, C-39 |
 | 4 | AC-04 | A poisoned `AGENTS.md` or rules file in a pull request rewrites the agent's instructions | B2 | 3 | 2 | C-03, C-04 |
 | 5 | AC-05 | An agent adds a hallucinated or typosquatted package that an attacker registered | B4, B5 | 3 | 3 | C-14, C-41 |
 | 6 | AC-06 | An agent weakens or deletes tests to make a change pass, and the change is merged | B5 | 3 | 2 | C-40, C-42 |
 | 7 | AC-07 | Injected text becomes a branch name, registry URL or link in a pull request description | B3, B5 | 2 | 2 | C-21, C-22 |
 | 8 | AC-08 | Repository content tries to escape the sandbox through symlinks, kernel bugs or the metadata endpoint | B4 | 2 | 3 | C-10, C-11, C-15 |
 | 9 | AC-09 | Secrets committed to a repository leak through search results, embeddings, logs or prompts | B1, B2, B7 | 3 | 2 | C-05, C-06, C-50 |
-| 10 | AC-10 | Code from a repository marked "no external processing" is sent to a model provider | B7 | 2 | 3 | C-50, C-51 |
+| 10 | AC-10 | Code from a repository marked "no external processing" is sent to a model provider | B7 | 2 | 3 | C-50, C-51, C-56 |
 | 11 | AC-11 | A hostile repository (hooks, filter drivers, symlinks, path traversal, huge files) attacks the indexer | B1 | 2 | 2 | C-07, C-08, C-09 |
 | 12 | AC-12 | Revoked access still reads code through a stale permission cache | B6 | 2 | 2 | C-31 |
 | 13 | AC-13 | A third-party MCP server changes its tool descriptions after approval to inject instructions | B2, B3 | 2 | 2 | C-23 |
@@ -104,7 +104,7 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 | 17 | AC-17 | An agent is talked into acting outside the repository, for example commenting on issues or calling services | B3 | 2 | 2 | C-20, C-25 |
 | 18 | AC-18 | A merged agent change is harmful and cannot be traced or reverted | B5 | 1 | 3 | C-37, C-44, C-45 |
 | 19 | AC-19 | Index poisoning makes crafted files rank first for common queries | B2 | 2 | 1 | C-01, C-34 |
-| 20 | AC-20 | Pathological queries or inputs exhaust shared resources | B1, B6 | 2 | 1 | C-08, C-35 |
+| 20 | AC-20 | Pathological queries or inputs exhaust shared resources | B1, B6 | 2 | 1 | C-08, C-35, C-55 |
 | 21 | AC-21 | Another account on a shared machine reads indexed code through the daemon's socket | B8 | 1 | 2 | C-54 |
 | 22 | AC-22 | A tampered, replayed or wrong-platform binary is installed through the update channel | B8 | 1 | 3 | C-53 |
 
@@ -138,7 +138,7 @@ Category names follow the December 2025 publication.
 | ASI05 Unexpected code execution | C-07, C-10, C-11 | BP-06, BP-36, BP-37 |
 | ASI06 Memory and context poisoning | C-01, C-24, C-34 | BP-03, BP-34 |
 | ASI07 Insecure inter-agent communication | C-26 | BP-43 |
-| ASI08 Cascading failures | C-35, C-48 | BP-26, BP-45 |
+| ASI08 Cascading failures | C-35, C-48, C-55 | BP-26, BP-45 |
 | ASI09 Human-agent trust exploitation | C-42, C-43, C-44 | BP-40, BP-45 |
 | ASI10 Rogue agents | C-20, C-45, C-48 | BP-40, BP-45 |
 
