@@ -73,9 +73,23 @@ fn split_root_cert(url: &str) -> (String, Option<String>) {
 /// `prefer` becomes `require`); loopback hosts and Unix sockets use TLS when the server offers it.
 /// The server certificate is always verified, against the platform's roots and `sslrootcert`.
 pub fn client(url: &str) -> Result<Client> {
+    client_in(url, None)
+}
+
+/// [`client`] with `search_path` set to one schema: the tenant's namespace (SEC-023).
+pub fn client_in(url: &str, schema: Option<&str>) -> Result<Client> {
     use postgres::config::{Host, SslMode};
     let (url, ca) = split_root_cert(url);
     let mut config: postgres::Config = url.parse().map_err(be)?;
+    if let Some(schema) = schema {
+        if !schema
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(CatalogError::Backend(format!("invalid schema name {schema:?}")));
+        }
+        config.options(&format!("-c search_path={schema}"));
+    }
     let remote = config.get_hosts().iter().any(|h| match h {
         Host::Tcp(name) => !crate::tls::is_loopback(name),
         #[allow(unreachable_patterns)]
@@ -212,7 +226,56 @@ CREATE TABLE artefact (
 CREATE INDEX artefact_search ON artefact USING GIN (search);
 ",
     ),
+    (
+        3,
+        "
+CREATE TABLE repo_access (
+    repo       TEXT PRIMARY KEY,
+    host       TEXT NOT NULL,
+    owner      TEXT NOT NULL,
+    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'authenticated', 'private')),
+    synced_at  BIGINT NOT NULL
+);
+CREATE INDEX repo_access_owner ON repo_access (host, lower(owner));
+CREATE TABLE repo_reader (
+    repo  TEXT NOT NULL REFERENCES repo_access ON DELETE CASCADE,
+    login TEXT NOT NULL,
+    PRIMARY KEY (repo, login)
+);
+CREATE INDEX repo_reader_login ON repo_reader (login);
+CREATE SEQUENCE access_epoch;
+CREATE TABLE breakglass_grant (
+    id         TEXT PRIMARY KEY,
+    operator   TEXT NOT NULL,
+    repos      JSONB NOT NULL,
+    reason     TEXT NOT NULL,
+    granted_by TEXT NOT NULL,
+    expires_at BIGINT NOT NULL
+);
+CREATE TABLE audit_log (
+    seq    BIGINT PRIMARY KEY,
+    at_ms  BIGINT NOT NULL,
+    record JSONB NOT NULL,
+    hash   TEXT NOT NULL
+);
+CREATE FUNCTION audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only';
+END
+$$;
+CREATE TRIGGER audit_no_change BEFORE UPDATE OR DELETE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION audit_append_only();
+CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_log
+    FOR EACH STATEMENT EXECUTE FUNCTION audit_append_only();
+",
+    ),
 ];
+
+/// The schema holding a tenant's tables: its namespace (SEC-023).
+pub fn schema_name(tenant: &str) -> String {
+    let id = uuid_of(&["tenant", tenant]).replace('-', "");
+    format!("cerag_t_{}", &id[..20])
+}
 
 /// A UUID derived from a name, so the same tenant or repository always gets the same ID.
 pub fn uuid_of(parts: &[&str]) -> String {
@@ -273,6 +336,7 @@ pub fn migrate(client: &mut Client) -> Result<i32> {
 pub struct PgCatalog {
     url: String,
     tenant: String,
+    schema: String,
     pool: Mutex<Vec<Client>>,
 }
 
@@ -294,9 +358,23 @@ pub struct Tenant {
 }
 
 impl PgCatalog {
-    /// Connects, migrates, and registers the tenant if it is new.
+    /// Connects, creates the tenant's schema and migrates it, and registers the tenant if it is new.
+    ///
+    /// Each tenant's tables live in a schema of their own, and every connection's `search_path` names
+    /// only that schema: a tenant is selected by choosing its namespace, never by a filter
+    /// expression (SEC-023). Queries still carry the tenant's ID as well.
     pub fn connect(url: &str, tenant: &Tenant) -> Result<Self> {
-        let mut c = client(url)?;
+        let schema = schema_name(&tenant.name);
+        {
+            let mut admin = client(url)?;
+            let mut tx = admin.transaction().map_err(be)?;
+            tx.execute("SELECT pg_advisory_xact_lock(7300001)", &[])
+                .map_err(be)?;
+            tx.batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"))
+                .map_err(be)?;
+            tx.commit().map_err(be)?;
+        }
+        let mut c = client_in(url, Some(&schema))?;
         migrate(&mut c)?;
         let id = uuid_of(&["tenant", &tenant.name]);
         c.execute(
@@ -307,8 +385,14 @@ impl PgCatalog {
         Ok(Self {
             url: url.to_string(),
             tenant: id,
+            schema,
             pool: Mutex::new(vec![c]),
         })
+    }
+
+    /// The tenant's schema.
+    pub fn schema(&self) -> &str {
+        &self.schema
     }
 
     /// The tenant's ID.
@@ -320,7 +404,7 @@ impl PgCatalog {
         let taken = self.pool.lock().unwrap_or_else(|e| e.into_inner()).pop();
         let mut c = match taken {
             Some(c) if !c.is_closed() => c,
-            _ => client(&self.url)?,
+            _ => client_in(&self.url, Some(&self.schema))?,
         };
         let r = f(&mut c);
         if !c.is_closed() {
@@ -532,27 +616,97 @@ impl PgCatalog {
         })
     }
 
-    /// Removes everything of this tenant, the tenant included (tests and offboarding). The handle is
-    /// unusable afterwards.
-    pub fn purge(&self) -> Result<()> {
-        let t = self.tenant.clone();
+    /// Retention (SEC-063): removes observations, ref history (keeping each ref's newest entry), idle
+    /// pull-request overlays and closed artefacts older than the given Unix cutoffs (`None` keeps).
+    pub fn retention(
+        &self,
+        observations: Option<i64>,
+        history: Option<i64>,
+        overlays: Option<i64>,
+        closed: Option<i64>,
+    ) -> Result<std::collections::BTreeMap<String, u64>> {
         self.with(|c| {
             let mut tx = c.transaction().map_err(be)?;
-            for sql in [
-                "DELETE FROM gc_root WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM ref_history WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM ref_observation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM ref_pointer WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM overlay WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM artefact WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM generation WHERE repo_id IN (SELECT id FROM repository WHERE tenant_id = $1::text::uuid)",
-                "DELETE FROM repository WHERE tenant_id = $1::text::uuid",
-                "DELETE FROM tenant WHERE id = $1::text::uuid",
-            ] {
-                tx.execute(sql, &[&t]).map_err(be)?;
+            let mut out = std::collections::BTreeMap::new();
+            if let Some(t) = observations {
+                let n = tx
+                    .execute("DELETE FROM ref_observation WHERE observed_at < $1", &[&t])
+                    .map_err(be)?;
+                out.insert("observations".to_string(), n);
             }
-            tx.commit().map_err(be)
+            if let Some(t) = overlays {
+                // A pull-request ref whose pointer has not moved since the cutoff.
+                let n = tx
+                    .execute(
+                        "WITH stale AS (
+                            DELETE FROM ref_pointer p
+                            WHERE p.ref_name LIKE 'pull/%' AND p.updated_at < to_timestamp($1::bigint)
+                            RETURNING p.repo_id, p.ref_name)
+                         DELETE FROM ref_history h USING stale s
+                         WHERE h.repo_id = s.repo_id AND h.ref_name = s.ref_name",
+                        &[&t],
+                    )
+                    .map_err(be)?;
+                out.insert("overlay_history".to_string(), n);
+            }
+            if let Some(t) = history {
+                let n = tx
+                    .execute(
+                        "DELETE FROM ref_history h WHERE h.at_unix < $1
+                         AND h.seq <> (SELECT max(seq) FROM ref_history x
+                                       WHERE x.repo_id = h.repo_id AND x.ref_name = h.ref_name)",
+                        &[&t],
+                    )
+                    .map_err(be)?;
+                out.insert("ref_history".to_string(), n);
+            }
+            if let Some(t) = closed {
+                let n = tx
+                    .execute(
+                        "DELETE FROM artefact WHERE updated_at < $1 AND doc->>'state' IN ('closed', 'merged')",
+                        &[&t],
+                    )
+                    .map_err(be)?;
+                out.insert("closed_artefacts".to_string(), n);
+            }
+            tx.commit().map_err(be)?;
+            Ok(out)
         })
+    }
+
+    /// Removes everything of this tenant, the tenant included (tests and offboarding): its schema is
+    /// dropped. The handle is unusable afterwards. Returns rows removed per table.
+    pub fn purge(&self) -> Result<std::collections::BTreeMap<String, u64>> {
+        let mut counts = std::collections::BTreeMap::new();
+        self.with(|c| {
+            for t in [
+                "repository",
+                "generation",
+                "ref_pointer",
+                "ref_history",
+                "ref_observation",
+                "overlay",
+                "gc_root",
+                "artefact",
+                "repo_access",
+                "repo_reader",
+                "breakglass_grant",
+                "audit_log",
+            ] {
+                let n: i64 = c
+                    .query_one(&format!("SELECT count(*) FROM {t}"), &[])
+                    .map_err(be)?
+                    .get(0);
+                counts.insert(t.to_string(), n as u64);
+            }
+            Ok(())
+        })?;
+        self.pool.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut admin = client(&self.url)?;
+        admin
+            .batch_execute(&format!("DROP SCHEMA IF EXISTS {} CASCADE", self.schema))
+            .map_err(be)?;
+        Ok(counts)
     }
 }
 
@@ -748,6 +902,38 @@ impl CatalogStore for PgCatalog {
             )
             .map_err(be)?
             .map(|row| row.get(0)))
+        })
+    }
+
+    fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>> {
+        let r = self.repo_id(repo);
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let mut out = std::collections::BTreeMap::new();
+            for (name, sql) in [
+                ("pins", "DELETE FROM gc_root WHERE repo_id = $1::text::uuid"),
+                (
+                    "ref_history",
+                    "DELETE FROM ref_history WHERE repo_id = $1::text::uuid",
+                ),
+                (
+                    "observations",
+                    "DELETE FROM ref_observation WHERE repo_id = $1::text::uuid",
+                ),
+                ("refs", "DELETE FROM ref_pointer WHERE repo_id = $1::text::uuid"),
+                ("overlays", "DELETE FROM overlay WHERE repo_id = $1::text::uuid"),
+                ("artefacts", "DELETE FROM artefact WHERE repo_id = $1::text::uuid"),
+                (
+                    "generations",
+                    "DELETE FROM generation WHERE repo_id = $1::text::uuid",
+                ),
+                ("repository", "DELETE FROM repository WHERE id = $1::text::uuid"),
+            ] {
+                let n = tx.execute(sql, &[&r]).map_err(be)?;
+                out.insert(name.to_string(), n);
+            }
+            tx.commit().map_err(be)?;
+            Ok(out)
         })
     }
 
@@ -1164,5 +1350,261 @@ mod tests {
             (String::new(), String::new(), "local:/x/y".into())
         );
         assert!(MIGRATIONS.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+}
+
+fn se(e: impl std::fmt::Display) -> cerag_authz::StoreError {
+    cerag_authz::StoreError(e.to_string())
+}
+
+impl cerag_authz::AuthzStore for PgCatalog {
+    fn put_access(&self, a: &cerag_authz::RepoAccess) -> std::result::Result<(), cerag_authz::StoreError> {
+        let readers: Vec<String> = a.readers.iter().map(|l| l.to_ascii_lowercase()).collect();
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            tx.execute(
+                "INSERT INTO repo_access (repo, host, owner, visibility, synced_at) VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (repo) DO UPDATE SET host = $2, owner = $3, visibility = $4, synced_at = $5",
+                &[&a.repo, &a.host, &a.owner, &a.visibility.as_str(), &(a.synced_at as i64)],
+            )
+            .map_err(be)?;
+            tx.execute("DELETE FROM repo_reader WHERE repo = $1", &[&a.repo])
+                .map_err(be)?;
+            tx.execute(
+                "INSERT INTO repo_reader (repo, login) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING",
+                &[&a.repo, &readers],
+            )
+            .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)
+        })
+        .map_err(se)
+    }
+
+    fn access(
+        &self,
+        repo: &str,
+    ) -> std::result::Result<Option<cerag_authz::RepoAccess>, cerag_authz::StoreError> {
+        self.with(|c| {
+            let Some(row) = c
+                .query_opt(
+                    "SELECT host, owner, visibility, synced_at FROM repo_access WHERE repo = $1",
+                    &[&repo],
+                )
+                .map_err(be)?
+            else {
+                return Ok(None);
+            };
+            let readers = c
+                .query("SELECT login FROM repo_reader WHERE repo = $1", &[&repo])
+                .map_err(be)?
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect();
+            let vis: String = row.get(2);
+            let synced: i64 = row.get(3);
+            Ok(Some(cerag_authz::RepoAccess {
+                repo: repo.to_string(),
+                host: row.get(0),
+                owner: row.get(1),
+                visibility: cerag_authz::Visibility::parse(&vis),
+                readers,
+                synced_at: synced as u64,
+            }))
+        })
+        .map_err(se)
+    }
+
+    fn remove_access(&self, repo: &str) -> std::result::Result<bool, cerag_authz::StoreError> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let n = tx
+                .execute("DELETE FROM repo_access WHERE repo = $1", &[&repo])
+                .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(n > 0)
+        })
+        .map_err(se)
+    }
+
+    fn repos_of_owner(
+        &self,
+        host: &str,
+        owner: &str,
+    ) -> std::result::Result<Vec<String>, cerag_authz::StoreError> {
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT repo FROM repo_access WHERE host = $1 AND lower(owner) = lower($2) ORDER BY repo",
+                &[&host, &owner],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|r| r.get(0))
+            .collect())
+        })
+        .map_err(se)
+    }
+
+    fn mirrored(&self) -> std::result::Result<Vec<String>, cerag_authz::StoreError> {
+        self.with(|c| {
+            Ok(c.query("SELECT repo FROM repo_access ORDER BY repo", &[])
+                .map_err(be)?
+                .iter()
+                .map(|r| r.get(0))
+                .collect())
+        })
+        .map_err(se)
+    }
+
+    fn readable(
+        &self,
+        logins: &std::collections::BTreeMap<String, String>,
+    ) -> std::result::Result<std::collections::BTreeSet<String>, cerag_authz::StoreError> {
+        let hosts: Vec<String> = logins.keys().cloned().collect();
+        let names: Vec<String> = logins.values().map(|l| l.to_ascii_lowercase()).collect();
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT repo FROM repo_access WHERE visibility = 'public'
+                 UNION SELECT repo FROM repo_access WHERE visibility = 'authenticated' AND host = ANY($1)
+                 UNION SELECT a.repo FROM repo_access a
+                   JOIN repo_reader r ON r.repo = a.repo
+                   JOIN unnest($1::text[], $2::text[]) AS l(host, login) ON l.host = a.host AND l.login = r.login
+                   WHERE a.visibility = 'private'",
+                &[&hosts, &names],
+            )
+            .map_err(be)?
+            .iter()
+            .map(|r| r.get(0))
+            .collect())
+        })
+        .map_err(se)
+    }
+
+    fn epoch(&self) -> std::result::Result<u64, cerag_authz::StoreError> {
+        self.with(|c| {
+            let row = c
+                .query_one("SELECT last_value, is_called FROM access_epoch", &[])
+                .map_err(be)?;
+            let v: i64 = row.get(0);
+            let called: bool = row.get(1);
+            Ok(if called { v as u64 } else { 0 })
+        })
+        .map_err(se)
+    }
+
+    fn put_grant(&self, g: &cerag_authz::Grant) -> std::result::Result<(), cerag_authz::StoreError> {
+        let repos = serde_json::to_string(&g.repos).map_err(se)?;
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            tx.execute(
+                "INSERT INTO breakglass_grant (id, operator, repos, reason, granted_by, expires_at)
+                 VALUES ($1, $2, $3::text::jsonb, $4, $5, $6)
+                 ON CONFLICT (id) DO UPDATE SET repos = $3::text::jsonb, expires_at = $6",
+                &[
+                    &g.id,
+                    &g.operator,
+                    &repos,
+                    &g.reason,
+                    &g.granted_by,
+                    &(g.expires_at as i64),
+                ],
+            )
+            .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)
+        })
+        .map_err(se)
+    }
+
+    fn grants(&self, now: u64) -> std::result::Result<Vec<cerag_authz::Grant>, cerag_authz::StoreError> {
+        self.with(|c| {
+            let rows = c
+                .query(
+                    "SELECT id, operator, repos::text, reason, granted_by, expires_at FROM breakglass_grant
+                     WHERE expires_at > $1 ORDER BY id",
+                    &[&(now as i64)],
+                )
+                .map_err(be)?;
+            Ok(rows
+                .iter()
+                .map(|r| {
+                    let repos: String = r.get(2);
+                    let exp: i64 = r.get(5);
+                    cerag_authz::Grant {
+                        id: r.get(0),
+                        operator: r.get(1),
+                        repos: serde_json::from_str(&repos).unwrap_or_default(),
+                        reason: r.get(3),
+                        granted_by: r.get(4),
+                        expires_at: exp as u64,
+                    }
+                })
+                .collect())
+        })
+        .map_err(se)
+    }
+
+    fn revoke_grant(&self, id: &str) -> std::result::Result<bool, cerag_authz::StoreError> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let n = tx
+                .execute("DELETE FROM breakglass_grant WHERE id = $1", &[&id])
+                .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(n > 0)
+        })
+        .map_err(se)
+    }
+}
+
+impl cerag_authz::AuditLog for PgCatalog {
+    /// Appends under an advisory lock, so concurrent writers extend one chain.
+    fn append(
+        &self,
+        event: cerag_authz::AuditEvent,
+    ) -> std::result::Result<cerag_authz::AuditRecord, String> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            tx.execute("SELECT pg_advisory_xact_lock(7300002)", &[])
+                .map_err(be)?;
+            let last: Option<cerag_authz::AuditRecord> = tx
+                .query_opt(
+                    "SELECT record::text FROM audit_log ORDER BY seq DESC LIMIT 1",
+                    &[],
+                )
+                .map_err(be)?
+                .and_then(|r| serde_json::from_str(&r.get::<_, String>(0)).ok());
+            let r =
+                cerag_authz::audit::chain(last.as_ref(), &self.tenant, cerag_authz::audit::now_ms(), event);
+            let json = serde_json::to_string(&r).map_err(|e| CatalogError::Corrupt(e.to_string()))?;
+            tx.execute(
+                "INSERT INTO audit_log (seq, at_ms, record, hash) VALUES ($1, $2, $3::text::jsonb, $4)",
+                &[&(r.seq as i64), &(r.at_ms as i64), &json, &r.hash],
+            )
+            .map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(r)
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    fn read(&self, after: u64, limit: usize) -> std::result::Result<Vec<cerag_authz::AuditRecord>, String> {
+        self.with(|c| {
+            let rows = c
+                .query(
+                    "SELECT record::text FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT $2",
+                    &[&(after as i64), &(limit.min(i64::MAX as usize) as i64)],
+                )
+                .map_err(be)?;
+            rows.iter()
+                .map(|r| {
+                    serde_json::from_str(&r.get::<_, String>(0))
+                        .map_err(|e| CatalogError::Corrupt(e.to_string()))
+                })
+                .collect()
+        })
+        .map_err(|e| e.to_string())
     }
 }

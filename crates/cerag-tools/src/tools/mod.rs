@@ -164,7 +164,10 @@ pub fn call(
     use cerag_telemetry::recorder::{self, Outcome};
     let op = operation(name);
     let guard = recorder::begin(op, args);
-    let result = dispatch(engine, profile, op, args, ctx);
+    let mut result = dispatch(engine, profile, op, args, ctx);
+    if let (Ok(env), Some(p)) = (&mut result, &engine.authors) {
+        pseudonymise(env, p);
+    }
     match &result {
         Ok(env) => {
             let tool = [("tool", op)];
@@ -211,6 +214,27 @@ pub fn call(
         }
     }
     result
+}
+
+/// Replaces author identities with their pseudonyms (ING-047): commit and blame authors, symbol-change
+/// authors, artefact entry authors, and personal owners (`@user`, e-mail addresses; teams are kept).
+fn pseudonymise(env: &mut Envelope, p: &cerag_authz::Pseudonymiser) {
+    use crate::envelope::Data;
+    for it in &mut env.results {
+        match &mut it.data {
+            Data::Commit { author, .. }
+            | Data::Blame { author, .. }
+            | Data::SymbolChange { author, .. }
+            | Data::Artefact { author, .. } => *author = p.author(author),
+            Data::Owner { owner, .. } if !owner.contains('/') => {
+                *owner = match owner.strip_prefix('@') {
+                    Some(login) => format!("@{}", p.name(login)),
+                    None => p.author(owner),
+                };
+            }
+            _ => {}
+        }
+    }
 }
 
 fn dispatch(

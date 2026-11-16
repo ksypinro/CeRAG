@@ -53,6 +53,31 @@ cache:
 
 # The event pipeline (BP-23): `cerag server run`, the webhook gateway, workers and reconciliation.
 # Needs a NATS server with JetStream (an existing one, or a NATS chart beside this one).
+# Retention schedules in days; 0 keeps forever (SEC-063). Applied by the gc CronJob.
+retention:
+  observationsDays: 30
+  refHistoryDays: 365
+  overlayIdleDays: 30
+  closedArtefactDays: 0
+
+# Author pseudonymisation (ING-047): name a Secret with key `key` (at least 16 bytes) to enable it.
+governance:
+  pseudonymSecret: ""
+
+# MCP over HTTP as an OAuth 2.1 resource server (BP-24). Query nodes that serve from server storage
+# are not built yet; this renders the [auth] section for `cerag mcp --http --config`.
+auth:
+  enabled: false
+  resource: ""            # https://cerag.example.com/mcp, the audience tokens must name
+  sensitive: []           # repositories checked live with the host on every call
+  issuers: []
+  # - issuer: https://login.example.com
+  #   loginClaims: {"github.com": "github_login"}
+  #   operators: []
+  services: []
+  # - clientId: https://ci.example.com/cerag-client.json
+  #   repos: ["github.com/acme/shop"]
+
 pipeline:
   enabled: false
   nats: nats.cerag.svc:4222

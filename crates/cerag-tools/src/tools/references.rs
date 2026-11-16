@@ -87,6 +87,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let min = graph_common::min_tier(a.min_tier.as_deref())?;
     let group_by = a.group_by.clone().unwrap_or_else(|| "file".into());
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,

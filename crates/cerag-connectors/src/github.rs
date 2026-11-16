@@ -308,7 +308,14 @@ pub fn events(host: &str, event: &str, v: &Value) -> Vec<Event> {
         }],
         ("repository", Some(repo)) => vec![Event::Repository { repo, action }],
         ("member", Some(repo)) => vec![Event::Access {
-            owner: repo.owner,
+            owner: repo.owner.clone(),
+            repo: Some(repo),
+            action,
+        }],
+        // A team gained or lost a repository.
+        ("team", Some(repo)) => vec![Event::Access {
+            owner: repo.owner.clone(),
+            repo: Some(repo),
             action,
         }],
         ("installation" | "installation_repositories", _) => {
@@ -328,11 +335,16 @@ pub fn events(host: &str, event: &str, v: &Value) -> Vec<Event> {
                     }
                 }
             }
-            out.push(Event::Access { owner, action });
+            out.push(Event::Access {
+                owner,
+                repo: None,
+                action,
+            });
             out
         }
         ("team" | "membership" | "organization" | "team_add", _) => vec![Event::Access {
             owner: s(&v["organization"], "login").to_string(),
+            repo: None,
             action,
         }],
         _ => Vec::new(),
@@ -448,6 +460,75 @@ impl GitHub {
 impl Connector for GitHub {
     fn host(&self) -> &str {
         &self.cfg.host
+    }
+
+    fn access(&self, repo: &RepoName) -> Result<HostAccess, ConnectorError> {
+        let v = self.http.get(&self.url(repo, ""), &self.headers()?)?.json()?;
+        let visibility = match v["visibility"].as_str() {
+            Some(x) => x.to_string(),
+            None if v["private"].as_bool() == Some(false) => "public".into(),
+            None => "private".into(),
+        };
+        let fork = v["fork"].as_bool().unwrap_or(false);
+        if visibility == "public" {
+            return Ok(HostAccess {
+                visibility: ReadVisibility::Public,
+                readers: Vec::new(),
+                fork,
+            });
+        }
+        // Direct, team and organisation-base collaborators with at least read access.
+        let mut readers: Vec<String> = self
+            .all(&self.url(
+                repo,
+                "/collaborators?affiliation=all&permission=pull&per_page=100",
+            ))?
+            .iter()
+            .map(|c| s(c, "login").to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        if visibility == "internal" {
+            // Internal repositories are readable by the enterprise; the organisation's members are
+            // the part an organisation installation can see.
+            readers.extend(
+                self.all(&format!(
+                    "{}/orgs/{}/members?per_page=100",
+                    self.cfg.api, repo.owner
+                ))?
+                .iter()
+                .map(|m| s(m, "login").to_string())
+                .filter(|l| !l.is_empty()),
+            );
+        }
+        readers.sort();
+        readers.dedup();
+        Ok(HostAccess {
+            visibility: ReadVisibility::Listed,
+            readers,
+            fork,
+        })
+    }
+
+    fn can_read(&self, repo: &RepoName, login: &str) -> Result<bool, ConnectorError> {
+        let v = self.http.get(&self.url(repo, ""), &self.headers()?)?.json()?;
+        if v["visibility"].as_str() == Some("public") || v["private"].as_bool() == Some(false) {
+            return Ok(true);
+        }
+        let url = self.url(
+            repo,
+            &format!("/collaborators/{}/permission", crate::percent_encode(login)),
+        );
+        match self.http.get(&url, &self.headers()?) {
+            Ok(r) => {
+                let p = r.json()?;
+                Ok(matches!(
+                    p["permission"].as_str(),
+                    Some("admin" | "maintain" | "write" | "triage" | "read")
+                ))
+            }
+            Err(crate::http::HttpError::Status { status: 404, .. }) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn default_branch(&self, repo: &RepoName) -> Result<String, ConnectorError> {

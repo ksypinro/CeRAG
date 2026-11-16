@@ -86,9 +86,15 @@ Two implementations run one conformance suite:
 - a pull request opened or updated becomes *fetch, then overlay*, plus *artefact*;
 - a closed pull request becomes *close*, plus *artefact*;
 - issues and discussion become *artefact*;
-- a new or renamed repository becomes *reconcile*.
+- a new or renamed repository becomes *access* and *reconcile*;
+- membership, team and visibility changes become *access*, the permission re-read (BP-24);
+- a deleted repository, or one removed from the installation, becomes *forget* (BP-24).
 
 An item's deduplication ID is the hash of its content, so a redelivered event adds nothing (INC-002).
+*Access* and *reconcile* items carry the time they were asked for. Identical items would otherwise
+collapse for the work stream's two-minute duplicate window: before BP-24 this stretched any
+reconciliation interval shorter than two minutes to two minutes, and it would have swallowed a second
+permission change within the window.
 
 **Priorities (INC-003).** One subject and one consumer per class, each with its own concurrency
 (default 4, 2, 2, 1, 1):
@@ -128,6 +134,12 @@ host and upserted.
 **Reconciliation (INC-001).** On a schedule, each configured repository's branch heads and recently
 updated pull requests are compared with the catalogue. Differences are enqueued at backfill priority,
 which catches lost webhooks.
+- **Permissions too (BP-24).** Each reconciliation also re-reads the repository's permissions, and
+  every other mirrored repository gets an *access* item. This bounds how long a lost permission
+  event can go unnoticed.
+
+**Permissions and deletion (BP-24).** *Access* re-reads who may read a repository and mirrors it;
+*forget* deletes everything derived from a repository. See `docs/access-control.md`.
 
 **Secret findings (SEC-035).** Secrets in files that are new in a published generation are reported
 to the configured notifier: repository, commit, path, line and rule, never the value. The default

@@ -450,6 +450,33 @@ impl Catalog {
         })
     }
 
+    /// Deletes everything the catalogue holds for a repository: refs, their history, observations,
+    /// generations and their pins, and artefacts (SEC-064). Segments become unreferenced and are
+    /// reclaimed by garbage collection. Returns rows removed per table.
+    pub fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>> {
+        self.with(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut out = std::collections::BTreeMap::new();
+            for (table, sql) in [
+                (
+                    "pins",
+                    "DELETE FROM gc_root WHERE generation IN (SELECT id FROM generation WHERE repo = ?1)",
+                ),
+                ("refs", "DELETE FROM ref_pointer WHERE repo = ?1"),
+                ("ref_history", "DELETE FROM ref_history WHERE repo = ?1"),
+                ("observations", "DELETE FROM ref_observation WHERE repo = ?1"),
+                ("generations", "DELETE FROM generation WHERE repo = ?1"),
+                ("artefacts", "DELETE FROM artefact WHERE repo = ?1"),
+                ("artefact_index", "DELETE FROM artefact_fts WHERE repo = ?1"),
+            ] {
+                let n = tx.execute(sql, [repo])?;
+                out.insert(table.to_string(), n as u64);
+            }
+            tx.commit()?;
+            Ok(out)
+        })
+    }
+
     /// Stores an artefact unless a newer version is already stored (INC-002: redelivered or reordered
     /// events cannot roll it back). Returns whether it was written.
     pub fn put_artefact(&self, a: &crate::artefact::Artefact) -> Result<bool> {

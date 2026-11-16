@@ -540,7 +540,13 @@ fn interactive_requests_jump_the_queue() {
     let e = env();
     // Backfill work waits while interactive work runs first.
     e.pipeline
-        .enqueue(Priority::Backfill, &Work::Reconcile { repo: e.name.clone() })
+        .enqueue(
+            Priority::Backfill,
+            &Work::Reconcile {
+                repo: e.name.clone(),
+                observed_ms: 0,
+            },
+        )
         .unwrap();
     let head = e.repo.rev("main");
     e.pipeline

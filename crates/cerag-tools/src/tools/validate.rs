@@ -112,6 +112,7 @@ struct Checker<'a, 'v> {
     engine: &'a Engine,
     view: &'v crate::view::View<'a>,
     scope_repo: String,
+    ctx: CallContext,
     scope_commit: Option<String>,
     overlay: bool,
     commits: HashMap<(String, String), Option<String>>,
@@ -156,8 +157,8 @@ impl<'a, 'v> Checker<'a, 'v> {
     /// The repository a citation names, or why it is not served: (status, message).
     fn repo_for(&self, name: Option<&str>) -> Result<(String, Arc<Repo>), (&'static str, &'static str)> {
         let target = match name {
-            None => self.engine.target(Some(&self.scope_repo)),
-            Some(n) => self.engine.target(Some(n)),
+            None => self.engine.target(&self.ctx, Some(&self.scope_repo)),
+            Some(n) => self.engine.target(&self.ctx, Some(n)),
         }
         .map_err(|_| ("unknown_repo", "this server does not serve that repository"))?;
         let git = self.engine.git(&target.root).ok_or((
@@ -429,6 +430,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         })?,
     };
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,
@@ -441,6 +443,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         engine,
         view: &r.view,
         scope_repo: r.scope.repo.clone(),
+        ctx: ctx.clone(),
         scope_commit: r.scope.commit.clone(),
         overlay,
         commits: HashMap::new(),
@@ -632,7 +635,7 @@ impl Checker<'_, '_> {
     fn scope_repo_for(&self, c: &Citation) -> String {
         c.repo
             .as_deref()
-            .and_then(|n| self.engine.target(Some(n)).ok())
+            .and_then(|n| self.engine.target(&self.ctx, Some(n)).ok())
             .map(|t| t.name.clone())
             .unwrap_or_else(|| self.scope_repo.clone())
     }

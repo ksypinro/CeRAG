@@ -78,6 +78,7 @@ const BLAME_MAX_LINES: u32 = 2_000;
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,

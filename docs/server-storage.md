@@ -54,8 +54,15 @@ The schema follows the plan, with three changes:
 - **History and versions.** `ref_pointer.version` is the compare-and-swap token, and `ref_history`
   records every move for rollback.
 
-`cerag catalog migrate URL` (or `cerag server migrate --config FILE`) applies migrations in order, under
-an advisory lock. The Helm chart runs it as a pre-install and pre-upgrade hook.
+**One schema per tenant (BP-24, SEC-023).** Each tenant's tables live in a schema of their own
+(`cerag_t_<id>`). Every connection's `search_path` names only that schema, so a tenant is chosen by
+its namespace, not by a filter. Migration 3 adds mirrored permissions, break-glass grants and the
+append-only audit log. Catalogues created before BP-24 live in `public` and are not moved: re-index
+into the tenant's schema.
+
+`cerag catalog migrate URL TENANT` (or `cerag server migrate --config FILE`) creates the tenant's
+schema and applies migrations in order, under an advisory lock. The Helm chart runs it as a
+pre-install and pre-upgrade hook.
 
 ## Segments in object storage
 
@@ -83,7 +90,11 @@ connection string is refused.
 
 | Command | What it does |
 |---|---|
-| `cerag server run --config FILE` | The event pipeline (BP-23, `docs/pipeline.md`): gateway, workers, reconciliation |
+| `cerag server run --config FILE` | The event pipeline (BP-23, `docs/pipeline.md`): gateway, workers, reconciliation, permission mirroring |
+| `cerag server audit verify\|export --config FILE` | Check the audit log's hash chain, or export it as JSON Lines (BP-24) |
+| `cerag server delete repo NAME\|tenant --config FILE --yes` | Delete everything derived from a repository or a tenant, with a report (BP-24) |
+| `cerag server break-glass grant\|list\|revoke --config FILE` | Time-limited, audited operator access to content (BP-24) |
+| `cerag mcp --http ADDR --config FILE --serve NAME=PATH…` | MCP over HTTP as an OAuth resource server (BP-24, `docs/access-control.md`) |
 | `cerag server migrate --config FILE` | The catalogue's schema migrations (Helm pre-install and pre-upgrade hook) |
 | `cerag server gc --config FILE` | Retention and garbage collection over Postgres and object storage (Helm CronJob, one run at a time) |
 | `cerag server keys status --config FILE` | The tenant's data keys and how many objects each seals |
@@ -115,8 +126,10 @@ for probes:
 - **Stateless.** No sessions (TOOL-041): each request carries its protocol version and stands alone.
 - **Hardened.** The Host header is checked against the bound address (DNS rebinding), browser
   origins are refused, and request bodies are capped at 1 MiB.
-- **Loopback only.** There is no authentication until the OAuth resource server (BP-24), so any
-  other address is refused.
+- **Authenticated (BP-24).** With `--config FILE` and an `[auth]` section, it is an OAuth 2.1
+  resource server: every request needs a bearer token, calls see only what their caller may read,
+  and every call is audited. Without it, only loopback addresses are served. See
+  `docs/access-control.md`.
 
 ## Encryption at rest (SEC-061)
 
@@ -201,7 +214,7 @@ rebuilt from Git.
 - **The Helm chart has not been rendered** (no Helm binary on the development machine).
 - **Query nodes** serve tools from Git working trees and the local index; serving from server storage
   needs Git mirrors, which BP-23's fetch stage maintains. They come after it.
-- **MCP over HTTP is loopback-only** until the OAuth resource server (BP-24).
+- **MCP over HTTP** serves non-loopback addresses only with `[auth]` (BP-24).
 - **Hosted pieces are post-development (Section 1.5):**
   - staging serving the pilot repositories from object storage, the exit criterion;
   - managed Postgres with point-in-time recovery;

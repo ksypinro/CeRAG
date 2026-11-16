@@ -28,6 +28,19 @@
 //! [gc]
 //! keep = 5
 //! grace_secs = 3600
+//!
+//! [auth]                          # MCP over HTTP as an OAuth 2.1 resource server (BP-24)
+//! resource = "https://cerag.acme.example/mcp"
+//! sensitive = ["github.com/acme/payments"]
+//! [[auth.issuer]]
+//! issuer = "https://login.acme.example"
+//! login_claims = { "github.com" = "github_login" }
+//!
+//! [retention]                     # days; 0 keeps forever (SEC-063)
+//! observations_days = 30
+//!
+//! [governance]
+//! pseudonym_key_env = "CERAG_PSEUDONYM_KEY"   # set to pseudonymise authors (ING-047)
 //! ```
 
 use crate::cache::CachedStore;
@@ -63,6 +76,23 @@ pub struct ServerConfig {
     /// Code hosts.
     #[serde(default, rename = "connector")]
     pub connectors: Vec<ConnectorConfig>,
+    /// The OAuth 2.1 resource server for MCP over HTTP (BP-24).
+    pub auth: Option<cerag_authz::AuthConfig>,
+    /// Retention schedules (SEC-063).
+    #[serde(default)]
+    pub retention: crate::governance::Retention,
+    /// Privacy policy (ING-047).
+    #[serde(default)]
+    pub governance: GovernanceConfig,
+}
+
+/// `[governance]`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GovernanceConfig {
+    /// The variable holding the tenant's pseudonymisation key; set it to store and show authors as
+    /// pseudonyms.
+    pub pseudonym_key_env: Option<String>,
 }
 
 /// `[pipeline]`.
@@ -294,6 +324,15 @@ impl Default for GcConfig {
     }
 }
 
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    match authority.rsplit_once(':') {
+        Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => authority,
+    }
+}
+
 fn env(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))
 }
@@ -316,7 +355,30 @@ impl ServerConfig {
         if c.catalog.postgres.contains("://") && c.catalog.password_env.is_some() {
             return Err("password_env needs the key=value connection form".into());
         }
+        if let (Some(_), Some(p)) = (&c.auth, &c.pipeline)
+            && p.reconcile_secs > 3600
+        {
+            return Err(
+                "with [auth], reconcile_secs must be at most 3600: reconciliation bounds revocation (SEC-024)".into(),
+            );
+        }
+        if let Some(a) = &c.auth {
+            if a.issuers.is_empty() {
+                return Err("[auth] needs at least one [[auth.issuer]]".into());
+            }
+            if !a.resource.starts_with("https://") && !crate::tls::is_loopback(host_of(&a.resource)) {
+                return Err("[auth] resource must be an https URL".into());
+            }
+        }
         Ok(c)
+    }
+
+    /// The author pseudonymiser, when the policy names a key.
+    pub fn pseudonymiser(&self) -> Result<Option<cerag_authz::Pseudonymiser>, String> {
+        match &self.governance.pseudonym_key_env {
+            None => Ok(None),
+            Some(var) => cerag_authz::Pseudonymiser::new(env(var)?.as_bytes()).map(Some),
+        }
     }
 
     /// The Postgres connection string, with the password from the environment.
@@ -454,5 +516,32 @@ kms_dir = "/tmp/kms"
             panic!("built without its secret")
         };
         assert!(e.contains("CERAG_TEST_UNSET_SECRET"), "{e}");
+    }
+
+    #[test]
+    fn auth_retention_and_governance_parse_and_are_checked() {
+        let text = format!(
+            "{EXAMPLE}\n[auth]\nresource = \"https://cerag.test/mcp\"\nsensitive = [\"github.com/acme/vault\"]\n[[auth.issuer]]\nissuer = \"https://idp.test\"\nlogin_claims = {{ \"github.com\" = \"github_login\" }}\n\n[retention]\nobservations_days = 7\n\n[governance]\npseudonym_key_env = \"CERAG_TEST_UNSET_PSEUDONYM\"\n"
+        );
+        let c = ServerConfig::parse(&text).unwrap();
+        let a = c.auth.as_ref().unwrap();
+        assert_eq!(a.issuers[0].required_scopes, ["cerag.read"]);
+        assert!(a.client_metadata_documents);
+        assert_eq!(c.retention.observations_days, 7);
+        assert_eq!(c.retention.ref_history_days, 365);
+        assert!(
+            c.pseudonymiser()
+                .unwrap_err()
+                .contains("CERAG_TEST_UNSET_PSEUDONYM")
+        );
+        let plain = text.replace("https://cerag.test/mcp", "http://cerag.test/mcp");
+        assert!(ServerConfig::parse(&plain).unwrap_err().contains("https"));
+        assert!(
+            ServerConfig::parse(&text.replace("https://cerag.test/mcp", "http://127.0.0.1:8080/mcp")).is_ok()
+        );
+        let slow = format!(
+            "{text}\n[pipeline]\nnats = \"memory\"\nlisten = \"127.0.0.1:0\"\nmirrors = \"/tmp/m\"\nreconcile_secs = 7200\n"
+        );
+        assert!(ServerConfig::parse(&slow).unwrap_err().contains("SEC-024"));
     }
 }

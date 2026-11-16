@@ -8,6 +8,7 @@ use crate::cursor::CursorKey;
 use crate::envelope::{ErrorCode, Freshness, LayerStatus, Layers, Scope, ServedBy, ToolError};
 use crate::tokens::ModelFamily;
 use crate::view::{Indexed, LiveTree, View};
+use cerag_authz::{Pseudonymiser, ReadScope};
 use cerag_catalog::{GenerationKind, GenerationRecord, Index, LayerState};
 use cerag_git::Repo;
 use std::collections::BTreeMap;
@@ -82,6 +83,11 @@ pub struct CallContext {
     pub family: ModelFamily,
     /// Trace ID received from the caller (INC-095).
     pub trace_id: Option<String>,
+    /// The repositories the caller may read (SEC-022). `All` in local mode.
+    pub scope: ReadScope,
+    /// The repository the connection selected (`/mcp?repo=…`), used when a call names none. Most
+    /// tools take no `repo` argument, to keep the core profile small.
+    pub repo: Option<String>,
 }
 
 /// The engine.
@@ -100,6 +106,8 @@ pub struct Engine {
     pub live_only: bool,
     /// Context expansion rules (BP-19); `None`: `CERAG_CONTEXT_RULES`, else the compiled-in file.
     pub context_rules: Option<Arc<cerag_context::Rules>>,
+    /// Author pseudonymisation, when the tenant's policy asks for it (ING-047).
+    pub authors: Option<Arc<Pseudonymiser>>,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
     shards: crate::view::ShardCache,
@@ -153,6 +161,7 @@ impl Engine {
             repos,
             live_only: false,
             context_rules: None,
+            authors: None,
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),
             shards: Default::default(),
@@ -173,24 +182,36 @@ impl Engine {
         self.heads.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    /// The repository a call names: by catalogue name or root path, or the default.
-    pub fn target(&self, repo: Option<&str>) -> Result<&RepoTarget, ToolError> {
-        let names: Vec<String> = self.repos.iter().map(|r| r.name.clone()).collect();
-        let accepted: Vec<&str> = names.iter().map(String::as_str).collect();
+    /// The repository a call names (or its connection selected): by catalogue name or root path, or the
+    /// first one the caller's scope allows.
+    ///
+    /// Only repositories in `scope` are considered (SEC-022): naming one outside it gives the same
+    /// answer as naming one this server does not serve, and the accepted names list only readable
+    /// ones, so the existence of an unreadable repository is not revealed.
+    pub fn target(&self, ctx: &CallContext, repo: Option<&str>) -> Result<&RepoTarget, ToolError> {
+        let scope = &ctx.scope;
+        let repo = repo.filter(|r| !r.is_empty()).or(ctx.repo.as_deref());
+        let readable: Vec<&RepoTarget> = self.repos.iter().filter(|r| scope.allows(&r.name)).collect();
+        let accepted: Vec<&str> = readable.iter().map(|r| r.name.as_str()).collect();
         match repo {
-            None | Some("") => self.repos.first().ok_or_else(|| {
+            None | Some("") => readable.first().copied().ok_or_else(|| {
                 ToolError::new(
                     ErrorCode::Unavailable,
-                    "this server is configured with no repository",
+                    if self.repos.is_empty() || matches!(scope, ReadScope::All) {
+                        "this server is configured with no repository"
+                    } else {
+                        "this server serves no repository you can read"
+                    },
                 )
             }),
-            Some(r) => self
-                .repos
+            Some(r) => readable
                 .iter()
+                .copied()
                 .find(|t| {
                     t.name == r
                         || t.root.as_os_str() == r
-                        || std::fs::canonicalize(r).is_ok_and(|p| p == t.root)
+                        || (matches!(scope, ReadScope::All)
+                            && std::fs::canonicalize(r).is_ok_and(|p| p == t.root))
                 })
                 .ok_or_else(|| {
                     ToolError::param(
@@ -280,11 +301,12 @@ impl Engine {
     /// scan of the working tree. With `ref_name`: that ref, or an error.
     pub fn resolve(
         &self,
+        ctx: &CallContext,
         repo: Option<&str>,
         ref_name: Option<&str>,
         require_fresh: bool,
     ) -> Result<Resolved<'_>, ToolError> {
-        let target = self.target(repo)?;
+        let target = self.target(ctx, repo)?;
         let git = self.git(&target.root);
         let head = self.head(&target.root, git.as_deref());
         if self.live_only {

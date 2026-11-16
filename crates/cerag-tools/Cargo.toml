@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 blake3.workspace = true
+cerag-authz.workspace = true
 cerag-catalog.workspace = true
 cerag-classify.workspace = true
 cerag-context.workspace = true

@@ -127,7 +127,7 @@ fn item(a: &Artefact, e: &Entry, text: String, cut: bool, score: Option<f64>) ->
 
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
-    let r = engine.resolve(a.common.repo.as_deref(), None, false)?;
+    let r = engine.resolve(ctx, a.common.repo.as_deref(), None, false)?;
     let repo = r.scope.repo.clone();
     let kind = match a.kind.as_deref() {
         None | Some("any") => None,
@@ -180,7 +180,11 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             kind,
             state: a.state.clone().filter(|s| s != "any"),
             label: a.label.clone(),
-            author: a.author.clone(),
+            // Stored authors are pseudonyms when the tenant's policy asks for it (ING-047).
+            author: a
+                .author
+                .clone()
+                .map(|x| engine.authors.as_ref().map_or(x.clone(), |p| p.name(&x))),
             limit: a.limit.unwrap_or(10).clamp(1, 50),
         };
         let hits = catalog.search_artefacts(&repo, &q).map_err(ToolError::internal)?;

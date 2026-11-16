@@ -10,6 +10,8 @@ repository.workspace = true
 
 [dependencies]
 cerag-api.workspace = true
+cerag-authz.workspace = true
+blake3.workspace = true
 cerag-telemetry.workspace = true
 cerag-tools.workspace = true
 rmcp = { workspace = true, features = ["transport-streamable-http-server"] }

@@ -102,6 +102,11 @@ pub trait Connector: Send + Sync {
     fn fetch_auth(&self, repo: &RepoName) -> Result<FetchAuth, ConnectorError>;
     /// Verifies a webhook delivery and normalises it.
     fn verify(&self, headers: &Headers, body: &[u8]) -> Result<Delivery, ConnectorError>;
+    /// Who may read the repository (BP-24): visibility and readers, uncached.
+    fn access(&self, repo: &RepoName) -> Result<HostAccess, ConnectorError>;
+    /// Whether `login` may read the repository now, asked of the host directly (live checks for
+    /// sensitive repositories, SEC-024).
+    fn can_read(&self, repo: &RepoName, login: &str) -> Result<bool, ConnectorError>;
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

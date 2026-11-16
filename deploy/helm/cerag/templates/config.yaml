@@ -41,6 +41,44 @@ data:
     [gc]
     keep = {{ .Values.gc.keep | int }}
     grace_secs = {{ .Values.gc.graceSeconds | int }}
+
+    [retention]
+    observations_days = {{ .Values.retention.observationsDays | int }}
+    ref_history_days = {{ .Values.retention.refHistoryDays | int }}
+    overlay_idle_days = {{ .Values.retention.overlayIdleDays | int }}
+    closed_artefact_days = {{ .Values.retention.closedArtefactDays | int }}
+    {{- if .Values.governance.pseudonymSecret }}
+
+    [governance]
+    pseudonym_key_env = "CERAG_PSEUDONYM_KEY"
+    {{- end }}
+    {{- if .Values.auth.enabled }}
+
+    [auth]
+    resource = {{ .Values.auth.resource | quote }}
+    sensitive = [{{- range $i, $r := .Values.auth.sensitive }}{{ if $i }}, {{ end }}{{ $r | quote }}{{ end -}}]
+    {{- range .Values.auth.issuers }}
+
+    [[auth.issuer]]
+    issuer = {{ .issuer | quote }}
+    {{- if .subjectIsLoginOn }}
+    subject_is_login_on = {{ .subjectIsLoginOn | quote }}
+    {{- end }}
+    operators = [{{- range $i, $o := .operators }}{{ if $i }}, {{ end }}{{ $o | quote }}{{ end -}}]
+    {{- if .loginClaims }}
+    [auth.issuer.login_claims]
+    {{- range $h, $c := .loginClaims }}
+    {{ $h | quote }} = {{ $c | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- range .Values.auth.services }}
+
+    [[auth.service]]
+    client_id = {{ .clientId | quote }}
+    repos = [{{- range $i, $r := .repos }}{{ if $i }}, {{ end }}{{ $r | quote }}{{ end -}}]
+    {{- end }}
+    {{- end }}
     {{- if .Values.pipeline.enabled }}
 
     [pipeline]

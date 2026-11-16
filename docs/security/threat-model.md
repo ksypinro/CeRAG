@@ -87,7 +87,7 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 |---|---|---|---|---|---|---|
 | 1 | AC-01 | Instructions hidden in a comment, README or issue make an agent run commands that read credentials and send them out | B2, B3, B4 | 3 | 3 | C-01, C-02, C-10, C-11, C-12, C-20 |
 | 2 | AC-02 | A malicious test or build script exfiltrates secrets or credentials during verification or an agent run | B4 | 3 | 3 | C-10, C-11, C-12, C-13 |
-| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32 |
+| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38 |
 | 4 | AC-04 | A poisoned `AGENTS.md` or rules file in a pull request rewrites the agent's instructions | B2 | 3 | 2 | C-03, C-04 |
 | 5 | AC-05 | An agent adds a hallucinated or typosquatted package that an attacker registered | B4, B5 | 3 | 3 | C-14, C-41 |
 | 6 | AC-06 | An agent weakens or deletes tests to make a change pass, and the change is merged | B5 | 3 | 2 | C-40, C-42 |
@@ -102,7 +102,7 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 | 15 | AC-15 | Invisible or bidirectional Unicode makes code read differently to a reviewer than to the compiler | B2, B5 | 2 | 2 | C-06, C-43 |
 | 16 | AC-16 | Memory notes or generated summaries are poisoned and reused across sessions | B2 | 2 | 2 | C-24 |
 | 17 | AC-17 | An agent is talked into acting outside the repository, for example commenting on issues or calling services | B3 | 2 | 2 | C-20, C-25 |
-| 18 | AC-18 | A merged agent change is harmful and cannot be traced or reverted | B5 | 1 | 3 | C-44, C-45 |
+| 18 | AC-18 | A merged agent change is harmful and cannot be traced or reverted | B5 | 1 | 3 | C-37, C-44, C-45 |
 | 19 | AC-19 | Index poisoning makes crafted files rank first for common queries | B2 | 2 | 1 | C-01, C-34 |
 | 20 | AC-20 | Pathological queries or inputs exhaust shared resources | B1, B6 | 2 | 1 | C-08, C-35 |
 | 21 | AC-21 | Another account on a shared machine reads indexed code through the daemon's socket | B8 | 1 | 2 | C-54 |

@@ -298,3 +298,144 @@ fn pg_index_into_object_storage() {
     );
     catalog.purge().unwrap();
 }
+
+#[test]
+fn pg_purge_repository() {
+    let Some(c) = fresh("purge-repo") else { return };
+    conformance::purge_repository(&c);
+    c.purge().unwrap();
+}
+
+#[test]
+fn pg_permissions_and_grants() {
+    let Some(c) = fresh("acl") else { return };
+    cerag_authz::acl::conformance::permissions_and_grants(&c);
+    c.purge().unwrap();
+}
+
+#[test]
+fn pg_audit_log_is_chained_and_append_only() {
+    use cerag_authz::AuditLog;
+    let Some(c) = fresh("audit") else { return };
+    cerag_authz::audit::conformance::appends_chain(&c);
+    // Concurrent writers extend one chain.
+    let c = std::sync::Arc::new(c);
+    let handles: Vec<_> = (0..4)
+        .map(|i| {
+            let c = c.clone();
+            std::thread::spawn(move || {
+                for j in 0..10 {
+                    c.append(cerag_authz::AuditEvent {
+                        actor: format!("user:t#{i}"),
+                        action: "tool.call".into(),
+                        outcome: "ok".into(),
+                        detail: serde_json::json!({ "j": j }),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    let all = c.read(0, usize::MAX).unwrap();
+    assert_eq!(all.len(), 45);
+    cerag_authz::audit::verify(&all, cerag_authz::audit::GENESIS).unwrap();
+    // The table refuses changes and deletions, even to its owner.
+    let url = url().unwrap();
+    let mut raw = cerag_server::pg::client_in(&url, Some(c.schema())).unwrap();
+    for sql in [
+        "UPDATE audit_log SET hash = 'x' WHERE seq = 1",
+        "DELETE FROM audit_log WHERE seq = 1",
+        "TRUNCATE audit_log",
+    ] {
+        let e = raw.batch_execute(sql).unwrap_err();
+        assert!(
+            e.to_string().contains("append-only") || format!("{e:?}").contains("append-only"),
+            "{sql}: {e:?}"
+        );
+    }
+    drop(raw);
+    // Purging the tenant drops the schema, log included (export first).
+    c.purge().unwrap();
+}
+
+#[test]
+fn pg_tenants_are_separate_schemas() {
+    use cerag_authz::AuthzStore;
+    let (Some(a), Some(b)) = (fresh("tenant-a"), fresh("tenant-b")) else {
+        return;
+    };
+    assert_ne!(a.schema(), b.schema());
+    let g = conformance::record("github.com/acme/shop", "c1", "x", 1);
+    a.publish(&g, "HEAD", None).unwrap();
+    a.put_access(&cerag_authz::RepoAccess {
+        repo: "github.com/acme/shop".into(),
+        host: "github.com".into(),
+        owner: "acme".into(),
+        visibility: cerag_authz::Visibility::Public,
+        readers: Default::default(),
+        synced_at: 1,
+    })
+    .unwrap();
+    // The same repository name in the other tenant is a different, empty namespace.
+    assert!(b.resolve("github.com/acme/shop", "HEAD").unwrap().is_none());
+    assert!(b.access("github.com/acme/shop").unwrap().is_none());
+    assert!(b.repos().unwrap().is_empty());
+    // A connection for tenant B cannot even name tenant A's tables without its schema.
+    let url = url().unwrap();
+    let mut raw = cerag_server::pg::client_in(&url, Some(b.schema())).unwrap();
+    let n: i64 = raw
+        .query_one("SELECT count(*) FROM generation", &[])
+        .unwrap()
+        .get(0);
+    assert_eq!(n, 0);
+    let path: String = raw.query_one("SHOW search_path", &[]).unwrap().get(0);
+    assert_eq!(path, b.schema());
+    drop(raw);
+    a.purge().unwrap();
+    b.purge().unwrap();
+    // Dropped: the schema is gone.
+    let mut admin = cerag_server::pg::client(&url).unwrap();
+    let left: i64 = admin
+        .query_one(
+            "SELECT count(*) FROM information_schema.schemata WHERE schema_name = $1",
+            &[&a.schema()],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn pg_retention_removes_old_rows_and_keeps_each_refs_newest_history() {
+    let Some(c) = fresh("retention") else { return };
+    let g1 = conformance::record("r", "c1", "x", 1);
+    let g2 = conformance::record("r", "c2", "x", 2);
+    c.publish(&g1, "HEAD", None).unwrap();
+    c.publish(&g2, "HEAD", Some(1)).unwrap();
+    c.publish(&g1, "pull/9", None).unwrap();
+    c.observe("r", "HEAD", "c2").unwrap();
+    // Everything is "old" against a cutoff in the future.
+    let future = (cerag_catalog::catalog::now() + 10) as i64;
+    let removed = c
+        .retention(Some(future), Some(future), Some(future), Some(future))
+        .unwrap();
+    assert!(removed["observations"] >= 1, "{removed:?}");
+    assert!(
+        c.resolve("r", "pull/9").unwrap().is_none(),
+        "idle overlay removed"
+    );
+    assert!(
+        c.resolve("r", "HEAD").unwrap().is_some(),
+        "branches are never expired"
+    );
+    let h = c.history("r", "HEAD").unwrap();
+    assert_eq!(h.len(), 1, "the newest history entry of each ref stays: {h:?}");
+    // Nothing older than a cutoff in the past.
+    let none = c.retention(Some(0), Some(0), Some(0), Some(0)).unwrap();
+    assert!(none.values().all(|n| *n == 0), "{none:?}");
+    c.purge().unwrap();
+}

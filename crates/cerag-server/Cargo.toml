@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 blake3.workspace = true
 cerag-cas.workspace = true
+cerag-authz.workspace = true
 cerag-catalog.workspace = true
 cerag-connectors.workspace = true
 cerag-git.workspace = true
@@ -35,6 +36,9 @@ tokio-postgres-rustls = "0.13"
 toml.workspace = true
 
 [dev-dependencies]
+cerag-api.workspace = true
+cerag-mcp.workspace = true
+cerag-tools.workspace = true
 postgres = "0.19.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17"

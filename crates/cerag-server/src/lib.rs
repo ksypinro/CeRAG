@@ -13,15 +13,21 @@
 //! - [`pipeline`]: the event pipeline: routing, fetch, index, pull-request overlays, artefacts,
 //!   reconciliation (BP-23).
 //!
-//! Query nodes and the admin API arrive with BP-24 to BP-27.
+//! - [`governance`]: deletion reports, tenant deletion and retention (BP-24).
+//!
+//! Permissions are mirrored by the pipeline into the catalogue ([`cerag_authz::AuthzStore`] on
+//! [`pg::PgCatalog`]), which also holds the audit log (BP-24). Query nodes serving from server
+//! storage and the admin API arrive with BP-25 to BP-27.
 
 pub mod bus;
 pub mod cache;
 pub mod config;
 pub mod crypt;
 pub mod gateway;
+pub mod governance;
 pub mod jetstream;
 pub mod pg;
 pub mod pipeline;
+pub mod resource;
 pub mod s3;
 pub mod tls;

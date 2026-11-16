@@ -49,14 +49,20 @@ Commands:
                  Write the catalogue as a dump file (segments stay in the store)
   catalog restore FILE
                  Load a dump into an empty catalogue (a fresh CERAG_HOME)
-  catalog migrate POSTGRES_URL
-                 Apply the server catalogue's schema migrations
+  catalog migrate POSTGRES_URL TENANT
+                 Create a tenant's schema and apply the server catalogue's migrations
   server run --config FILE
                  The event pipeline: webhook gateway, workers and reconciliation (BP-23)
   server migrate --config FILE
                  Apply the catalogue's schema migrations (server configuration file)
   server gc --config FILE
                  Garbage-collect a tenant's server storage (Postgres and object storage)
+  server audit verify|export --config FILE [--after SEQ] [--out FILE]
+                 Check the audit log's hash chain, or export it as JSON Lines
+  server delete repo NAME|tenant --config FILE --yes [--audit-export FILE]
+                 Delete everything derived from a repository or a tenant, with a report
+  server break-glass grant|list|revoke --config FILE ...
+                 Time-limited, audited operator access to repository content
   server keys status|rotate|reencrypt --config FILE
   server keys rewrap --config FILE --to KMS_KEY_REF
                  Show, rotate and retire a tenant's data keys; re-wrap them under a new KEK
@@ -115,8 +121,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Pull requests and issues synced from the code host, labelled by trust class
   issues sync --from HOST/OWNER/NAME [--repo DIR] [--days N] [--api URL]
                  Sync them into the local index (token from GITHUB_TOKEN or GITLAB_TOKEN)
-  mcp --http 127.0.0.1:PORT [--profile core|full]
-                 Serve the tools over MCP Streamable HTTP at /mcp (loopback only until BP-24)
+  mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...
+                 Serve the tools over MCP Streamable HTTP at /mcp: loopback only, or with --config
+                 an OAuth resource server that scopes and audits every call (BP-24)
   Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
   [--require-fresh] [--worktree] [--no-daemon] [--json]. They use the daemon when it is running. Exit codes: 0 results, 1 none, 2 invalid parameters,
   3 not found, 4 index unavailable or not fresh, 5 internal error.
@@ -216,6 +223,9 @@ fn run(args: &[&str]) -> ExitCode {
         ["server", "migrate", rest @ ..] => server_cmd::migrate(rest),
         ["server", "gc", rest @ ..] => server_cmd::gc(rest),
         ["server", "keys", op, rest @ ..] => server_cmd::keys(op, rest),
+        ["server", "audit", op, rest @ ..] => server_cmd::audit(op, rest),
+        ["server", "delete", what, rest @ ..] => server_cmd::delete(what, rest),
+        ["server", "break-glass", op, rest @ ..] => server_cmd::break_glass(op, rest),
         ["mcp", "--http", rest @ ..] => tools_cmd::mcp_http(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["explain", op @ ("edge" | "rank" | "absent"), rest @ ..] => tools_cmd::explain(op, rest),

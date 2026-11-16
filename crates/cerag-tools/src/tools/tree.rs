@@ -76,6 +76,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let filtered = want != 0 || want_source;
     let is_source = |c: u32| cerag_classify::ClassSet(c).names().first() == Some(&"source");
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,

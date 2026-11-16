@@ -36,6 +36,11 @@ fn sqlite_backup_and_restore() {
 }
 
 #[test]
+fn sqlite_purge_repository() {
+    conformance::purge_repository(&fresh());
+}
+
+#[test]
 fn sqlite_refs_observations_and_artefacts() {
     conformance::refs_observations_and_artefacts(&fresh());
 }

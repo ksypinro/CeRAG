@@ -487,6 +487,7 @@ fn run_with(
     let budget = a.budget_tokens.clamp(cerag_context::pack::MIN_BUDGET, MAX_BUDGET);
     let rules = rules(engine)?;
     let r = engine.resolve(
+        ctx,
         a.common.repo.as_deref(),
         a.common.ref_name.as_deref(),
         a.common.require_fresh,

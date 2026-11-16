@@ -23,6 +23,7 @@ cerag-classify.workspace = true
 cerag-connectors.workspace = true
 cerag-core.workspace = true
 cerag-daemon.workspace = true
+cerag-authz.workspace = true
 cerag-git.workspace = true
 cerag-link.workspace = true
 cerag-mcp.workspace = true

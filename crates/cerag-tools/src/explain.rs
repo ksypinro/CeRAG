@@ -38,7 +38,7 @@ pub struct EdgeExplanation {
 
 /// Why `from` relates to `to`: every edge between them, or the shortest path when there is none.
 pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
-    let r = engine.resolve(None, None, false)?;
+    let r = engine.resolve(&crate::CallContext::default(), None, None, false)?;
     let t = graph_common::table(&r.view)?;
     let pick = |s: &str| {
         if s.contains('#')
@@ -183,7 +183,7 @@ pub fn rank(engine: &Engine, args: &Value, path: &str) -> Result<Value, ToolErro
 
 /// Why `path` is not in an answer.
 pub fn absent(engine: &Engine, path: &str) -> Result<Value, ToolError> {
-    let r = engine.resolve(None, None, false)?;
+    let r = engine.resolve(&crate::CallContext::default(), None, None, false)?;
     let path = path.trim().trim_start_matches("./");
     if let Some(f) = r.view.file(path).map_err(ToolError::internal)? {
         let classes = crate::view::View::class_names(f.classes);
@@ -206,7 +206,7 @@ pub fn absent(engine: &Engine, path: &str) -> Result<Value, ToolError> {
     // Not in the generation: ask Git why.
     let mut v = json!({ "path": path, "in_generation": false });
     if r.view.repo().is_some() {
-        let root = engine.target(None)?.root.clone();
+        let root = engine.target(&crate::CallContext::default(), None)?.root.clone();
         let exists = root.join(path).exists();
         let tracked = std::process::Command::new("git")
             .args(["-C"])

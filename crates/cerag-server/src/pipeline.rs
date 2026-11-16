@@ -152,6 +152,25 @@ pub enum Work {
     Reconcile {
         /// Repository.
         repo: RepoName,
+        /// When it was asked for (Unix milliseconds). Part of the deduplication ID: identical items
+        /// would otherwise collapse for the work stream's two-minute window, stretching any shorter
+        /// reconciliation interval to two minutes.
+        #[serde(default)]
+        observed_ms: u64,
+    },
+    /// Re-mirror the repository's read permissions from the host (BP-24, SEC-021).
+    Access {
+        /// Repository.
+        repo: RepoName,
+        /// When the change was observed (Unix milliseconds). Part of the deduplication ID, so a
+        /// second change within the work stream's window is not mistaken for the first.
+        observed_ms: u64,
+    },
+    /// The repository was deleted, or CERAG lost access: delete everything derived from it (SEC-064,
+    /// INC-034).
+    Forget {
+        /// Repository.
+        repo: RepoName,
     },
 }
 
@@ -166,6 +185,8 @@ impl Work {
             Work::DropRef { .. } => "drop",
             Work::Artefact { .. } => "artefact",
             Work::Reconcile { .. } => "reconcile",
+            Work::Access { .. } => "access",
+            Work::Forget { .. } => "forget",
         }
     }
 
@@ -178,7 +199,9 @@ impl Work {
             | Work::Close { repo, .. }
             | Work::DropRef { repo, .. }
             | Work::Artefact { repo, .. }
-            | Work::Reconcile { repo } => repo,
+            | Work::Reconcile { repo, .. }
+            | Work::Access { repo, .. }
+            | Work::Forget { repo } => repo,
         }
     }
 
@@ -300,6 +323,10 @@ pub struct PipelineStats {
     pub retried: AtomicU64,
     /// Work items given up on.
     pub failed: AtomicU64,
+    /// Permission synchronisations.
+    pub access_synced: AtomicU64,
+    /// Repositories whose derived data was deleted.
+    pub forgotten: AtomicU64,
 }
 
 /// What handling a work item decided.
@@ -326,6 +353,9 @@ pub struct Pipeline<S: SegmentStore> {
     default_branches: Mutex<BTreeMap<RepoName, String>>,
     last_reconcile: Mutex<BTreeMap<RepoName, u64>>,
     mirror_locks: Mutex<BTreeMap<RepoName, Arc<Mutex<()>>>>,
+    authz: Option<Arc<dyn cerag_authz::AuthzStore>>,
+    audit: Arc<dyn cerag_authz::AuditLog>,
+    authors: Option<Arc<cerag_authz::Pseudonymiser>>,
     /// Counters.
     pub stats: PipelineStats,
 }
@@ -395,8 +425,30 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             default_branches: Mutex::new(BTreeMap::new()),
             last_reconcile: Mutex::new(BTreeMap::new()),
             mirror_locks: Mutex::new(BTreeMap::new()),
+            authz: None,
+            audit: Arc::new(cerag_authz::audit::NoAudit),
+            authors: None,
             stats: PipelineStats::default(),
         })
+    }
+
+    /// Mirrors read permissions into `store` (BP-24): permission events and reconciliation keep it
+    /// current, and reconciliation re-reads every repository's permissions.
+    pub fn with_permissions(mut self, store: Arc<dyn cerag_authz::AuthzStore>) -> Self {
+        self.authz = Some(store);
+        self
+    }
+
+    /// Records permission changes and deletions in `log` (SEC-070).
+    pub fn with_audit(mut self, log: Arc<dyn cerag_authz::AuditLog>) -> Self {
+        self.audit = log;
+        self
+    }
+
+    /// Stores artefact authors as pseudonyms (ING-047).
+    pub fn with_pseudonyms(mut self, p: Arc<cerag_authz::Pseudonymiser>) -> Self {
+        self.authors = Some(p);
+        self
     }
 
     /// The bus.
@@ -572,14 +624,59 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                     number: *number,
                 },
             )],
-            Event::Repository { repo, action } => match action.as_str() {
-                "created" | "added" | "publicized" | "renamed" | "project_create" | "project_rename"
-                | "project_transfer" => vec![(Priority::Backfill, Work::Reconcile { repo: repo.clone() })],
-                // Deletion of a repository's derived data is governance (BP-24).
-                _ => Vec::new(),
-            },
-            // Permission mirroring is BP-24.
-            Event::Access { .. } => Vec::new(),
+            Event::Repository { repo, action } => {
+                let access = (
+                    Priority::Interactive,
+                    Work::Access {
+                        repo: repo.clone(),
+                        observed_ms: t,
+                    },
+                );
+                let reconcile = (
+                    Priority::Backfill,
+                    Work::Reconcile {
+                        repo: repo.clone(),
+                        observed_ms: t,
+                    },
+                );
+                match action.as_str() {
+                    "created" | "added" | "renamed" | "project_create" | "project_rename" => {
+                        vec![access, reconcile]
+                    }
+                    // Visibility changes are permission events (SEC-028).
+                    "publicized" | "privatized" | "edited" | "transferred" | "project_transfer"
+                    | "project_update" => vec![access, reconcile],
+                    // Deleted, or removed from the installation: derived data goes (SEC-064).
+                    "deleted" | "removed" | "project_destroy" => {
+                        vec![(Priority::Interactive, Work::Forget { repo: repo.clone() })]
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            // Revocation is urgent: permission work runs at the highest priority (SEC-024).
+            Event::Access { repo: Some(repo), .. } => vec![(
+                Priority::Interactive,
+                Work::Access {
+                    repo: repo.clone(),
+                    observed_ms: t,
+                },
+            )],
+            Event::Access {
+                owner, repo: None, ..
+            } => {
+                let Some(store) = &self.authz else {
+                    return Ok(Vec::new());
+                };
+                let mut out = Vec::new();
+                for host in self.connectors.keys() {
+                    for name in store.repos_of_owner(host, owner).map_err(err)? {
+                        if let Some(repo) = RepoName::parse(&name) {
+                            out.push((Priority::Interactive, Work::Access { repo, observed_ms: t }));
+                        }
+                    }
+                }
+                out
+            }
         })
     }
 
@@ -704,11 +801,130 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                 self.artefact(repo, *kind, *number)?;
                 Ok(Outcome::Done)
             }
-            Work::Reconcile { repo } => {
+            Work::Reconcile { repo, .. } => {
                 self.reconcile(repo)?;
                 Ok(Outcome::Done)
             }
+            Work::Access { repo, .. } => {
+                self.sync_access(repo)?;
+                Ok(Outcome::Done)
+            }
+            Work::Forget { repo } => {
+                self.forget(repo, "system:pipeline")?;
+                Ok(Outcome::Done)
+            }
         }
+    }
+
+    /// Re-reads a repository's read permissions from the host and mirrors them (SEC-021). A
+    /// repository the host no longer shows becomes unreadable; its data stays until a deletion event
+    /// or an administrator removes it.
+    pub fn sync_access(&self, repo: &RepoName) -> Result<(), String> {
+        let Some(store) = &self.authz else {
+            return Ok(());
+        };
+        let name = repo.catalog_name();
+        let before = store.access(&name).map_err(err)?;
+        let after = match self.connector(repo)?.access(repo) {
+            Ok(h) => Some(cerag_authz::RepoAccess {
+                repo: name.clone(),
+                host: repo.host.clone(),
+                owner: repo.owner.clone(),
+                visibility: match h.visibility {
+                    cerag_connectors::ReadVisibility::Public => cerag_authz::Visibility::Public,
+                    cerag_connectors::ReadVisibility::AnyUser => cerag_authz::Visibility::Authenticated,
+                    cerag_connectors::ReadVisibility::Listed => cerag_authz::Visibility::Private,
+                },
+                readers: cerag_authz::acl::normalise_readers(h.readers),
+                synced_at: now_ms() / 1000,
+            }),
+            Err(cerag_connectors::ConnectorError::NotFound(_)) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        match &after {
+            Some(a) => store.put_access(a).map_err(err)?,
+            None => {
+                store.remove_access(&name).map_err(err)?;
+            }
+        }
+        self.stats.access_synced.fetch_add(1, Ordering::Relaxed);
+        let removed: Vec<&String> = match (&before, &after) {
+            (Some(b), Some(a)) => b.readers.difference(&a.readers).collect(),
+            (Some(b), None) => b.readers.iter().collect(),
+            _ => Vec::new(),
+        };
+        let changed = before.as_ref().map(|b| (b.visibility, &b.readers))
+            != after.as_ref().map(|a| (a.visibility, &a.readers));
+        if changed {
+            cerag_authz::audit::record(
+                self.audit.as_ref(),
+                cerag_authz::AuditEvent {
+                    actor: "system:pipeline".into(),
+                    action: "acl.sync".into(),
+                    target: Some(name.clone()),
+                    outcome: "ok".into(),
+                    detail: serde_json::json!({
+                        "visibility": after.as_ref().map(|a| a.visibility.as_str()),
+                        "readers": after.as_ref().map_or(0, |a| a.readers.len()),
+                        "revoked": removed.len(),
+                        "unreachable": after.is_none(),
+                    }),
+                    ..Default::default()
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// Deletes everything derived from a repository: its catalogue entries (generations, refs,
+    /// history, observations, overlays, artefacts), its permissions and its mirror (SEC-064,
+    /// INC-034). Segments it alone referenced are reclaimed by the next garbage collection. Returns
+    /// the deletion report, which is also audited.
+    pub fn forget(&self, repo: &RepoName, actor: &str) -> Result<crate::governance::DeletionReport, String> {
+        let name = repo.catalog_name();
+        let mut report = crate::governance::DeletionReport::start("repository", &name, actor);
+        if let Some(store) = &self.authz {
+            report.count("permissions", u64::from(store.remove_access(&name).map_err(err)?));
+        }
+        for (k, v) in self.catalog.purge_repo(&name).map_err(err)? {
+            report.count(&k, v);
+        }
+        let mirror = self.mirror_path(repo);
+        {
+            let lock = self.mirror_lock(repo);
+            let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let bytes = crate::governance::dir_bytes(&mirror);
+            match std::fs::remove_dir_all(&mirror) {
+                Ok(()) => report.count("mirror_bytes", bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => report.count("mirror_bytes", 0),
+                Err(e) => return Err(format!("removing the mirror {}: {e}", mirror.display())),
+            }
+        }
+        self.default_branches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(repo);
+        self.last_reconcile
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(repo);
+        report.note("segments only this repository used are reclaimed by the next garbage collection");
+        let report = report.finish();
+        self.stats.forgotten.fetch_add(1, Ordering::Relaxed);
+        tracing::info!(target: "cerag::governance", repo = %name, report = %serde_json::to_string(&report).unwrap_or_default(),
+            "repository data deleted");
+        cerag_authz::audit::record(
+            self.audit.as_ref(),
+            cerag_authz::AuditEvent {
+                actor: actor.into(),
+                action: "repo.delete".into(),
+                target: Some(name),
+                outcome: "ok".into(),
+                detail: serde_json::to_value(&report).unwrap_or_default(),
+                ..Default::default()
+            },
+        );
+        Ok(report)
     }
 
     /// The bare mirror's path.
@@ -997,6 +1213,10 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             }
             ArtefactKind::Issue => from_issue(&repo.catalog_name(), &c.issue(repo, number).map_err(err)?),
         };
+        let a = match &self.authors {
+            Some(p) => pseudonymise_artefact(a, p),
+            None => a,
+        };
         if self.catalog.put_artefact(&a).map_err(err)? {
             self.stats.artefacts.fetch_add(1, Ordering::Relaxed);
         }
@@ -1005,6 +1225,8 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
 
     /// Compares the host with the catalogue and enqueues the differences at backfill priority.
     pub fn reconcile(&self, repo: &RepoName) -> Result<usize, String> {
+        // Permissions are re-read on every reconciliation: the hard bound on revocation (SEC-024).
+        self.sync_access(repo)?;
         let c = self.connector(repo)?;
         let name = repo.catalog_name();
         let mut queued = 0;
@@ -1170,8 +1392,35 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         std::thread::spawn(move || {
             while !stop.load(Ordering::Relaxed) {
                 for r in &repos {
-                    if let Err(e) = me.enqueue(Priority::Backfill, &Work::Reconcile { repo: r.clone() }) {
+                    let w = Work::Reconcile {
+                        repo: r.clone(),
+                        observed_ms: now_ms(),
+                    };
+                    if let Err(e) = me.enqueue(Priority::Backfill, &w) {
                         tracing::warn!(error = %e, repo = %r, "reconciliation");
+                    }
+                }
+                // Repositories learned from events but not configured still get their permissions
+                // re-read: the reconciliation bound applies to every mirrored repository (SEC-024).
+                if let Some(store) = &me.authz {
+                    match store.mirrored() {
+                        Ok(names) => {
+                            for name in names {
+                                let Some(r) = RepoName::parse(&name) else { continue };
+                                if !repos.contains(&r)
+                                    && let Err(e) = me.enqueue(
+                                        Priority::Backfill,
+                                        &Work::Access {
+                                            repo: r,
+                                            observed_ms: now_ms(),
+                                        },
+                                    )
+                                {
+                                    tracing::warn!(error = %e, "permission reconciliation");
+                                }
+                            }
+                        }
+                        Err(e) => tracing::warn!(error = %e, "permission reconciliation"),
                     }
                 }
                 let until = Instant::now() + every;
@@ -1181,6 +1430,15 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             }
         })
     }
+}
+
+/// An artefact with every author replaced by its pseudonym (ING-047).
+pub fn pseudonymise_artefact(mut a: Artefact, p: &cerag_authz::Pseudonymiser) -> Artefact {
+    a.author = p.name(&a.author);
+    for e in &mut a.entries {
+        e.author = p.name(&e.author);
+    }
+    a
 }
 
 /// Copies a repository's pull requests and issues updated since `since` (all when `None`) into

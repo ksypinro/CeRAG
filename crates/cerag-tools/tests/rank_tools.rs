@@ -168,7 +168,7 @@ fn budget_fitting_is_within_ten_percent_for_every_estimator() {
         for budget in [600u64, 2_000, 8_000] {
             let ctx = CallContext {
                 family,
-                trace_id: None,
+                ..Default::default()
             };
             let args: Value = json!({"budget_tokens": budget});
             let env = cerag_tools::call(&e, Profile::Full, "repo_map", &args, &ctx).unwrap();

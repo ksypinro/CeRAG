@@ -377,25 +377,27 @@ pub fn restore(args: &[&str]) -> ExitCode {
     }
 }
 
-/// `cerag catalog migrate URL`: applies the server catalogue's schema migrations to Postgres (BP-22).
-/// Safe to run from several processes at once: migrations take an advisory lock.
+/// `cerag catalog migrate URL TENANT`: creates a tenant's schema and applies the server catalogue's
+/// migrations to it (BP-22, BP-24). Safe to run from several processes at once: migrations take an
+/// advisory lock.
 pub fn migrate(args: &[&str]) -> ExitCode {
-    let [url] = args else {
-        return fail("usage: cerag catalog migrate POSTGRES_URL");
+    let [url, tenant] = args else {
+        return fail("usage: cerag catalog migrate POSTGRES_URL TENANT");
     };
-    let mut client = match postgres_client(url) {
-        Ok(c) => c,
-        Err(e) => return fail(e),
+    let t = cerag_server::pg::Tenant {
+        name: tenant.to_string(),
+        kms_key_ref: "unset".into(),
+        region: "unset".into(),
     };
-    match cerag_server::pg::migrate(&mut client) {
-        Ok(v) => {
-            println!("catalogue schema at version {v}");
+    match cerag_server::pg::PgCatalog::connect(url, &t) {
+        Ok(c) => {
+            println!(
+                "catalogue schema {} at version {}",
+                c.schema(),
+                cerag_server::pg::MIGRATIONS.last().map_or(0, |m| m.0)
+            );
             ExitCode::SUCCESS
         }
-        Err(e) => fail(e),
+        Err(e) => fail(e.to_string()),
     }
-}
-
-fn postgres_client(url: &str) -> Result<cerag_server::pg::Client, String> {
-    cerag_server::pg::client(url).map_err(|e| e.to_string())
 }
