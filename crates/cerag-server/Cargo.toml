@@ -18,6 +18,8 @@ cerag-authz.workspace = true
 cerag-catalog.workspace = true
 cerag-connectors.workspace = true
 cerag-git.workspace = true
+cerag-lexical.workspace = true
+cerag-link.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
@@ -43,4 +45,5 @@ postgres = "0.19.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17"
 cerag-core.workspace = true
+cerag-facts.workspace = true
 tempfile.workspace = true

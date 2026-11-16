@@ -84,6 +84,90 @@ pub struct ServerConfig {
     /// Privacy policy (ING-047).
     #[serde(default)]
     pub governance: GovernanceConfig,
+    /// Query nodes and federation (BP-26).
+    pub fleet: Option<FleetConfig>,
+    /// Region pinning (BP-26, SEC-062).
+    pub residency: Option<crate::fleet::residency::ResidencyConfig>,
+}
+
+/// `[fleet]`: query nodes, the cold tier, federation, quotas and backpressure (BP-26).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FleetConfig {
+    /// This process's node name (`cerag server node`).
+    pub node: Option<String>,
+    /// Where a node serves calls.
+    #[serde(default = "node_listen")]
+    pub listen: String,
+    /// The variable holding the key nodes authenticate calls with (at least 32 bytes).
+    #[serde(default = "node_key_env")]
+    pub key_env: String,
+    /// The fleet's nodes.
+    #[serde(default, rename = "nodes")]
+    pub nodes: Vec<NodeConfig>,
+    /// Owners per unit (NFR-033).
+    #[serde(default = "two")]
+    pub replicas: usize,
+    /// Fan-out deadline.
+    #[serde(default = "deadline_ms")]
+    pub deadline_ms: u64,
+    /// The cold tier on each node.
+    #[serde(default)]
+    pub cold: ColdConfig,
+    /// Quotas (INC-083).
+    #[serde(default)]
+    pub quotas: crate::fleet::quota::QuotaConfig,
+    /// Backpressure thresholds (INC-082).
+    #[serde(default)]
+    pub backpressure: crate::fleet::pressure::Thresholds,
+    /// Bulk-change detection (INC-084).
+    #[serde(default)]
+    pub bulk: crate::fleet::bulk::BulkPolicy,
+    /// Registry metadata for the package catalogue: JSON lines of
+    /// [`cerag_catalog::packages::RegistryEntry`] (INC-040).
+    pub registry_file: Option<PathBuf>,
+}
+
+/// One query node.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeConfig {
+    /// Name.
+    pub name: String,
+    /// `https://host:port` (plain HTTP to loopback only, unless `allow_plaintext`).
+    pub url: String,
+    /// Its region.
+    pub region: String,
+    /// Allow plain HTTP to a host that is not this machine (behind a TLS-terminating mesh).
+    #[serde(default)]
+    pub allow_plaintext: bool,
+}
+
+/// `[fleet.cold]`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColdConfig {
+    /// Directory on local NVMe (default: `<cache.dir>/cold`).
+    pub dir: Option<PathBuf>,
+    /// All namespaces, bytes.
+    pub disk_bytes: Option<u64>,
+    /// One namespace, bytes.
+    pub namespace_bytes: Option<u64>,
+    /// Decoded shards in memory, bytes.
+    pub memory_bytes: Option<u64>,
+}
+
+fn node_listen() -> String {
+    "0.0.0.0:7443".into()
+}
+fn node_key_env() -> String {
+    "CERAG_NODE_KEY".into()
+}
+fn two() -> usize {
+    2
+}
+fn deadline_ms() -> u64 {
+    2_000
 }
 
 /// `[governance]`.
@@ -381,6 +465,44 @@ impl ServerConfig {
                 "with [auth], reconcile_secs must be at most 3600: reconciliation bounds revocation (SEC-024)".into(),
             );
         }
+        if let Some(f) = &c.fleet {
+            let mut names: Vec<&str> = f.nodes.iter().map(|n| n.name.as_str()).collect();
+            names.sort();
+            if names.windows(2).any(|w| w[0] == w[1]) {
+                return Err("[fleet] node names must be unique".into());
+            }
+            if f.replicas == 0 {
+                return Err("[fleet] replicas must be at least 1".into());
+            }
+            for n in &f.nodes {
+                let host = host_of(&n.url);
+                if !n.url.starts_with("https://") && !(crate::tls::is_loopback(host) || n.allow_plaintext) {
+                    return Err(format!(
+                        "[fleet] node {} must use https:// (or allow_plaintext)",
+                        n.name
+                    ));
+                }
+            }
+        }
+        if let Some(r) = &c.residency {
+            let mut placements = vec![
+                crate::fleet::residency::Placement {
+                    what: format!("tenant {}", c.tenant.name),
+                    region: c.tenant.region.clone(),
+                },
+                crate::fleet::residency::Placement {
+                    what: "object storage".into(),
+                    region: c.objects.region.clone(),
+                },
+            ];
+            for n in c.fleet.iter().flat_map(|f| &f.nodes) {
+                placements.push(crate::fleet::residency::Placement {
+                    what: format!("node {}", n.name),
+                    region: n.region.clone(),
+                });
+            }
+            crate::fleet::residency::check(r, &placements)?;
+        }
         if let Some(a) = &c.auth {
             if a.issuers.is_empty() {
                 return Err("[auth] needs at least one [[auth.issuer]]".into());
@@ -469,6 +591,59 @@ impl ServerConfig {
         Ok(EncryptedStore::new(cached, key))
     }
 
+    /// The tenant's objects in object storage (below encryption) and its data key: what a query node's
+    /// cold tier reads (BP-26).
+    pub fn origin(&self, tenant_id: &str) -> Result<(S3Store, DataKey), String> {
+        let s3 = S3::new(self.s3()?).map_err(|e| e.to_string())?;
+        let wrapped = self.wrapped()?;
+        let key = DataKey::load_or_create(&self.kms(), &self.tenant.kms_key_ref, tenant_id, wrapped.as_ref())
+            .map_err(|e| e.to_string())?;
+        Ok((S3Store::new(s3, tenant_id), key))
+    }
+
+    /// The fleet's node key, from the variable `[fleet] key_env` names.
+    pub fn node_key(&self) -> Result<Vec<u8>, String> {
+        let f = self
+            .fleet
+            .as_ref()
+            .ok_or("the configuration has no [fleet] section")?;
+        let k = env(&f.key_env)?.into_bytes();
+        if k.len() < 32 {
+            return Err(format!("{} must hold at least 32 bytes", f.key_env));
+        }
+        Ok(k)
+    }
+
+    /// Registry metadata for the package catalogue, if configured.
+    pub fn registry(&self) -> Result<Vec<cerag_catalog::packages::RegistryEntry>, String> {
+        let Some(path) = self.fleet.as_ref().and_then(|f| f.registry_file.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        text.lines()
+            .filter(|l| !l.trim().is_empty())
+            .enumerate()
+            .map(|(i, l)| serde_json::from_str(l).map_err(|e| format!("{}:{}: {e}", path.display(), i + 1)))
+            .collect()
+    }
+
+    /// The cold tier's options.
+    pub fn cold_options(&self) -> crate::fleet::cold::ColdOptions {
+        let c = self.fleet.as_ref().map(|f| f.cold.clone()).unwrap_or_default();
+        let mut o =
+            crate::fleet::cold::ColdOptions::new(c.dir.unwrap_or_else(|| self.cache.dir.join("cold")));
+        if let Some(v) = c.disk_bytes {
+            o.disk_bytes = v;
+        }
+        if let Some(v) = c.namespace_bytes {
+            o.namespace_bytes = v;
+        }
+        if let Some(v) = c.memory_bytes {
+            o.memory_bytes = v;
+        }
+        o
+    }
+
     /// The retention policy.
     pub fn gc_policy(&self) -> cerag_catalog::GcPolicy {
         cerag_catalog::GcPolicy {
@@ -535,6 +710,38 @@ kms_dir = "/tmp/kms"
             panic!("built without its secret")
         };
         assert!(e.contains("CERAG_TEST_UNSET_SECRET"), "{e}");
+    }
+
+    #[test]
+    fn fleet_and_residency_parse_and_are_checked() {
+        let fleet = "\n[fleet]\nnode = \"q-1\"\nreplicas = 2\n[[fleet.nodes]]\nname = \"q-1\"\nurl = \"https://q-1:7443\"\nregion = \"local\"\n[[fleet.nodes]]\nname = \"q-2\"\nurl = \"http://127.0.0.1:7444\"\nregion = \"local\"\n[fleet.quotas]\nuser_queries_per_min = 600\n[fleet.backpressure]\nshed_backfill = [100, 60]\n[fleet.cold]\nmemory_bytes = 1024\n";
+        let residency = "\n[residency]\nregion = \"local\"\ncatalog_region = \"local\"\n[[residency.providers]]\nname = \"self-hosted\"\nregion = \"local\"\n";
+        // Object storage defaults to us-east-1: residency refuses it until it is declared local.
+        let text = format!("{EXAMPLE}{fleet}{residency}");
+        let e = ServerConfig::parse(&text).unwrap_err();
+        assert!(e.contains("object storage is in region us-east-1"), "{e}");
+        let text = text.replace("bucket = \"cerag\"", "bucket = \"cerag\"\nregion = \"local\"");
+        let c = ServerConfig::parse(&text).unwrap();
+        let f = c.fleet.as_ref().unwrap();
+        assert_eq!(f.nodes.len(), 2);
+        assert_eq!(f.quotas.user_queries_per_min, 600);
+        assert_eq!(f.quotas.runs_per_tenant, 100);
+        assert_eq!(f.backpressure.shed_backfill, (100, 60));
+        assert_eq!(f.bulk.min_files, 5_000);
+        let cold = c.cold_options();
+        assert_eq!(cold.memory_bytes, 1024);
+        assert_eq!(cold.dir, PathBuf::from("/tmp/cache/cold"));
+        // A node in another region is refused.
+        let other = text.replace(
+            "url = \"https://q-1:7443\"\nregion = \"local\"",
+            "url = \"https://q-1:7443\"\nregion = \"eu\"",
+        );
+        assert!(ServerConfig::parse(&other).unwrap_err().contains("node q-1"));
+        // Plain HTTP to another host is refused.
+        let plain = text.replace("https://q-1:7443", "http://q-1:7443");
+        assert!(ServerConfig::parse(&plain).unwrap_err().contains("https"));
+        let dup = text.replace("name = \"q-2\"", "name = \"q-1\"");
+        assert!(ServerConfig::parse(&dup).unwrap_err().contains("unique"));
     }
 
     #[test]

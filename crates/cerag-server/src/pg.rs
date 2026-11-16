@@ -281,7 +281,40 @@ CREATE TABLE repo_meta (
 );
 ",
     ),
+    (
+        5,
+        "
+CREATE TABLE package (
+    ecosystem  TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    version    TEXT NOT NULL,
+    repo       TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    generation TEXT,
+    root       TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (ecosystem, name, version, repo, source)
+);
+CREATE INDEX package_repo ON package (repo, source);
+",
+    ),
 ];
+
+fn package_row(r: &postgres::Row) -> cerag_catalog::packages::PackageRecord {
+    let source: String = r.get(4);
+    cerag_catalog::packages::PackageRecord {
+        ecosystem: r.get(0),
+        name: r.get(1),
+        version: r.get(2),
+        repo: r.get(3),
+        source: cerag_catalog::packages::Source::parse(&source)
+            .unwrap_or(cerag_catalog::packages::Source::Registry),
+        commit: r.get(5),
+        generation: r.get(6),
+        root: r.get(7),
+    }
+}
 
 /// The schema holding a tenant's tables: its namespace (SEC-023).
 pub fn schema_name(tenant: &str) -> String {
@@ -701,6 +734,7 @@ impl PgCatalog {
                 "gc_root",
                 "artefact",
                 "repo_meta",
+                "package",
                 "repo_access",
                 "repo_reader",
                 "breakglass_grant",
@@ -953,6 +987,77 @@ impl CatalogStore for PgCatalog {
         })
     }
 
+    fn put_packages(
+        &self,
+        repo: &str,
+        source: cerag_catalog::packages::Source,
+        recs: &[cerag_catalog::packages::PackageRecord],
+    ) -> Result<()> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            tx.execute(
+                "DELETE FROM package WHERE repo = $1 AND source = $2",
+                &[&repo, &source.as_str()],
+            )
+            .map_err(be)?;
+            let stmt = tx
+                .prepare(
+                    "INSERT INTO package (ecosystem, name, version, repo, source, commit_sha, generation, root, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     ON CONFLICT (ecosystem, name, version, repo, source) DO UPDATE
+                     SET commit_sha = $6, generation = $7, root = $8, updated_at = $9",
+                )
+                .map_err(be)?;
+            for r in recs {
+                tx.execute(
+                    &stmt,
+                    &[
+                        &r.ecosystem,
+                        &r.name,
+                        &r.version,
+                        &repo,
+                        &source.as_str(),
+                        &r.commit,
+                        &r.generation,
+                        &r.root,
+                        &(now() as i64),
+                    ],
+                )
+                .map_err(be)?;
+            }
+            tx.commit().map_err(be)?;
+            Ok(())
+        })
+    }
+
+    fn packages(&self, ecosystem: &str, name: &str) -> Result<Vec<cerag_catalog::packages::PackageRecord>> {
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT ecosystem, name, version, repo, source, commit_sha, generation, root FROM package
+                 WHERE ecosystem = $1 AND name = $2 ORDER BY repo, version, source",
+                &[&ecosystem, &name],
+            )
+            .map_err(be)?
+            .iter()
+            .map(package_row)
+            .collect())
+        })
+    }
+
+    fn repo_packages(&self, repo: &str) -> Result<Vec<cerag_catalog::packages::PackageRecord>> {
+        self.with(|c| {
+            Ok(c.query(
+                "SELECT ecosystem, name, version, repo, source, commit_sha, generation, root FROM package
+                 WHERE repo = $1 ORDER BY ecosystem, name, version, source",
+                &[&repo],
+            )
+            .map_err(be)?
+            .iter()
+            .map(package_row)
+            .collect())
+        })
+    }
+
     fn observations(&self, repo: &str, ref_name: &str) -> Result<Vec<String>> {
         let r = self.repo_id(repo);
         self.with(|c| {
@@ -1010,6 +1115,10 @@ impl CatalogStore for PgCatalog {
                 .execute("DELETE FROM repo_meta WHERE repo = $1", &[&repo])
                 .map_err(be)?;
             out.insert("settings".to_string(), n);
+            let n = tx
+                .execute("DELETE FROM package WHERE repo = $1", &[&repo])
+                .map_err(be)?;
+            out.insert("packages".to_string(), n);
             tx.commit().map_err(be)?;
             Ok(out)
         })

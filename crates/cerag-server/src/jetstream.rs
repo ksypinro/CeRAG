@@ -449,6 +449,14 @@ impl Bus for JetStream {
     fn term(&self, d: &Delivered) -> Result<(), BusError> {
         self.settle(d, b"+TERM")
     }
+
+    fn depth(&self, stream: &str) -> Result<Option<u64>, BusError> {
+        let v = self.api(&format!("$JS.API.STREAM.INFO.{stream}"), &json!({}))?;
+        if let Some((_, e)) = api_error(&v) {
+            return Err(BusError(e));
+        }
+        Ok(v["state"]["messages"].as_u64())
+    }
 }
 
 #[cfg(test)]

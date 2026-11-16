@@ -14,6 +14,7 @@ use cerag_facts::{SymbolKind, Visibility};
 use fst::automaton::{Automaton, Levenshtein, Str};
 use globset::GlobSet;
 use regex::RegexBuilder;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
@@ -241,17 +242,37 @@ fn enclosing(symbols: &[(u32, SymbolEntry)], doc: u32, line: u32, max_lines: u32
 }
 
 /// Runs `f` on every shard in parallel and returns the results in shard order.
-fn par_shards<T: Send>(shards: &[Shard], f: impl Fn(&Shard) -> T + Sync) -> Vec<T> {
+/// Runs `f` on every shard, in parallel on at most as many threads as the machine has, and returns
+/// the results in shard order.
+fn par_shards<S: Borrow<Shard> + Sync, T: Send>(shards: &[S], f: impl Fn(&Shard) -> T + Sync) -> Vec<T> {
     if shards.len() <= 1 {
-        return shards.iter().map(&f).collect();
+        return shards.iter().map(|s| f(s.borrow())).collect();
     }
-    std::thread::scope(|s| {
-        let handles: Vec<_> = shards.iter().map(|sh| s.spawn(|| f(sh))).collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(shards.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut out: Vec<(usize, T)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(sh) = shards.get(i) else { break };
+                        mine.push((i, f(sh.borrow())));
+                    }
+                    mine
+                })
+            })
+            .collect();
         handles
             .into_iter()
-            .map(|h| h.join().expect("shard search panicked"))
+            .flat_map(|h| h.join().expect("shard search panicked"))
             .collect()
-    })
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, t)| t).collect()
 }
 
 struct ShardOut {
@@ -507,7 +528,12 @@ const B: f64 = 0.75;
 
 /// Ranked search: BM25F over the code-aware fields, with ranking signals (RET-011, RET-013). Scores are
 /// accumulated densely per shard, in parallel; hits are built only for each shard's best documents.
-pub fn ranked(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits) -> SearchResult {
+pub fn ranked<S: Borrow<Shard> + Sync>(
+    shards: &[S],
+    query: &str,
+    filters: &Filters,
+    limits: &Limits,
+) -> SearchResult {
     let mut tokens = code_tokens(query);
     tokens.sort();
     tokens.dedup();
@@ -516,7 +542,7 @@ pub fn ranked(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits)
         .filter(|(_, s)| crate::tokenize::subtokens(s).len() > 1)
         .map(|(_, s)| s.to_lowercase())
         .collect();
-    let n_total: usize = shards.iter().map(|s| s.docs.len()).sum();
+    let n_total: usize = shards.iter().map(|s| s.borrow().docs.len()).sum();
     // (term, natural-language lookup, keyword factor, idf), computed once.
     let mut lookups: Vec<(String, bool, bool, f64, f64)> = Vec::new();
     for t in &tokens {
@@ -528,7 +554,7 @@ pub fn ranked(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits)
             vec![(t.clone(), false), (st.clone(), true)]
         };
         for (term, nl) in pairs {
-            let df: u32 = shards.iter().map(|s| s.df(&term)).sum();
+            let df: u32 = shards.iter().map(|s| s.borrow().df(&term)).sum();
             if df == 0 {
                 continue;
             }
@@ -681,24 +707,61 @@ pub enum MatchTier {
 
 /// Symbol search (RET-020 to RET-022): exact, qualified, prefix, subtoken, abbreviation and fuzzy.
 /// Automata are built once; shards are searched in parallel.
-pub fn symbols(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits) -> SearchResult {
-    let q = query.trim().to_lowercase();
+pub fn symbols<S: Borrow<Shard> + Sync>(
+    shards: &[S],
+    query: &str,
+    filters: &Filters,
+    limits: &Limits,
+) -> SearchResult {
+    symbols_with(&SymbolQuery::new(query), shards, filters, limits)
+}
+
+/// A symbol query prepared once: its fuzzy automaton is the expensive part, so a node searching many
+/// repositories' shards for one query builds it once (BP-26).
+pub struct SymbolQuery {
+    q: String,
+    qualified: bool,
+    lev: Option<Levenshtein>,
+}
+
+impl std::fmt::Debug for SymbolQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SymbolQuery").field("q", &self.q).finish()
+    }
+}
+
+impl SymbolQuery {
+    /// Prepares `query`.
+    pub fn new(query: &str) -> Self {
+        let q = query.trim().to_lowercase();
+        let qualified = q.contains('.') || q.contains("::") || q.contains('\\');
+        let dist = match q.chars().count() {
+            0..=3 => 0,
+            4..=9 => 1,
+            _ => 2,
+        };
+        let lev = if qualified || dist == 0 {
+            None
+        } else {
+            Levenshtein::new(&q, dist).ok()
+        };
+        Self { q, qualified, lev }
+    }
+}
+
+/// [`symbols`] with a prepared query.
+pub fn symbols_with<S: Borrow<Shard> + Sync>(
+    prepared: &SymbolQuery,
+    shards: &[S],
+    filters: &Filters,
+    limits: &Limits,
+) -> SearchResult {
+    let (q, qualified, lev) = (prepared.q.as_str(), prepared.qualified, &prepared.lev);
     let mut out = SearchResult::default();
     if q.is_empty() {
         return out;
     }
     let cap = limits.max_results * 20;
-    let qualified = q.contains('.') || q.contains("::") || q.contains('\\');
-    let dist = match q.chars().count() {
-        0..=3 => 0,
-        4..=9 => 1,
-        _ => 2,
-    };
-    let lev = if qualified || dist == 0 {
-        None
-    } else {
-        Levenshtein::new(&q, dist).ok()
-    };
     let outs = par_shards(shards, |shard| {
         let mut found: BTreeMap<u32, MatchTier> = BTreeMap::new();
         fn note(found: &mut BTreeMap<u32, MatchTier>, ids: Vec<u32>, tier: MatchTier) {
@@ -714,7 +777,7 @@ pub fn symbols(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits
                 } else {
                     SymbolIndex::Name
                 },
-                Str::new(&q),
+                Str::new(q),
                 cap,
             ),
             MatchTier::Exact,
@@ -738,17 +801,17 @@ pub fn symbols(shards: &[Shard], query: &str, filters: &Filters, limits: &Limits
         } else {
             note(
                 &mut found,
-                shard.symbol_search(SymbolIndex::Name, Str::new(&q).starts_with(), cap),
+                shard.symbol_search(SymbolIndex::Name, Str::new(q).starts_with(), cap),
                 MatchTier::Prefix,
             );
             note(
                 &mut found,
-                shard.symbol_search(SymbolIndex::Subtoken, Str::new(&q), cap),
+                shard.symbol_search(SymbolIndex::Subtoken, Str::new(q), cap),
                 MatchTier::Subtoken,
             );
             note(
                 &mut found,
-                shard.symbol_search(SymbolIndex::Abbreviation, Str::new(&q), cap),
+                shard.symbol_search(SymbolIndex::Abbreviation, Str::new(q), cap),
                 MatchTier::Abbreviation,
             );
             // Fuzzy matches rank below every other tier, so they are only needed when the better

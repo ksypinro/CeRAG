@@ -220,7 +220,7 @@ exited:
       - "Alerts (SEC-073) are structured log lines (cerag::alerts) for rate limits, permission probing, break-glass use, live-check and store failures; injection, egress and canary alerts belong to later phases. Write App with cerag/* rulesets is BP-45"
       - "The Helm chart's new [auth], [retention] and [governance] rendering has not been rendered with Helm"
   - phase: BP-25
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "Exit criteria measured locally, not on staging repositories (D12): a tenant-wide rollback of 600 refs in 300 repositories on Postgres over TLS took 5.3 s (plan 3.9 s; target 15 minutes); freshness alarms fired at 1.29 s and 3.48 s for 1 s and 3 s thresholds, checked every 200 ms. The rollback of a simulated faulty extractor across all staging repositories is not measured"
       - "Shadow reads run on stored queries (canaries and given queries) when a migration is compared, not on live traffic: live shadow reads need query nodes serving from server storage, which are not built"
@@ -231,3 +231,19 @@ exited:
       - "INC-014: co-change and importance are computed at the call's commit, so their staleness is the ref's; there is no separate schedule. Flakiness is not computed (BP-47)"
       - "The tool-contract deprecation policy (INC-073) is documented, not enforced by a test; no tool has been removed or renamed yet"
       - "The Helm chart's new pipeline settings have not been rendered with Helm"
+  - phase: BP-26
+    merged: pending
+    open_items:
+      - "Exit criteria measured locally, not on hosted capacity or staging repositories (D12). On one development machine, with synthetic three-line files and all nodes in one process: one node served 200 mixed queries per second over 1,000 repositories (p95 10.7 to 39 ms by kind); a cold first query on a class S repository had a p95 of 302 ms against simulated object-storage latency; a class L monorepo (1,000,000 files, 123 shards) on 8 nodes had a p95 of 28 ms"
+      - "Federated search, reverse lookup and cross-repository resolution are a library API (`Federation`) with tests and node processes (`cerag server node`); the MCP tools still read one repository's local index. Exposing a fleet scope through the tool contract (search, references) and a front process that serves MCP from server storage are not built"
+      - "Query nodes serve ranked and symbol search and package usages. Literal and regex search (they need file text), graph traversal and vectors are not served from nodes"
+      - "Calls between nodes are authenticated (HMAC-SHA256, 60 s window) but plain HTTP; TLS between nodes is left to a service mesh (the Helm chart renders allow_plaintext)"
+      - "The global top k merges per-repository BM25 scores without normalising them across repositories"
+      - "Object storage stays per tenant and content-addressed; the per-repository namespace is the node's disk cache, not a bucket prefix (INC-090 reads one namespace per tenant and repository)"
+      - "Hot sets and quotas live in each process's memory: they are not shared between nodes or front replicas, and are not persisted. Pull requests pre-warm through the pipeline's hook; run starts and branch checkouts have the API (`Federation::prewarm`) but no caller yet (agent runs and the daemon come later)"
+      - "Backpressure levels 2 and 3 are policy only: there are no precise-indexing or embedding stages yet (BP-45, BP-29)"
+      - "A bulk change's lexical-first step still parses every file (lexical documents need the parsed symbols); only linking is deferred. Progress is recorded per phase, not per file"
+      - "Package catalogue: Maven and NuGet consumers are found by declared dependency only (their imports name Java and .NET namespaces, not packages); registry metadata is a file import, with no registry API client"
+      - "Residency is checked against what the configuration declares, not verified with the providers"
+      - "The capacity model's bytes per file (600) and decoded-size factor (4) are assumptions; NFR-021 (1,000 overlays per tenant) and NFR-023 (storage ratios) were not measured in this phase"
+      - "The Helm chart's query nodes and new settings have not been rendered with Helm"

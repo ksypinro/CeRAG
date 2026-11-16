@@ -59,6 +59,8 @@ The schema follows the plan, with three changes:
 its namespace, not by a filter. Migration 3 adds mirrored permissions, break-glass grants and the
 append-only audit log. Catalogues created before BP-24 live in `public` and are not moved: re-index
 into the tenant's schema.
+Migration 4 adds repository settings (BP-25); migration 5 adds the package catalogue (BP-26,
+`docs/fleet.md`).
 
 `cerag catalog migrate URL TENANT` (or `cerag server migrate --config FILE`) creates the tenant's
 schema and applies migrations in order, under an advisory lock. The Helm chart runs it as a

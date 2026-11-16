@@ -12,6 +12,7 @@ use cerag_catalog::freshness::{self, Transition, Watermark};
 use cerag_connectors::RepoName;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
 /// Setting: the repository is paused; the value is the reason.
 pub const PAUSED: &str = "paused";
@@ -90,7 +91,7 @@ pub struct Poison {
     pub at: u64,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     cerag_catalog::catalog::now()
 }
 
@@ -256,9 +257,15 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
     /// each that got better. Returns the changes.
     pub fn check_freshness(&self, repos: &[RepoName]) -> Vec<Transition> {
         let mut out = Vec::new();
+        let mut worst = 0;
         for r in repos {
             match self.watermarks(r) {
                 Ok(marks) => {
+                    worst = marks
+                        .iter()
+                        .filter(|m| m.ref_name == "HEAD")
+                        .map(|m| m.lag_secs)
+                        .fold(worst, u64::max);
                     for t in self.monitor.observe(&marks) {
                         self.alarms.raise(&Alarm {
                             kind: "freshness".into(),
@@ -274,6 +281,8 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                 Err(e) => tracing::warn!(repo = %r, error = %e, "freshness check"),
             }
         }
+        // The backpressure controller's lag signal (INC-082).
+        self.lag_secs.store(worst, Ordering::Relaxed);
         out
     }
 

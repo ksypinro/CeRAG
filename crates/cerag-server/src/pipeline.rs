@@ -289,6 +289,12 @@ pub struct PipelineOptions {
     pub max_repos: Option<usize>,
     /// Freshness thresholds for alarms (INC-050).
     pub freshness: cerag_catalog::freshness::Policy,
+    /// What makes a change bulk (INC-084).
+    pub bulk: crate::fleet::bulk::BulkPolicy,
+    /// When to shed work (INC-082).
+    pub backpressure: crate::fleet::pressure::Thresholds,
+    /// Registry metadata for the package catalogue (INC-040).
+    pub registry: Vec<cerag_catalog::packages::RegistryEntry>,
 }
 
 impl PipelineOptions {
@@ -306,6 +312,9 @@ impl PipelineOptions {
             first_reconcile_window: Duration::from_secs(30 * 86_400),
             max_repos: None,
             freshness: Default::default(),
+            bulk: Default::default(),
+            backpressure: Default::default(),
+            registry: Vec::new(),
         }
     }
 }
@@ -313,6 +322,14 @@ impl PipelineOptions {
 /// Counters.
 #[derive(Debug, Default)]
 pub struct PipelineStats {
+    /// Backfill items deferred by backpressure (INC-082).
+    pub shed: AtomicU64,
+    /// Index items deferred by the tenant's indexing quota (INC-083).
+    pub throttled: AtomicU64,
+    /// Bulk changes indexed lexical layer first (INC-084).
+    pub bulk_jobs: AtomicU64,
+    /// Package catalogue updates (INC-040).
+    pub packages_synced: AtomicU64,
     /// Deliveries routed.
     pub routed: AtomicU64,
     /// Generations published by index items.
@@ -370,6 +387,12 @@ pub struct Pipeline<S: SegmentStore> {
     authz: Option<Arc<dyn cerag_authz::AuthzStore>>,
     audit: Arc<dyn cerag_authz::AuditLog>,
     authors: Option<Arc<cerag_authz::Pseudonymiser>>,
+    pub(crate) pressure: crate::fleet::pressure::Backpressure,
+    pressure_at: Mutex<Option<Instant>>,
+    /// The worst default-branch lag seen by the last freshness check, seconds.
+    pub(crate) lag_secs: AtomicU64,
+    quotas: Option<(String, Arc<crate::fleet::quota::Quotas>)>,
+    warm: Option<crate::fleet::hotset::WarmHook>,
     /// Counters.
     pub stats: PipelineStats,
 }
@@ -426,6 +449,7 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
                 max_deliver: opts.max_deliver,
             })?;
         }
+        let thresholds = opts.backpressure.clone();
         Ok(Self {
             bus,
             connectors: connectors
@@ -438,6 +462,11 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             opts,
             default_branches: Mutex::new(BTreeMap::new()),
             last_reconcile: Mutex::new(BTreeMap::new()),
+            pressure: crate::fleet::pressure::Backpressure::new(thresholds),
+            pressure_at: Mutex::new(None),
+            lag_secs: AtomicU64::new(0),
+            quotas: None,
+            warm: None,
             mirror_locks: Mutex::new(BTreeMap::new()),
             alarms: Arc::new(crate::ops::LogAlarms),
             monitor: Default::default(),
@@ -459,6 +488,40 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
     pub fn with_audit(mut self, log: Arc<dyn cerag_authz::AuditLog>) -> Self {
         self.audit = log;
         self
+    }
+
+    /// Draws index work from `tenant`'s indexing quota (INC-083).
+    pub fn with_quotas(mut self, tenant: &str, q: Arc<crate::fleet::quota::Quotas>) -> Self {
+        self.quotas = Some((tenant.to_string(), q));
+        self
+    }
+
+    /// Calls `warm` when a pull request's overlay is built, so query nodes pre-warm it (INC-080).
+    pub fn with_prewarm(mut self, warm: crate::fleet::hotset::WarmHook) -> Self {
+        self.warm = Some(warm);
+        self
+    }
+
+    /// The backpressure level, recomputed from the work queue's depth and the index's lag at most once
+    /// a second (INC-082).
+    pub fn pressure(&self) -> crate::fleet::pressure::Level {
+        let mut at = self.pressure_at.lock().unwrap_or_else(|e| e.into_inner());
+        if at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            return self.pressure.level();
+        }
+        *at = Some(Instant::now());
+        drop(at);
+        let depth = self.bus.depth(WORK).ok().flatten().unwrap_or(0);
+        let before = self.pressure.level();
+        let level = self.pressure.update(crate::fleet::pressure::Signals {
+            depth,
+            lag_secs: self.lag_secs.load(Ordering::Relaxed),
+        });
+        if level != before {
+            tracing::warn!(target: "cerag::alerts", kind = "backpressure", from = ?before, to = ?level, depth,
+                "backpressure level changed");
+        }
+        level
     }
 
     /// Stores artefact authors as pseudonyms (ING-047).
@@ -777,6 +840,20 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
     }
 
     fn handle(&self, priority: Priority, w: &Work) -> Result<Outcome, String> {
+        // Backfill is shed first under load; permission changes and deletions are never deferred.
+        if priority == Priority::Backfill
+            && !matches!(w, Work::Access { .. } | Work::Forget { .. })
+            && !self.pressure().admits(crate::fleet::pressure::Stage::Backfill)
+        {
+            self.stats.shed.fetch_add(1, Ordering::Relaxed);
+            return Ok(Outcome::Later(Duration::from_secs(30)));
+        }
+        if let (Some((tenant, q)), Work::Index { .. } | Work::Overlay { .. }) = (&self.quotas, w)
+            && let Err(r) = q.index(tenant)
+        {
+            self.stats.throttled.fetch_add(1, Ordering::Relaxed);
+            return Ok(Outcome::Later(r.retry_after.max(Duration::from_millis(100))));
+        }
         match w {
             Work::Fetch { repo, then } => {
                 self.fetch(repo, then)?;
@@ -1030,25 +1107,113 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         if previous.as_ref().is_some_and(|g| g.commit == commit) {
             return Ok(Outcome::Done);
         }
-        let report = cerag_catalog::ingest_into(
-            &mirror,
-            self.store.as_ref(),
-            self.catalog.as_ref(),
-            &IngestOptions {
-                repo_name: name.clone(),
-                rev: commit.into(),
-                ref_name: ref_name.into(),
-                config_hash: "pipeline".into(),
-                isolation: self.opts.isolation.clone(),
-            },
-        )
-        .map_err(err)?;
+        let opts = IngestOptions {
+            repo_name: name.clone(),
+            rev: commit.into(),
+            ref_name: ref_name.into(),
+            config_hash: "pipeline".into(),
+            isolation: self.opts.isolation.clone(),
+        };
+        let bulk = match &previous {
+            Some(p) => self.detect_bulk(&mirror, &p.commit, commit)?,
+            None => None,
+        };
+        let report = match bulk {
+            Some(job) => self.bulk_index(&mirror, &name, &opts, job)?,
+            None => cerag_catalog::ingest_into(&mirror, self.store.as_ref(), self.catalog.as_ref(), &opts)
+                .map_err(err)?,
+        };
         self.stats.indexed.fetch_add(1, Ordering::Relaxed);
         self.report_secrets(&name, commit, previous.as_ref(), &report.generation)?;
         if ref_name == "HEAD" {
             self.run_canaries(&name, &report.generation);
+            self.sync_packages(&mirror, &report.generation);
         }
         Ok(Outcome::Done)
+    }
+
+    /// The bulk job for moving a ref from `old` to `new`, when the change is bulk (INC-084).
+    fn detect_bulk(
+        &self,
+        mirror: &cerag_git::Repo,
+        old: &str,
+        new: &str,
+    ) -> Result<Option<crate::fleet::bulk::BulkJob>, String> {
+        use crate::fleet::bulk;
+        let (Ok(a), Ok(b)) = (mirror.ls_tree(old), mirror.ls_tree(new)) else {
+            return Ok(None);
+        };
+        let d = bulk::diff(&a, &b, &self.opts.bulk);
+        let parents = mirror
+            .changes(new, None, 1)
+            .ok()
+            .and_then(|c| c.first().map(|c| c.parents.len()))
+            .unwrap_or(1);
+        Ok(
+            bulk::classify(&d, parents, &self.opts.bulk).map(|kind| bulk::BulkJob {
+                commit: new.into(),
+                ref_name: String::new(),
+                kind,
+                diff: d,
+                phase: "lexical".into(),
+                started: crate::ops::now(),
+                lexical_ms: None,
+                done_ms: None,
+            }),
+        )
+    }
+
+    /// Indexes a bulk change lexical layer first, recording progress as `bulk:<commit>` (INC-084).
+    fn bulk_index(
+        &self,
+        mirror: &cerag_git::Repo,
+        name: &str,
+        opts: &IngestOptions,
+        mut job: crate::fleet::bulk::BulkJob,
+    ) -> Result<cerag_catalog::IngestReport, String> {
+        let key = crate::fleet::bulk::key(&job.commit);
+        job.ref_name = opts.ref_name.clone();
+        let save = |job: &crate::fleet::bulk::BulkJob| -> Result<(), String> {
+            self.catalog
+                .put_meta(name, &key, &serde_json::to_string(job).map_err(err)?)
+                .map_err(err)
+        };
+        tracing::info!(repo = %name, commit = %job.commit, kind = ?job.kind, files = job.diff.changed(),
+            "bulk change: indexing lexical layer first");
+        save(&job)?;
+        let started = Instant::now();
+        cerag_catalog::ingest_lexical_first(mirror, self.store.as_ref(), self.catalog.as_ref(), opts)
+            .map_err(err)?;
+        job.phase = "graph".into();
+        job.lexical_ms = Some(started.elapsed().as_millis() as u64);
+        save(&job)?;
+        let report = cerag_catalog::ingest_into(mirror, self.store.as_ref(), self.catalog.as_ref(), opts)
+            .map_err(err)?;
+        job.phase = "done".into();
+        job.done_ms = Some(started.elapsed().as_millis() as u64);
+        save(&job)?;
+        self.stats.bulk_jobs.fetch_add(1, Ordering::Relaxed);
+        tracing::info!(repo = %name, commit = %job.commit, lexical_ms = job.lexical_ms, done_ms = job.done_ms,
+            "bulk change indexed");
+        Ok(report)
+    }
+
+    /// Records the packages a new default-branch generation produces, from its manifests, the
+    /// repository's release tags and registry metadata (INC-040). Failures are logged, not fatal.
+    fn sync_packages(&self, mirror: &cerag_git::Repo, rec: &cerag_catalog::GenerationRecord) {
+        let refs = mirror.refs().unwrap_or_default();
+        match cerag_catalog::packages::sync(
+            self.store.as_ref(),
+            self.catalog.as_ref(),
+            rec,
+            &refs,
+            &self.opts.registry,
+        ) {
+            Ok(_) => {
+                self.stats.packages_synced.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(e) => tracing::warn!(repo = %rec.repo, error = %e, "package catalogue not updated"),
+        }
     }
 
     /// Whether index work for `commit` must wait (the repository is paused) or be skipped (the commit
@@ -1225,6 +1390,12 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         .map_err(err)?;
         self.stats.overlays.fetch_add(1, Ordering::Relaxed);
         self.evict_overlays(&name)?;
+        if let Some(w) = &self.warm {
+            w(&crate::fleet::hotset::Warm::PullRequest {
+                repo: name.clone(),
+                number,
+            });
+        }
         Ok(Outcome::Done)
     }
 

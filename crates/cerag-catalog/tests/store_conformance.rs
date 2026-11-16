@@ -36,6 +36,11 @@ fn sqlite_backup_and_restore() {
 }
 
 #[test]
+fn sqlite_package_catalogue() {
+    conformance::package_catalogue(&fresh());
+}
+
+#[test]
 fn sqlite_observations_and_settings() {
     conformance::observations_and_settings(&fresh());
 }

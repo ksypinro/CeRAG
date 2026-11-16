@@ -1,0 +1,122 @@
+{{- if .Values.fleet.enabled }}
+# Query nodes (BP-26): `cerag server node`, one per pod. Each pod's name is its node name in the shard
+# map; the cold tier lives on a per-pod volume (NVMe). Nodes are stateless: a lost volume is refilled
+# from object storage on demand.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-node
+  labels:
+    app.kubernetes.io/name: cerag
+    app.kubernetes.io/component: node
+spec:
+  serviceName: {{ .Release.Name }}-node
+  replicas: {{ .Values.fleet.nodes | int }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cerag
+      app.kubernetes.io/component: node
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cerag
+        app.kubernetes.io/component: node
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: node
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["cerag"]
+          args: ["server", "node", "--config", "/etc/cerag/server.toml"]
+          ports:
+            - name: calls
+              containerPort: {{ .Values.fleet.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: calls
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: calls
+            periodSeconds: 30
+          env:
+            - name: CERAG_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: CERAG_NODE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.fleet.keySecret.name }}
+                  key: {{ .Values.fleet.keySecret.key }}
+            - name: CERAG_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.catalog.passwordSecret.name }}
+                  key: {{ .Values.catalog.passwordSecret.key }}
+            - name: CERAG_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.objectStorage.credentialsSecret.name }}
+                  key: {{ .Values.objectStorage.credentialsSecret.accessKeyKey }}
+            - name: CERAG_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.objectStorage.credentialsSecret.name }}
+                  key: {{ .Values.objectStorage.credentialsSecret.secretKeyKey }}
+          resources: {{ toJson .Values.fleet.resources }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/cerag/server.toml
+              subPath: server.toml
+              readOnly: true
+            - name: kek
+              mountPath: /etc/cerag/kek
+              readOnly: true
+            - name: cold
+              mountPath: /var/lib/cerag/cold
+            - name: cache
+              mountPath: /var/cache/cerag
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-server
+        - name: kek
+          secret:
+            secretName: {{ .Values.encryption.kekSecret }}
+            defaultMode: 0400
+        - name: cold
+          emptyDir:
+            sizeLimit: {{ .Values.fleet.cold.sizeLimit }}
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.cache.sizeLimit }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-node
+  labels:
+    app.kubernetes.io/name: cerag
+    app.kubernetes.io/component: node
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: cerag
+    app.kubernetes.io/component: node
+  ports:
+    - name: calls
+      port: {{ .Values.fleet.port }}
+      targetPort: calls
+{{- end }}
