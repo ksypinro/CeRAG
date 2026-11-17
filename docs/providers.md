@@ -2,6 +2,8 @@
 
 Required by CON-042 and SEC-065. No external model or embedding provider may receive repository content until its row is complete and approved by legal or privacy (REL-051). The model gateway (BP-29) refuses requests to providers that are not approved here.
 
+The gateway reads approvals from `[[models.approval]]` in the server configuration (provider, data-handling class, approver, date). Each must mirror a completed, approved row here; a provider without one is refused, with or without a key. See `docs/models.md`.
+
 Fill each row from the provider's current contract and data-processing terms, not from marketing pages. Record the document and date you used.
 
 | Provider | Models in scope | Data-handling class | Retention of inputs and outputs | Used for training | Processing region | Source document and date | Approved by | Date |

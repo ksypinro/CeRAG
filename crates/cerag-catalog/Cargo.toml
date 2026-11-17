@@ -18,6 +18,7 @@ cerag-facts.workspace = true
 cerag-git.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true
+cerag-models.workspace = true
 cerag-projects.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true
@@ -27,6 +28,8 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+cerag-core.workspace = true
+cerag-telemetry.workspace = true
 cerag-facts.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true

@@ -23,6 +23,7 @@ mod fleet_cmd;
 mod graph_cmd;
 mod index_cmd;
 mod issues_cmd;
+mod models_cmd;
 mod observe_cmd;
 mod server_cmd;
 mod tools_cmd;
@@ -173,6 +174,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
   debug chunks FILE | chunk-stats | header-ablation [--repo DIR]
                  A file's chunks with their situating headers; chunk sizes per language; the
                  header field's effect on ranked search over the repository's history (BP-28)
+  debug embed-cache [--repo DIR] [--commits N]
+                 Index the last N commits in turn and embed each with the built-in embedder: the
+                 embedding cache's hit rate per commit (BP-29)
+  models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
+                 Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
   debug metrics BUNDLE
                  Merge a bundle's per-process metrics into metrics.json and print a summary
   flags list     List the feature flags known to this build
@@ -291,6 +297,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
         ["debug", "info", rest @ ..] => debug_cmd::info(rest),
         ["debug", "metrics", rest @ ..] => debug_cmd::metrics(rest),
+        ["debug", "embed-cache", rest @ ..] => models_cmd::embed_cache(rest),
+        ["models", rest @ ..] => models_cmd::models(rest),
         [
             "debug",
             op @ ("chunks" | "chunk-stats" | "header-ablation"),

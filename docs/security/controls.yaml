@@ -427,7 +427,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-29
-    status: planned
+    status: implemented
+    test: crates/cerag-catalog/tests/embed.rs::a_repository_marked_none_never_reaches_a_hosted_provider
     abuse_cases: [AC-09, AC-10]
 
   - id: C-51
@@ -436,7 +437,8 @@ controls:
     kind: preventive
     mechanism: process
     phase: BP-29
-    status: planned
+    status: implemented
+    test: crates/cerag-catalog/tests/embed.rs::an_embeddings_only_repository_is_embedded_redacted_and_metered
     abuse_cases: [AC-10]
 
   - id: C-52

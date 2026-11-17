@@ -259,9 +259,20 @@ exited:
       - "Explanation records are files per process on local disk (the Helm chart keeps them on the pod); there is no shared, queryable store across nodes"
       - "Cost ledgers are files per process; collecting them in one place needs a shared volume (the Helm value costLedgerClaim) or the log pipeline. Budgets alert from `cerag cost budgets`, run on a schedule, not from the meter as costs are recorded"
   - phase: BP-28
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "The header field was measured with a retrieval-only ablation on this repository's history (commit subjects as queries, 26 to 31 queries): it changes ranked search by at most 0.003 MRR. A B1 ablation on labelled retrieval tasks, and the embedding ablation the header is for (BP-30), are still to run"
       - "Token counts are an estimate (runs of word characters at four per token, other characters one each) until the model gateway's tokenizers (BP-29); sizes are the RET-030 defaults, to be tuned in BP-31"
       - "Embedded regions (a script inside HTML, code in Markdown) are chunked as part of their host's text, not by their own grammar"
       - "Chunks are stored and fed to the lexical index; no tool returns or searches chunks yet (dense retrieval, BP-30)"
+  - phase: BP-29
+    merged: pending
+    open_items:
+      - "No open-weight model was downloaded or run (decided 2026-11-17: no downloads). The self-hosted adapter speaks text-embeddings-inference and passes the contract suite against a local server speaking that protocol; qualifying a real open-weight embedding model and reranker for air-gapped use (RET-035) is BP-31, with the downloads it needs approved then"
+      - "Hosted adapters (OpenAI-compatible, Voyage, Anthropic) are tested against local servers speaking their protocols, not against the providers: no provider is called before BP-58, and no provider is approved in the register yet (REL-051)"
+      - "The built-in embedder (`local/cerag-hash-embed`) is feature hashing, not a learned model: it keeps the pipeline exercised without weights and is never a quality default"
+      - "Embedding cache hit rate on this repository's last 11 commits: median 94.4%, lowest 89.2%. Each of those commits is a whole squash-merged phase; a week of day-to-day commits on a pilot repository (D12) is the real measure"
+      - "The egress check is at the gateway's only outbound path (a local server standing in for the egress proxy); an egress proxy in front of the sandbox and server pods is BP-36/BP-37's"
+      - "Embedding runs on demand (`embed_generation`, `cerag debug embed-cache`); running it in the pipeline at the embeddings priority, and publishing vectors as a generation layer, is BP-30's"
+      - "Key custody is environment variables per provider and tenant, set from the control plane's secret store; there is no hosted KMS integration (post-development)"
+      - "The Helm chart's self-hosted embedding server has not been rendered or run"
