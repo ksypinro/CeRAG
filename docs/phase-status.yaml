@@ -289,3 +289,4 @@ exited:
       - "pgvector was loaded row by row into a live HNSW index (6.5 minutes for 100,000 vectors); bulk load with COPY and an index built afterwards is the server's ingestion path to build"
       - "Above 500,000 vectors the usearch HNSW graph is built on the first query (30 s per 100,000 vectors of 384 dimensions measured); persisting it beside the generation is needed before such generations are common"
       - "pgvector applies path, language and class filters by over-fetching (1% filter: recall 0.874, p95 105 ms); storing those fields with each vector so that the filter runs inside its index walk is server work"
+      - "cargo-deny ignores RUSTSEC-2026-0543 (chrono unmaintained, published during BP-30, not a vulnerability): chrono is a direct dependency of rmcp 3.10.0, the latest release; drop the ignore when rmcp moves off it"
