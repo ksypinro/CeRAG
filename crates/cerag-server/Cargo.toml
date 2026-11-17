@@ -21,6 +21,7 @@ cerag-git.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true
 cerag-models.workspace = true
+cerag-vector.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }

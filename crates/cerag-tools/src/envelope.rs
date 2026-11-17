@@ -117,6 +117,8 @@ pub enum QueryClass {
     Regex,
     /// A natural-language description.
     Concept,
+    /// A request to change behaviour, or a question about structure.
+    Change,
 }
 
 /// The route a search took (TOOL-053).
@@ -124,7 +126,8 @@ pub enum QueryClass {
 pub struct Route {
     /// Query class.
     pub class: QueryClass,
-    /// Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`.
+    /// Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`, `dense`,
+    /// `dense_text`, `expanded`.
     pub paths: Vec<String>,
     /// `high` when one rule decided the class; `low` when several paths ran and were fused (TOOL-052).
     pub confidence: String,

@@ -65,10 +65,13 @@ fn search_routes_and_finds() {
         "search",
         json!({"query": "parse configuration", "mode": "semantic"}),
     );
+    // The fixture has no vector layer: dense retrieval says so instead of guessing.
     assert!(
         r.notes
             .iter()
-            .any(|n| n.contains("semantic retrieval was skipped"))
+            .any(|n| n.contains("dense retrieval did not run: the dense index is not built")),
+        "{:?}",
+        r.notes
     );
 
     let err = call(e, "search", json!({"query": "fn (", "mode": "regex"})).unwrap_err();

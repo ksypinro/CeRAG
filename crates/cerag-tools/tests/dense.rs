@@ -1,0 +1,216 @@
+//! Dense retrieval in `search` (BP-30): Concept and Change routes run dense paths over the vector
+//! layer, fused with lexical results; Path, Identifier, Literal and Regex routes never call an
+//! embedding model (TOOL-051); filters apply inside the dense search (RET-044); Change routes also
+//! search documentation (RET-033); vocabulary expansion (TOOL-055); reranking for Concept routes only
+//! (RET-042); no vector in any result (SEC-083).
+
+mod fixture;
+
+use cerag_catalog::embed::{embed_generation, publish};
+use cerag_catalog::{Index, ingest};
+use cerag_models::EmbeddingProvider;
+use cerag_models::adapters::local::HashEmbedder;
+use cerag_models::gateway::Caller;
+use fixture::{call, engine, git, ok, opts, write};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+struct Env {
+    _tmp: tempfile::TempDir,
+    engine: cerag_tools::Engine,
+}
+
+fn env() -> Env {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    write(
+        &src,
+        "src/net/retry.py",
+        "def retry_with_backoff(call, attempts=5):\n    \"\"\"Calls again after a growing delay when the network fails.\"\"\"\n    delay = 0.1\n    for _ in range(attempts):\n        try:\n            return call()\n        except ConnectionError:\n            sleep(delay)\n            delay *= 2\n",
+    );
+    write(
+        &src,
+        "src/billing/invoice.py",
+        "class InvoiceTotals:\n    \"\"\"Sums invoice lines and applies tax.\"\"\"\n\n    def total(self, lines, tax_rate):\n        subtotal = sum(l.amount for l in lines)\n        return subtotal * (1 + tax_rate)\n",
+    );
+    write(
+        &src,
+        "src/auth/session.py",
+        "def validate_session(token, store):\n    \"\"\"Checks a session token against the store and its expiry.\"\"\"\n    s = store.get(token)\n    return s is not None and not s.expired()\n",
+    );
+    write(
+        &src,
+        "docs/architecture.md",
+        "# Architecture\n\nThe billing module computes invoice totals. The network layer retries failed calls with exponential backoff. Sessions are validated against the session store.\n",
+    );
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let repo = cerag_git::Repo::open(&src).unwrap();
+    let idx = Index::open(tmp.path().join("idx")).unwrap();
+    let r = ingest(&repo, &idx.store, &idx.catalog, &opts("t")).unwrap();
+    let model = HashEmbedder::new(256);
+    let gateway = cerag_tools::engine::local_gateway();
+    let caller = Caller {
+        tenant: "local".into(),
+        repo: "t".into(),
+        ..Default::default()
+    };
+    let (key, report) = embed_generation(
+        &repo,
+        &idx.store,
+        &r.generation,
+        &gateway,
+        &model,
+        &caller,
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(report.embedded >= 4);
+    publish(&idx.catalog, &r.generation, &key, &model.info().key(), "HEAD").unwrap();
+    let e = engine(idx, &src, "t");
+    Env { _tmp: tmp, engine: e }
+}
+
+fn route_paths(r: &cerag_tools::Envelope) -> Vec<String> {
+    r.route.as_ref().unwrap().paths.clone()
+}
+
+fn files(r: &cerag_tools::Envelope) -> Vec<String> {
+    r.results
+        .iter()
+        .map(|i| i.citation.split(':').next().unwrap().to_string())
+        .collect()
+}
+
+fn model_calls(e: &cerag_tools::Engine) -> u64 {
+    e.gateway.stats.self_hosted_calls.load(Ordering::Relaxed)
+        + e.gateway.stats.external_calls.load(Ordering::Relaxed)
+}
+
+/// Any JSON array of 32 or more numbers: something shaped like a vector.
+fn has_vector(v: &Value) -> bool {
+    match v {
+        Value::Array(a) => (a.len() >= 32 && a.iter().all(Value::is_number)) || a.iter().any(has_vector),
+        Value::Object(o) => o.values().any(has_vector),
+        _ => false,
+    }
+}
+
+#[test]
+fn concept_queries_run_dense_retrieval_and_exact_ones_never_call_a_model() {
+    let env = env();
+    let e = &env.engine;
+    let before = model_calls(e);
+    let r = ok(e, "search", json!({"query": "apply tax to invoice lines"}));
+    let paths = route_paths(&r);
+    assert!(
+        paths.contains(&"dense".into()) && paths.contains(&"ranked".into()),
+        "{paths:?}"
+    );
+    assert_eq!(files(&r)[0], "src/billing/invoice.py", "{:?}", files(&r));
+    assert!(
+        r.results
+            .iter()
+            .any(|i| i.reason.as_deref().is_some_and(|w| w.contains("dense"))),
+        "a dense hit"
+    );
+    assert_eq!(model_calls(e), before + 1, "one query embedding");
+    assert!(
+        !has_vector(&serde_json::to_value(&r).unwrap()),
+        "no vector in any result (SEC-083)"
+    );
+    // Path, Identifier, Literal and Regex queries never reach an embedding model (TOOL-051).
+    let before = model_calls(e);
+    for q in [
+        json!({"query": "retry_with_backoff"}),
+        json!({"query": "InvoiceTotals.total"}),
+        json!({"query": "src/auth/session.py"}),
+        json!({"query": "\"growing delay\""}),
+        json!({"query": "def \\w+_session"}),
+        json!({"query": "validate_session", "mode": "symbol"}),
+    ] {
+        let r = ok(e, "search", q.clone());
+        assert!(!route_paths(&r).iter().any(|p| p.starts_with("dense")), "{q}");
+    }
+    assert_eq!(model_calls(e), before, "no model call for exact queries");
+}
+
+#[test]
+fn filters_apply_inside_the_dense_search() {
+    let env = env();
+    let e = &env.engine;
+    let r = ok(
+        e,
+        "search",
+        json!({"query": "network failures and delays", "mode": "semantic", "paths": ["src/auth/**"]}),
+    );
+    assert_eq!(route_paths(&r), ["dense", "dense_text"]);
+    assert!(!r.results.is_empty());
+    assert!(
+        files(&r).iter().all(|f| f.starts_with("src/auth/")),
+        "{:?}",
+        files(&r)
+    );
+}
+
+#[test]
+fn change_questions_also_search_documentation_and_queries_are_expanded() {
+    let env = env();
+    let e = &env.engine;
+    let r = ok(
+        e,
+        "search",
+        json!({"query": "how do the billing module and the network layer fit together"}),
+    );
+    assert_eq!(format!("{:?}", r.route.as_ref().unwrap().class), "Change");
+    assert!(route_paths(&r).contains(&"dense_text".into()));
+    assert!(
+        files(&r).contains(&"docs/architecture.md".into()),
+        "{:?}",
+        files(&r)
+    );
+    assert!(r.notes.iter().any(|n| n.contains("`graph`, `impact`")));
+    // "backoff" is a subtoken of an identifier: the expansion finds the function by its name.
+    let r = ok(e, "search", json!({"query": "where is the backoff for calls"}));
+    assert!(route_paths(&r).contains(&"expanded".into()));
+    assert!(files(&r).contains(&"src/net/retry.py".into()), "{:?}", files(&r));
+}
+
+#[test]
+fn reranking_runs_for_concept_routes_only() {
+    let mut env = env();
+    env.engine.reranker = Some(Arc::new(HashEmbedder::new(256)));
+    let e = &env.engine;
+    let r = ok(
+        e,
+        "search",
+        json!({"query": "check that a session token has not expired"}),
+    );
+    assert!(
+        r.results[0]
+            .reason
+            .as_deref()
+            .is_some_and(|w| w.contains("reranked #1")),
+        "{:?}",
+        r.results[0].reason
+    );
+    let r = ok(e, "search", json!({"query": "validate_session"}));
+    assert!(
+        r.results
+            .iter()
+            .all(|i| !i.reason.as_deref().unwrap_or("").contains("reranked"))
+    );
+    // Without a vector layer, dense retrieval says so and lexical search still answers.
+    let fx = fixture::indexed();
+    let r = call(
+        &fx.engine,
+        "search",
+        json!({"query": "parse configuration", "mode": "hybrid"}),
+    )
+    .unwrap();
+    assert!(r.notes.iter().any(|n| n.contains("not built")));
+    assert!(!r.results.is_empty());
+}

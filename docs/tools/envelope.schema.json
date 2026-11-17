@@ -1826,6 +1826,11 @@
           "description": "A natural-language description.",
           "type": "string",
           "const": "concept"
+        },
+        {
+          "description": "A request to change behaviour, or a question about structure.",
+          "type": "string",
+          "const": "change"
         }
       ]
     },
@@ -1846,7 +1851,7 @@
           "type": "boolean"
         },
         "paths": {
-          "description": "Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`.",
+          "description": "Retrieval paths run, in fusion order: `path`, `symbol`, `literal`, `regex`, `ranked`, `dense`,\n`dense_text`, `expanded`.",
           "type": "array",
           "items": {
             "type": "string"

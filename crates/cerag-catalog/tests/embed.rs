@@ -6,7 +6,7 @@
 //! repository.
 
 use cerag_cas::SegmentStore;
-use cerag_catalog::embed::{EmbeddingSet, embed_generation};
+use cerag_catalog::embed::{EmbeddingSet, embed_generation, publish, set_of};
 use cerag_catalog::{Index, IngestOptions, ingest};
 use cerag_core::config::ExternalProcessing;
 use cerag_models::adapters::{local::HashEmbedder, openai::OpenAi, voyage::Voyage};
@@ -209,9 +209,53 @@ fn a_repository_marked_none_never_reaches_a_hosted_provider() {
     let set: EmbeddingSet = e.index.store.get(&set_key).unwrap().unwrap();
     assert_eq!(set.model, "local/cerag-hash-embed@1");
     assert_eq!(set.vectors.len(), report.cached + report.embedded);
-    let first = cerag_cas::SegmentKey::from_hex(&set.vectors[0].1).unwrap();
+    let first = cerag_cas::SegmentKey::from_hex(&set.vectors[0].key).unwrap();
     let v: Stored = e.index.store.get(&first).unwrap().unwrap();
     assert_eq!(v.to_f32().len(), 64);
+    // The packed blocks hold the same vectors in the same order.
+    let block: cerag_catalog::embed::VectorBlock = e
+        .index
+        .store
+        .get(&cerag_cas::SegmentKey::from_hex(&set.blocks[0]).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(set.blocks.len(), 1);
+    assert_eq!(block.data.len(), set.vectors.len() * 64);
+    assert_eq!(&block.data[..64], &v.to_f32()[..]);
+    // The set is part of the published generation's identity: embedding the same commit again
+    // differently, after a re-index moved the ref back to the base generation, gives a new generation.
+    let a = publish(
+        &e.index.catalog,
+        &rec,
+        &set_key,
+        "local/cerag-hash-embed@1",
+        "HEAD",
+    )
+    .unwrap();
+    let (other, _) = embed_generation(
+        &repo,
+        &e.index.store,
+        &rec,
+        &e.gateway,
+        &HashEmbedder::new(32),
+        &e.caller("local/shop"),
+        &Options::default(),
+    )
+    .unwrap();
+    let head = e.index.catalog.resolve(&rec.repo, "HEAD").unwrap().unwrap();
+    e.index.catalog.publish(&rec, "HEAD", Some(head.version)).unwrap();
+    let b = publish(&e.index.catalog, &rec, &other, "local/cerag-hash-embed@1", "HEAD").unwrap();
+    assert_ne!(a.id, b.id);
+    let head = e.index.catalog.resolve(&rec.repo, "HEAD").unwrap().unwrap();
+    assert_eq!(head.generation, b.id);
+    let rec_b = e.index.catalog.generation(&b.id).unwrap().unwrap();
+    assert_eq!(
+        set_of(&e.index.store, &rec_b).unwrap().unwrap().vectors[0]
+            .key
+            .len(),
+        64
+    );
+    assert_eq!(rec_b.model_versions["embedding_set"], other.to_hex());
 }
 
 #[test]

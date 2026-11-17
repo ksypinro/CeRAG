@@ -7,12 +7,13 @@
 //! | Identifier | one token of identifier characters, or a qualified name (`.`, `::`, `#`, `/`, `->`) | symbol, literal (whole word) |
 //! | Literal | quoted text, a stack frame, a format string, an error or log line | literal (stack frames resolve to file and line; format strings become patterns) |
 //! | Regex | regular-expression syntax that is not prose | regex |
-//! | Concept | natural language | ranked (BM25F), plus symbol for identifier-like words |
+//! | Concept | natural language | ranked (BM25F), dense over code, ranked over the repository's own vocabulary for the query's words, plus symbol for identifier-like words |
+//! | Change or architecture | a request to change behaviour, or a question about structure | ranked, dense over code and over documentation, vocabulary expansion, symbol for identifier-like words |
 //!
-//! Dense retrieval does not exist yet, so Concept queries go to BM25F; Path, Identifier, Literal and Regex
-//! queries never use an embedding model (TOOL-051). When no rule is decisive the router runs several
-//! paths and fuses them (TOOL-052). Change and architecture questions are treated as Concept queries
-//! until the graph and repository map can serve them (BP-14, BP-18).
+//! Path, Identifier, Literal and Regex queries never use an embedding model (TOOL-051): only Concept
+//! and Change routes hold a dense path. When no rule is decisive the router runs several paths and
+//! fuses them (TOOL-052). Graph expansion from the top symbols (RET-043) is ablation-gated and not run;
+//! a Change route's note points at `graph`, `impact`, `repo_map` and `history`.
 
 use crate::envelope::QueryClass;
 use regex::Regex;
@@ -36,6 +37,15 @@ pub enum Path {
     Regex(String),
     /// BM25F.
     Ranked(String),
+    /// Dense retrieval in one space (RET-033): the query embedded and its nearest chunks.
+    Dense {
+        /// Query.
+        query: String,
+        /// Which index.
+        space: Space,
+    },
+    /// Ranked search over the repository's own identifiers for the query's words (TOOL-055).
+    Expanded(String),
     /// A stack frame: open the file at the line.
     Frame {
         /// Path as written in the frame.
@@ -43,6 +53,25 @@ pub enum Path {
         /// Line.
         line: u32,
     },
+}
+
+/// A dense index (RET-033).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Space {
+    /// Code chunks.
+    Code,
+    /// Documentation and other prose.
+    Text,
+}
+
+impl Space {
+    /// Name, as stored with each vector.
+    pub fn name(self) -> &'static str {
+        match self {
+            Space::Code => "code",
+            Space::Text => "text",
+        }
+    }
 }
 
 impl Path {
@@ -54,9 +83,59 @@ impl Path {
             Path::Literal { .. } => "literal",
             Path::Regex(_) => "regex",
             Path::Ranked(_) => "ranked",
+            Path::Dense {
+                space: Space::Code, ..
+            } => "dense",
+            Path::Dense {
+                space: Space::Text, ..
+            } => "dense_text",
+            Path::Expanded(_) => "expanded",
             Path::Frame { .. } => "frame",
         }
     }
+
+    /// Whether the path calls an embedding model.
+    pub fn uses_model(&self) -> bool {
+        matches!(self, Path::Dense { .. })
+    }
+}
+
+/// A request to change behaviour, or a question about structure (TOOL-050, Change or architecture):
+/// an imperative change verb opening a request of five words or more, a structural keyword, or several
+/// clauses.
+pub fn is_change_or_architecture(q: &str) -> bool {
+    let lower = q.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    const VERBS: [&str; 12] = [
+        "add",
+        "implement",
+        "change",
+        "refactor",
+        "remove",
+        "rename",
+        "migrate",
+        "support",
+        "replace",
+        "split",
+        "extract",
+        "introduce",
+    ];
+    const STRUCTURE: [&str; 9] = [
+        "architecture",
+        "depend on",
+        "depends on",
+        "dependencies between",
+        "module structure",
+        "layering",
+        "fit together",
+        "call graph",
+        "data flow",
+    ];
+    let imperative = words.first().is_some_and(|w| VERBS.contains(w)) && words.len() >= 5;
+    let structural = STRUCTURE.iter().any(|k| lower.contains(k));
+    let clauses =
+        lower.matches(" and ").count() + lower.matches(", then ").count() + lower.matches("; ").count();
+    imperative || structural || (clauses >= 1 && words.len() >= 12)
 }
 
 /// A routing decision.
@@ -299,11 +378,29 @@ pub fn route(query: &str) -> Plan {
         };
     }
     let idents = identifier_words(q);
-    let mut paths = vec![Path::Ranked(q.to_string())];
+    let change = is_change_or_architecture(q);
+    let mut paths = vec![
+        Path::Ranked(q.to_string()),
+        Path::Dense {
+            query: q.to_string(),
+            space: Space::Code,
+        },
+    ];
+    if change {
+        paths.push(Path::Dense {
+            query: q.to_string(),
+            space: Space::Text,
+        });
+    }
+    paths.push(Path::Expanded(q.to_string()));
     paths.extend(idents.iter().map(|w| Path::Symbol(symbol_query(w))));
     Plan {
-        class: QueryClass::Concept,
-        confident: idents.is_empty(),
+        class: if change {
+            QueryClass::Change
+        } else {
+            QueryClass::Concept
+        },
+        confident: idents.is_empty() && !change,
         paths,
     }
 }
@@ -358,6 +455,40 @@ mod tests {
         let p = route("how does handle_request reach the router");
         assert_eq!(p.class, QueryClass::Concept);
         assert!(!p.confident);
-        assert_eq!(p.paths[1], Path::Symbol("handle_request".into()));
+        assert!(p.paths.contains(&Path::Symbol("handle_request".into())));
+        // Concept routes hold a dense path and the vocabulary expansion; exact routes never do.
+        assert!(p.paths.iter().any(Path::uses_model));
+        assert!(
+            p.paths
+                .contains(&Path::Expanded("how does handle_request reach the router".into()))
+        );
+        for q in [
+            "src/lib.rs",
+            "parse_config",
+            "\"connection refused\"",
+            r"fn \w+_request",
+        ] {
+            assert!(!route(q).paths.iter().any(Path::uses_model), "{q}");
+        }
+    }
+
+    #[test]
+    fn change_and_architecture_questions_search_documentation_too() {
+        let p = route("add rate limiting to the upload endpoint and log rejected requests");
+        assert_eq!(p.class, QueryClass::Change);
+        assert!(p.paths.contains(&Path::Dense {
+            query: "add rate limiting to the upload endpoint and log rejected requests".into(),
+            space: Space::Text,
+        }));
+        assert_eq!(
+            route("which modules depend on the storage layer").class,
+            QueryClass::Change
+        );
+        assert_eq!(route("how is the cache invalidated").class, QueryClass::Concept);
+        assert_eq!(
+            route("add caching").class,
+            QueryClass::Concept,
+            "too short to be a change request"
+        );
     }
 }

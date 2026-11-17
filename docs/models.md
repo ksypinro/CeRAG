@@ -84,13 +84,16 @@ Every call goes through `Gateway::embed`, `rerank` or `complete`. A refused call
 | Step | What |
 |---|---|
 | **Exclusions (RET-039)** | Chunks of generated, vendored, binary, sensitive or ignored files are not embedded. Lockfiles never get chunks (their lexical policy is path-only) |
-| **Cache (RET-038)** | A vector is stored under a key derived from the embedded text, `provider/id@version`, the dimensions and the precision. Only texts never embedded before are sent (INC-015). A model upgrade is a new key space, so new vectors are built beside the old (INC-070) |
+| **Cache (RET-038)** | A vector is stored under a key derived from the embedded text, `provider/id@version`, the dimensions (the model's default when none is requested) and the precision. Only texts never embedded before are sent (INC-015). A model upgrade is a new key space, so new vectors are built beside the old (INC-070) |
 | **Batching** | Up to 64 inputs or about 16,000 tokens a request; identical texts in one run are sent once |
 | **Rate limits** | At most `requests_per_minute`; a `429` is retried after its `Retry-After`, three times |
 | **Quantization (NFR-052)** | Vectors stored as 32-bit floats or as 8-bit integers with a scale |
 
-The vectors a generation uses are listed in an `EmbeddingSet`. Publishing them as the generation's
-vector layer, and searching them, is BP-30's.
+The vectors a generation uses are listed in an `EmbeddingSet`, which also packs them in order into
+blocks of 16,384 so that a search loads them with a few reads. `cerag index --embed local[:DIMS]`
+publishes the set as the generation's `vector` layer; the set's key is part of the published
+generation's identity (`model_versions.embedding_set`). Searching it is described in `docs/tools.md`
+(Router) and `docs/adr/0018-vector-store.md`.
 
 ## Weights and the air-gapped bundle (RET-035, SEC-042, NFR-073)
 

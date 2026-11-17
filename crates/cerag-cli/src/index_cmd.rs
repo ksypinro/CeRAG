@@ -84,7 +84,7 @@ pub(crate) fn parse_isolation() -> cerag_parse::Isolation {
 
 /// `cerag index [PATH] [--rev REV] [--ref NAME] [--name REPO]`
 pub fn index(args: &[&str]) -> ExitCode {
-    let c = match parse(args, &["rev", "ref"]) {
+    let c = match parse(args, &["rev", "ref", "embed"]) {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
@@ -160,10 +160,75 @@ pub fn index(args: &[&str]) -> ExitCode {
                 "  {} new blobs scanned; {} secret findings (redacted in every output); {} Unicode flags",
                 r.scanned, s.secret_findings, s.unicode_flags
             );
+            if let Some(model) = c.get("embed")
+                && let Err(e) = embed(&repo, &idx, g, model, &opts.ref_name)
+            {
+                return fail(e);
+            }
             ExitCode::SUCCESS
         }
         Err(e) => fail(e),
     }
+}
+
+/// `--embed local[:DIMS]`: embeds the new generation's chunks with the built-in embedder (no network)
+/// and publishes its vector layer (BP-30). Hosted and self-hosted models are configured on servers
+/// (`[models]`).
+fn embed(
+    repo: &Repo,
+    idx: &cerag_catalog::Index,
+    g: &cerag_catalog::GenerationRecord,
+    model: &str,
+    ref_name: &str,
+) -> Result<(), String> {
+    let dims: u32 = match model.split_once(':') {
+        Some(("local", d)) => d
+            .parse()
+            .map_err(|_| format!("--embed {model}: dimensions are a number"))?,
+        None if model == "local" => 256,
+        _ => {
+            return Err(format!(
+                "--embed {model}: only the built-in embedder (`local`) runs from the CLI"
+            ));
+        }
+    };
+    let model = cerag_models::adapters::local::HashEmbedder::new(dims);
+    let gateway = cerag_tools::engine::local_gateway();
+    let caller = cerag_models::gateway::Caller {
+        tenant: "local".into(),
+        repo: g.repo.clone(),
+        task_class: Some("index".into()),
+        task_id: None,
+    };
+    let started = std::time::Instant::now();
+    let (key, report) = cerag_catalog::embed::embed_generation(
+        repo,
+        &idx.store,
+        g,
+        &gateway,
+        &model,
+        &caller,
+        &Default::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let next = cerag_catalog::embed::publish(
+        &idx.catalog,
+        g,
+        &key,
+        &cerag_models::EmbeddingProvider::info(&model).key(),
+        ref_name,
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "vectors: {} chunks ({} cached, {} new, {} excluded) in {} ms -> {}",
+        report.cached + report.embedded,
+        report.cached,
+        report.embedded,
+        report.excluded.values().sum::<usize>(),
+        started.elapsed().as_millis(),
+        next.id
+    );
+    Ok(())
 }
 
 /// `cerag generations [PATH] [--name REPO]`

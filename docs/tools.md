@@ -9,7 +9,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 
 | Crate | Role |
 |---|---|
-| `cerag-tools` | Tools, envelope, scope and freshness, router v0, cursors, the pinned manifest |
+| `cerag-tools` | Tools, envelope, scope and freshness, router, dense retrieval, cursors, the pinned manifest |
 | `cerag-api` | The operation API both transports use: profiles, structured and text output, exit codes, spans |
 | `cerag-mcp` | MCP server on the official Rust SDK ([ADR 0015](adr/0015-mcp-sdk.md)), revisions 2026-07-28 and 2025-11-25 ([ADR 0010](adr/0010-mcp-revision.md)) |
 | `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `tests`, `impact`, `repo-map`, `index-status`, `explain`, `call`, `tools`, `mcp` |
@@ -146,11 +146,11 @@ try mode `ranked`, or check `index_status`.
 | Nothing indexed | Live scan of the working tree with the same classification, masking and parsing (profile B0); `served_by: live-scan` |
 | Language at tier 3 | `outline` says symbol data is unavailable; search is lexical |
 | Graph absent | `symbol` says reference counts need the graph (BP-14) |
-| Dense index absent | Modes `semantic` and `hybrid` run BM25F and say semantic retrieval was skipped |
+| Dense index absent | Concept routes and modes `semantic` and `hybrid` run their lexical paths and say dense retrieval did not run, and why (`cerag index --embed` builds the vector layer) |
 | Search deadline | Partial results with a note |
 | Index behind `HEAD` | Lag in the scope header; warning when stale |
 
-## Router v0 (TOOL-050 to TOOL-053)
+## Router (TOOL-050 to TOOL-053, TOOL-055)
 
 Deterministic rules choose the paths below. Mode `auto` uses them; any other mode overrides the route.
 The route taken is always reported.
@@ -161,17 +161,46 @@ The route taken is always reported.
 | Identifier | one token or a qualified name (`.`, `::`, `#`, `/`, `->`) | symbol, literal whole-word |
 | Literal | quoted text; a stack frame; a format string; an error or log line | literal. Stack frames open at the file and line, matching absolute paths by suffix. Format strings (`%s`, `{}`) become patterns |
 | Regex | regular-expression syntax that is not prose | regex |
-| Concept | natural language | ranked BM25F, plus symbol for identifier-like words |
+| Concept | natural language | ranked BM25F, `dense` (code space), `expanded` (the query in the repository's own vocabulary), plus symbol for identifier-like words |
+| Change | a change or architecture question: five words or more starting with a change verb (`add`, `refactor`, `migrate`, …), structural words (`architecture`, `fit together`, `data flow`, `depends on`), or a question of twelve words or more joining clauses | the Concept paths plus `dense_text` (documentation space), and a note pointing at `graph`, `impact`, `repo_map` and `history` |
+
+Modes `semantic` (`dense`, `dense_text`) and `hybrid` (ranked, `dense`, `dense_text`, `expanded`) name
+the paths directly.
 
 When no rule is decisive, several paths run and are fused by reciprocal rank (k = 60), with results at
-the same place merged (TOOL-052). None of these paths uses an embedding model (TOOL-051). Change and
-architecture questions are treated as Concept until the graph and repository map can serve them.
+the same place merged (TOOL-052). Only `dense` and `dense_text` call an embedding model, and only
+Concept and Change routes include them: no Path, Identifier, Literal or Regex query reaches a model
+(TOOL-051, tested in `router_set.rs` and `dense.rs`).
+
+**Dense retrieval** (RET-033, RET-044, SEC-083). A generation with a vector layer (`cerag index
+--embed local[:DIMS]`, or the pipeline with a configured model) is loaded on first use, one namespace
+per space: `code`, and `text` for documentation and headings. The query is embedded through the model
+gateway with the model the vectors were built with, so policy, redaction and metering apply. The call's
+`paths`, `languages`, `exclude` and `kinds` filters run inside the vector search, before the top k, so a
+filtered search returns the best allowed chunks rather than the allowed few of the best. Hits are chunk
+ranges with the reason `dense: <space> similarity <s>`; no vector appears in any result. Up to 500,000
+vectors per generation the search scans int8 codes and rescores the top 200 at full precision; above,
+usearch HNSW (docs/adr/0018).
+
+**Query expansion** (TOOL-055). The `expanded` path rewrites a natural-language query into the
+repository's own identifiers: each content word is looked up in the symbol index by subtoken (`backoff`
+→ `retry_with_backoff`), at most two symbols per word and eight in all, and the result runs as a second
+ranked search. The expansion is recorded as an `expansion` decision (`cerag explain rank`).
+
+**Reranking** (RET-042). On Concept and Change routes, when a reranker is configured, the top 100 fused
+candidates go to it as `path`, `language` and the cited lines, and its top 20 lead the page (reason
+suffix `· reranked #n`). Other routes are never reranked. `CERAG_RERANKER=local` uses the built-in
+stand-in (feature hashing, not a learned model); a learned cross-encoder comes with model selection
+(BP-31).
 
 **Labelled sets.**
-- `eval/sets/router-queries.tsv`: 112 queries with their class. The router scores 110/112 (0.982),
+- `eval/sets/router-queries.tsv`: 132 queries with their class. The router scores 130/132 (0.985),
   with misroutes `NullPointerException` (literal → identifier) and `#[derive(Debug)]` (literal → regex).
-  The set was written alongside the rules, so it is not held out. BP-13 measures misroute cost with
-  agents.
+  `router_set.rs` prints the confusion matrix and the downstream cost of each misroute: an exact
+  query routed as natural language would call a model (a TOOL-051 breach, and the test fails); a
+  natural-language query routed as exact loses dense recall; two exact matchers confused usually find
+  nothing; Concept and Change confused only add or miss the documentation space. The set was written alongside the rules,
+  so it is not held out.
 - `eval/sets/tool-selection.jsonl`: 36 queries labelled with the right tool, for the tool-selection
   evaluation in BP-13 (TOOL-002, Section 11.8).
 
@@ -343,7 +372,8 @@ cerag tools [--profile P] [--json]
 | Red-team tool-output suite (EVAL-041, C-02): injections in comments, docstrings, docs, file names and commit messages appear only in labelled data blocks; hidden characters never appear raw | `contract.rs` `repository_text_appears_only_inside_labelled_data_blocks` |
 | No URL parameter, no HTTP client (SEC-006, C-25) | `contract.rs` `no_tool_reaches_the_network` |
 | Core profile at most 8 tools and 3,000 tokens; descriptions with valid examples; pinned manifest | `crates/cerag-tools/tests/definitions.rs` |
-| Router accuracy and confusion matrix | `crates/cerag-tools/tests/router_set.rs` |
+| Router accuracy, confusion matrix, misroute cost, no model on exact routes | `crates/cerag-tools/tests/router_set.rs` |
+| Dense retrieval: concept hits, no model call on exact routes, filters before top k, documentation on change routes, expansion, reranking, no vectors in results | `crates/cerag-tools/tests/dense.rs` |
 | Freshness states, `require_fresh`, live-scan fallback | `tools.rs` `freshness_degradation_and_live_scan` |
 | MCP conformance, both revisions, over the wire format | `crates/cerag-mcp/tests/conformance.rs` |
 | CLI parity, exit codes, `cerag mcp` over stdio | `crates/cerag-cli/tests/tools.rs` |
@@ -385,6 +415,26 @@ cerag tools [--profile P] [--json]
 | `history` log | 35.9 | 43.1 | 100 / 800 |
 | `history` blame (40 lines) | 7.8 | 9.1 | 100 / 800 |
 | `repo_map`, 8,000 tokens | 228.8 | 267.1 | 200 / 1,000 |
+
+**Hybrid search (BP-30).** 150 crates from the local cargo registry as one repository (3,109 files,
+22,287 chunks embedded by the built-in 256-dimension embedder, 3,336 excluded by class), release build,
+warm engine, 100 calls per case, Apple M1 with a load average of 9 to 20 (not idle):
+
+| Case | p50 ms | p95 ms | Target p95 |
+|---|---|---|---|
+| `search` ranked (lexical only) | 26.8 | 32.4 | — |
+| `search` auto, concept (ranked, dense, expanded, symbol) | 57.1 | 74.0 | 500 |
+| `search` hybrid (ranked, dense, dense_text, expanded) | 44.9 | 58.1 | 500 |
+| `search` auto, concept, reranked (stand-in reranker) | 147.3 | 173.0 | 1,500 |
+| `search` hybrid, reranked (stand-in reranker) | 138.4 | 166.3 | 1,500 |
+
+- The first dense query after a process starts loads the generation's vectors: a cold `cerag search
+  --mode hybrid` takes 0.25 s end to end against 0.11 s for ranked. It took 2.1 s before vectors were
+  packed 16,384 to a block (one read per chunk before), and 0.65 s before the in-house store indexed
+  ids by map (its replacement check was quadratic).
+- The stand-in reranker is feature hashing. Most of its 90 ms is rendering the 100 candidates' lines. A
+  learned cross-encoder on a CPU will cost far more per candidate; BP-31 measures it against the 1.5 s
+  target.
 
 BP-18 re-measured `repo_map` with graph ranking: 74 ms p50 and 96 ms p95 on 4,183 files, 304 ms and
 361 ms on 14,726 files (`docs/ranking.md`).

@@ -33,6 +33,7 @@ pub mod governance;
 pub mod jetstream;
 pub mod ops;
 pub mod pg;
+pub mod pgvector;
 pub mod pipeline;
 pub mod resource;
 pub mod s3;
