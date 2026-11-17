@@ -282,6 +282,7 @@ dependencies = [
  "cerag-git",
  "cerag-lexical",
  "cerag-link",
+ "cerag-models",
  "cerag-parse",
  "cerag-projects",
  "cerag-telemetry",
@@ -338,6 +339,7 @@ dependencies = [
  "cerag-lexical",
  "cerag-link",
  "cerag-mcp",
+ "cerag-models",
  "cerag-parse",
  "cerag-server",
  "cerag-telemetry",
@@ -496,6 +498,19 @@ dependencies = [
 [[package]]
 name = "cerag-models"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-cas",
+ "cerag-classify",
+ "cerag-connectors",
+ "cerag-core",
+ "cerag-telemetry",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "cerag-parse"
@@ -573,6 +588,7 @@ dependencies = [
  "cerag-lexical",
  "cerag-link",
  "cerag-mcp",
+ "cerag-models",
  "cerag-parse",
  "cerag-telemetry",
  "cerag-tools",

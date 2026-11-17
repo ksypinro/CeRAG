@@ -10,6 +10,7 @@
 pub mod artefact;
 pub mod canary;
 pub mod catalog;
+pub mod embed;
 pub mod freshness;
 pub mod gc;
 pub mod generation;

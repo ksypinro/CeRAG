@@ -148,6 +148,18 @@ observability:
   explainSizeLimit: 5Gi
   costLedgerClaim: ""
 
+# Embeddings (BP-29). A self-hosted server reads a model bundle verified with `cerag models verify`
+# from a volume, and has no egress. Hosted providers are configured under [models] in the server
+# configuration, each only after its approval is recorded in docs/providers.md (REL-051).
+embeddings:
+  selfHosted:
+    enabled: false
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.7
+    replicas: 1
+    modelsClaim: cerag-models
+    bundleDir: bge-small-en-v1.5
+    resources: {}
+
 # Residency (SEC-062): the deployment refuses to start when the tenant, object storage, the
 # catalogue, a node or a provider is declared outside this region.
 residency:

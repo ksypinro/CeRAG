@@ -88,6 +88,8 @@ pub struct ServerConfig {
     pub fleet: Option<FleetConfig>,
     /// Region pinning (BP-26, SEC-062).
     pub residency: Option<crate::fleet::residency::ResidencyConfig>,
+    /// The model gateway: providers, approvals, external-processing policy (BP-29).
+    pub models: Option<cerag_models::config::ModelsConfig>,
 }
 
 /// `[fleet]`: query nodes, the cold tier, federation, quotas and backpressure (BP-26).
@@ -484,6 +486,9 @@ impl ServerConfig {
                 }
             }
         }
+        if let Some(m) = &c.models {
+            m.validate()?;
+        }
         if let Some(r) = &c.residency {
             let mut placements = vec![
                 crate::fleet::residency::Placement {
@@ -710,6 +715,23 @@ kms_dir = "/tmp/kms"
             panic!("built without its secret")
         };
         assert!(e.contains("CERAG_TEST_UNSET_SECRET"), "{e}");
+    }
+
+    #[test]
+    fn models_parse_and_are_checked() {
+        let models = "\n[models]\nexternal_processing = \"embeddings-only\"\nembedding = \"local\"\n[models.repos]\n\"github.com/acme/vault\" = \"none\"\n[[models.provider]]\nname = \"local\"\nkind = \"local\"\ndimensions = 256\ndata_class = \"self-hosted\"\n";
+        let c = ServerConfig::parse(&format!("{EXAMPLE}{models}")).unwrap();
+        let m = c.models.as_ref().unwrap();
+        assert_eq!(
+            m.embedding_model().unwrap().info().key(),
+            "local/cerag-hash-embed@1"
+        );
+        let bad = models.replace("embedding = \"local\"", "embedding = \"missing\"");
+        assert!(
+            ServerConfig::parse(&format!("{EXAMPLE}{bad}"))
+                .unwrap_err()
+                .contains("unknown provider")
+        );
     }
 
     #[test]
