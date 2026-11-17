@@ -228,6 +228,7 @@ pub(crate) fn empty_segment(
         links: Vec::new(),
         keys: Vec::new(),
         fingerprints: Vec::new(),
+        chunks: Vec::new(),
     }
 }
 
@@ -634,7 +635,31 @@ pub(crate) fn extract_tree(
     }
     seg.comments.sort();
     seg.strings.sort();
+    // Chunk boundaries while the tree is at hand (RET-030, BP-28): offsets into the blob, tiling it.
+    seg.chunks = cerag_chunk::syntax(&ChunkNode(root), src, &cerag_chunk::Sizes::default())
+        .into_iter()
+        .map(|mut c| {
+            if c.start > 0 {
+                c.start += base as u32;
+            }
+            c.end += base as u32;
+            c
+        })
+        .collect();
     Ok(seg)
+}
+
+/// A syntax node as the chunker sees it.
+struct ChunkNode<'t>(tree_sitter::Node<'t>);
+
+impl cerag_chunk::Node for ChunkNode<'_> {
+    fn range(&self) -> (usize, usize) {
+        (self.0.start_byte(), self.0.end_byte())
+    }
+    fn children(&self) -> Vec<Self> {
+        let mut c = self.0.walk();
+        self.0.children(&mut c).map(ChunkNode).collect()
+    }
 }
 
 /// Fields that hold what a member is accessed on, across grammars.

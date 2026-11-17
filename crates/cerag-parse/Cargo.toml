@@ -15,6 +15,7 @@ test = false
 
 [dependencies]
 blake3.workspace = true
+cerag-chunk.workspace = true
 cerag-facts.workspace = true
 cerag-telemetry.workspace = true
 globset.workspace = true

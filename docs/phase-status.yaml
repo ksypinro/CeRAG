@@ -248,7 +248,7 @@ exited:
       - "The capacity model's bytes per file (600) and decoded-size factor (4) are assumptions; NFR-021 (1,000 overlays per tenant) and NFR-023 (storage ratios) were not measured in this phase"
       - "The Helm chart's query nodes and new settings have not been rendered with Helm"
   - phase: BP-27
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "No hosted observability backend under the development budget: Prometheus and Grafana have not run here. The rules and dashboards are generated, checked in and tested by their structure and by the in-process engine that evaluates the same catalogue; loading them into a real Prometheus and Grafana (promtool check, dashboard import) is post-development"
       - "Cost totals reconcile with invoices only in tests against synthetic invoices: no provider invoice exists under the cap. The live reconciliation is a check at the single live evaluation (BP-58)"
@@ -258,3 +258,10 @@ exited:
       - "Local-mode objectives (NFR-002, NFR-004) alert in the daemon's log, not to a pager; `cerag observe slo` reports a recorded run as met or missed for the whole recording, not by window"
       - "Explanation records are files per process on local disk (the Helm chart keeps them on the pod); there is no shared, queryable store across nodes"
       - "Cost ledgers are files per process; collecting them in one place needs a shared volume (the Helm value costLedgerClaim) or the log pipeline. Budgets alert from `cerag cost budgets`, run on a schedule, not from the meter as costs are recorded"
+  - phase: BP-28
+    merged: pending
+    open_items:
+      - "The header field was measured with a retrieval-only ablation on this repository's history (commit subjects as queries, 26 to 31 queries): it changes ranked search by at most 0.003 MRR. A B1 ablation on labelled retrieval tasks, and the embedding ablation the header is for (BP-30), are still to run"
+      - "Token counts are an estimate (runs of word characters at four per token, other characters one each) until the model gateway's tokenizers (BP-29); sizes are the RET-030 defaults, to be tuned in BP-31"
+      - "Embedded regions (a script inside HTML, code in Markdown) are chunked as part of their host's text, not by their own grammar"
+      - "Chunks are stored and fed to the lexical index; no tool returns or searches chunks yet (dense retrieval, BP-30)"

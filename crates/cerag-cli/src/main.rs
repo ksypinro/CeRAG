@@ -13,6 +13,7 @@
 //! `catalog restore` and `rollback --extractor`.
 
 mod admin_cmd;
+mod chunk_cmd;
 mod config_cmd;
 mod daemon_cmd;
 mod debug_cmd;
@@ -169,6 +170,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Write the daemon's recent events, decisions and metrics to a directory
   debug info [--json]
                  Versions and hashes that identify this build in a run bundle
+  debug chunks FILE | chunk-stats | header-ablation [--repo DIR]
+                 A file's chunks with their situating headers; chunk sizes per language; the
+                 header field's effect on ranked search over the repository's history (BP-28)
   debug metrics BUNDLE
                  Merge a bundle's per-process metrics into metrics.json and print a summary
   flags list     List the feature flags known to this build
@@ -287,6 +291,11 @@ fn run(args: &[&str]) -> ExitCode {
         ["debug", "bundle", rest @ ..] => debug_cmd::bundle(rest),
         ["debug", "info", rest @ ..] => debug_cmd::info(rest),
         ["debug", "metrics", rest @ ..] => debug_cmd::metrics(rest),
+        [
+            "debug",
+            op @ ("chunks" | "chunk-stats" | "header-ablation"),
+            rest @ ..,
+        ] => chunk_cmd::debug(op, rest),
         ["update", rest @ ..] => daemon_cmd::update_cmd(rest),
         ["watch", rest @ ..] => worktree_cmd::watch(rest),
         ["status", rest @ ..] => worktree_cmd::status(rest),

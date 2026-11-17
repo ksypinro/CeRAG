@@ -521,8 +521,8 @@ fn finish(out: &mut SearchResult, mut hits: Vec<Hit>, limits: &Limits) {
     out.hits = hits;
 }
 
-/// Field weights for BM25F (RET-011).
-pub const WEIGHTS: [f64; 8] = [5.0, 1.5, 3.0, 3.0, 1.5, 0.8, 0.6, 1.0];
+/// Field weights for BM25F (RET-011): def, ref, sig, path, doc, comment, string, body, header.
+pub const WEIGHTS: [f64; crate::index::NFIELDS] = [5.0, 1.5, 3.0, 3.0, 1.5, 0.8, 0.6, 1.0, 1.0];
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
@@ -533,6 +533,17 @@ pub fn ranked<S: Borrow<Shard> + Sync>(
     query: &str,
     filters: &Filters,
     limits: &Limits,
+) -> SearchResult {
+    ranked_weighted(shards, query, filters, limits, &WEIGHTS)
+}
+
+/// [`ranked`] with other field weights (ablations).
+pub fn ranked_weighted<S: Borrow<Shard> + Sync>(
+    shards: &[S],
+    query: &str,
+    filters: &Filters,
+    limits: &Limits,
+    weights: &[f64; crate::index::NFIELDS],
 ) -> SearchResult {
     let mut tokens = code_tokens(query);
     tokens.sort();
@@ -579,7 +590,7 @@ pub fn ranked<S: Borrow<Shard> + Sync>(
                     if *v == 0 || (*nl && !is_nl && !both) || (!*nl && is_nl) {
                         continue;
                     }
-                    w += WEIGHTS[f] * f64::from(*v) / (1.0 - B + B * f64::from(lens[f]) / avg[f]);
+                    w += weights[f] * f64::from(*v) / (1.0 - B + B * f64::from(lens[f]) / avg[f]);
                 }
                 if w == 0.0 {
                     continue;
