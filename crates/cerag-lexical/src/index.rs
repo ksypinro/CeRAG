@@ -13,13 +13,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Bumped when a [`LexDoc`] changes for the same input.
-pub const LEX_VERSION: u32 = 1;
+pub const LEX_VERSION: u32 = 2;
 
 /// Files per shard.
 pub const SHARD_DOCS: usize = 8192;
 
-/// BM25F fields (RET-011).
-pub const FIELDS: [&str; 8] = ["def", "ref", "sig", "path", "doc", "comment", "string", "body"];
+/// Number of BM25F fields.
+pub const NFIELDS: usize = 9;
+
+/// BM25F fields (RET-011; `header`: RET-032, BP-28).
+pub const FIELDS: [&str; NFIELDS] = [
+    "def", "ref", "sig", "path", "doc", "comment", "string", "body", "header",
+];
 /// Field indexes.
 pub const F_DEF: usize = 0;
 /// Referenced names.
@@ -36,12 +41,14 @@ pub const F_COMMENT: usize = 5;
 pub const F_STRING: usize = 6;
 /// All code tokens.
 pub const F_BODY: usize = 7;
+/// The situating headers of the file's chunks: namespace, enclosing signatures, imports (RET-032).
+pub const F_HEADER: usize = 8;
 
 /// Fields holding natural language, indexed stemmed.
 pub const NL_FIELDS: [usize; 3] = [F_DOC, F_COMMENT, F_STRING];
 
 /// Per-field term frequencies.
-pub type Tf = [u16; 8];
+pub type Tf = [u16; NFIELDS];
 
 /// A symbol as indexed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +83,7 @@ pub struct LexDoc {
     /// Terms with per-field frequencies, sorted by term.
     pub terms: Vec<(String, Tf)>,
     /// Per-field lengths in tokens.
-    pub lens: [u32; 8],
+    pub lens: [u32; NFIELDS],
     /// Symbols.
     pub symbols: Vec<SymbolEntry>,
     /// Lines.
@@ -85,7 +92,7 @@ pub struct LexDoc {
 
 fn add(
     map: &mut BTreeMap<String, Tf>,
-    lens: &mut [u32; 8],
+    lens: &mut [u32; NFIELDS],
     field: usize,
     tokens: impl IntoIterator<Item = String>,
 ) {
@@ -93,7 +100,7 @@ fn add(
         if t.is_empty() || t.len() > 64 {
             continue;
         }
-        let e = map.entry(t).or_insert([0; 8]);
+        let e = map.entry(t).or_insert([0; NFIELDS]);
         e[field] = e[field].saturating_add(1);
         lens[field] += 1;
     }
@@ -105,8 +112,14 @@ fn slice(text: &str, r: cerag_facts::Range) -> &str {
 
 /// Builds a lexical document from masked text and, when the file was parsed, its facts.
 pub fn lex_doc(text: &str, facts: Option<&FactSegment>) -> LexDoc {
+    lex_doc_with_header(text, facts, "")
+}
+
+/// [`lex_doc`] with the text of the file's chunk headers for the `header` field (RET-032): what
+/// situates each chunk (namespace, enclosing signatures, imports), once per chunk.
+pub fn lex_doc_with_header(text: &str, facts: Option<&FactSegment>, header: &str) -> LexDoc {
     let mut map = BTreeMap::new();
-    let mut lens = [0u32; 8];
+    let mut lens = [0u32; NFIELDS];
     // Code body: comments and strings are blanked so they count only in their own fields (RET-011).
     match facts {
         Some(f) if !f.comments.is_empty() || !f.strings.is_empty() => {
@@ -161,6 +174,9 @@ pub fn lex_doc(text: &str, facts: Option<&FactSegment>) -> LexDoc {
         for r in &f.strings {
             add(&mut map, &mut lens, F_STRING, text_tokens(slice(text, *r)));
         }
+    }
+    if !header.is_empty() {
+        add(&mut map, &mut lens, F_HEADER, code_tokens(header));
     }
     LexDoc {
         trigrams: trigrams(text.as_bytes()),
@@ -244,9 +260,9 @@ pub struct Shard {
     /// Document frequency per term.
     df: Vec<u32>,
     /// Per-document field lengths.
-    lens: Vec<[u32; 8]>,
+    lens: Vec<[u32; NFIELDS]>,
     /// Sum of field lengths, for averages.
-    len_sum: [u64; 8],
+    len_sum: [u64; NFIELDS],
     /// Symbols, as (document, entry).
     pub symbols: Vec<(u32, SymbolEntry)>,
     sym_lists: Vec<Vec<u32>>,
@@ -295,7 +311,7 @@ impl ShardBuilder {
         let mut tri: BTreeMap<Trigram, Vec<u32>> = BTreeMap::new();
         let mut terms: BTreeMap<String, Vec<(u32, Tf)>> = BTreeMap::new();
         let mut lens = Vec::with_capacity(self.docs.len());
-        let mut len_sum = [0u64; 8];
+        let mut len_sum = [0u64; NFIELDS];
         let mut symbols = Vec::new();
         let mut docs = Vec::with_capacity(self.docs.len());
         for (i, (meta, doc)) in self.docs.into_iter().enumerate() {
@@ -312,7 +328,7 @@ impl ShardBuilder {
                 .split(['/', '.', '-', '_'])
                 .flat_map(|p| code_tokens(p).into_iter().chain(subtokens(p)))
             {
-                let e = doc_terms.entry(t).or_insert([0; 8]);
+                let e = doc_terms.entry(t).or_insert([0; NFIELDS]);
                 e[F_PATH] = e[F_PATH].saturating_add(1);
                 l[F_PATH] += 1;
             }
@@ -467,7 +483,7 @@ impl Shard {
         while p < e {
             d += get_varint(&self.terms.data, &mut p);
             let mask = get_varint(&self.terms.data, &mut p);
-            let mut tf = [0u16; 8];
+            let mut tf = [0u16; NFIELDS];
             for (f, slot) in tf.iter_mut().enumerate() {
                 if mask & (1 << f) != 0 {
                     *slot = get_varint(&self.terms.data, &mut p) as u16;
@@ -488,14 +504,14 @@ impl Shard {
     }
 
     /// Per-field lengths of a document.
-    pub fn lens(&self, doc: u32) -> &[u32; 8] {
+    pub fn lens(&self, doc: u32) -> &[u32; NFIELDS] {
         &self.lens[doc as usize]
     }
 
     /// Average field lengths.
-    pub fn avg_lens(&self) -> [f64; 8] {
+    pub fn avg_lens(&self) -> [f64; NFIELDS] {
         let n = self.docs.len().max(1) as f64;
-        let mut a = [0.0; 8];
+        let mut a = [0.0; NFIELDS];
         for (i, v) in self.len_sum.iter().enumerate() {
             a[i] = (*v as f64 / n).max(1.0);
         }

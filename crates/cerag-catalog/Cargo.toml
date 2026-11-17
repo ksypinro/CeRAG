@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 blake3.workspace = true
 cerag-cas.workspace = true
+cerag-chunk.workspace = true
 cerag-classify.workspace = true
 cerag-core.workspace = true
 cerag-facts.workspace = true
@@ -26,6 +27,7 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+cerag-facts.workspace = true
 cerag-lexical.workspace = true
 cerag-link.workspace = true
 cerag-testkit.workspace = true

@@ -184,6 +184,17 @@ pub fn mask_secrets(bytes: &mut [u8], ranges: &[(usize, usize)]) {
     }
 }
 
+/// Segment name for a blob's chunks ([`cerag_chunk::ChunkSet`]) in [`FileRecord::segments`] (BP-28).
+pub const CHUNKS_SEGMENT: &str = "chunks";
+
+/// Documentation chunked at headings (RET-031).
+fn is_markdown(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    [".md", ".markdown", ".mdx", ".rst", ".adoc"]
+        .iter()
+        .any(|e| p.ends_with(e))
+}
+
 /// Segment name for a blob's lexical document in [`FileRecord::segments`] (BP-09).
 pub const LEXICAL_SEGMENT: &str = "lexical";
 
@@ -268,6 +279,7 @@ pub(crate) fn lexical_docs<S: SegmentStore>(
             cerag_classify::extractor_id(),
             if outline_only { "outline" } else { "full" }
         );
+        let variant = format!("{variant};chunks/{}", cerag_chunk::CHUNKER_VERSION);
         let key = SegmentKey::derive(
             &rec.blob_oid,
             "lexical",
@@ -275,7 +287,22 @@ pub(crate) fn lexical_docs<S: SegmentStore>(
             cerag_lexical::LEX_VERSION,
             &variant,
         );
-        if !store.contains(&key)? {
+        // The file's chunks (RET-030, RET-031), once per blob, chunker and facts.
+        let chunks_key = (!outline_only).then(|| {
+            SegmentKey::derive(
+                &rec.blob_oid,
+                "chunks",
+                CHUNKS_SEGMENT,
+                cerag_chunk::CHUNKER_VERSION,
+                &variant,
+            )
+        });
+        let need_doc = !store.contains(&key)?;
+        let need_chunks = match &chunks_key {
+            Some(k) => !store.contains(k)?,
+            None => false,
+        };
+        if need_doc || need_chunks {
             let text = if outline_only {
                 Some(String::new())
             } else {
@@ -285,10 +312,39 @@ pub(crate) fn lexical_docs<S: SegmentStore>(
                 out.push((meta, None));
                 continue;
             };
-            let doc = cerag_lexical::lex_doc(&text, facts.as_ref());
-            store.put(&key, &doc)?;
+            let set = chunks_key.map(|_| {
+                cerag_chunk::chunk_set(
+                    &rec.blob_oid,
+                    text.as_bytes(),
+                    facts.as_ref(),
+                    is_markdown(path),
+                    &cerag_chunk::Sizes::default(),
+                )
+            });
+            if let (Some(k), Some(set)) = (&chunks_key, &set)
+                && need_chunks
+            {
+                store.put(k, set)?;
+            }
+            if need_doc {
+                // The header field: what situates each chunk, without the path (already a field).
+                let header: String = set
+                    .as_ref()
+                    .map(|set| {
+                        set.chunks
+                            .iter()
+                            .map(|c| cerag_chunk::Header::of(path, set, c).indexed())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let doc = cerag_lexical::lex_doc_with_header(&text, facts.as_ref(), &header);
+                store.put(&key, &doc)?;
+            }
         }
         rec.segments.push((LEXICAL_SEGMENT.to_string(), key));
+        if let Some(k) = chunks_key {
+            rec.segments.push((CHUNKS_SEGMENT.to_string(), k));
+        }
         rec.segments.sort();
         out.push((meta, Some(key)));
     }

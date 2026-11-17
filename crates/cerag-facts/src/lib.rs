@@ -12,7 +12,7 @@ pub mod similarity;
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the segment layout or the meaning of a field changes.
-pub const FACTS_VERSION: u32 = 4;
+pub const FACTS_VERSION: u32 = 5;
 
 /// A half-open byte range `[start, end)` into the blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -340,6 +340,34 @@ pub struct FactSegment {
     pub keys: Vec<KeyRef>,
     /// Near-duplicate fingerprints of the file and its larger definitions (ING-052).
     pub fingerprints: Vec<similarity::Fingerprint>,
+    /// Chunk boundaries from the syntax tree (RET-030, BP-28), tiling the file in source order. Empty
+    /// for files without a grammar: they are chunked from their text.
+    pub chunks: Vec<ChunkSpan>,
+}
+
+/// How a chunk was cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChunkKind {
+    /// Syntax nodes, split at child boundaries and merged.
+    Syntax,
+    /// A documentation section under a heading.
+    Heading,
+    /// Blank-line separated blocks.
+    Block,
+    /// A sliding window with overlap: the last resort.
+    Window,
+}
+
+/// One chunk's byte range in the blob.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChunkSpan {
+    /// First byte.
+    pub start: u32,
+    /// End (exclusive).
+    pub end: u32,
+    /// How it was cut.
+    pub kind: ChunkKind,
 }
 
 /// A documentation section: a heading and the text under it, up to the next heading of the same or a
@@ -482,6 +510,7 @@ mod tests {
             links: Vec::new(),
             keys: Vec::new(),
             fingerprints: Vec::new(),
+            chunks: Vec::new(),
         };
         assert_eq!(
             (seg.line_of(0), seg.line_of(2), seg.line_of(3), seg.line_of(5)),

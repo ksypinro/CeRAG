@@ -156,6 +156,7 @@ fn empty_facts(language: &str) -> FactSegment {
         links: Vec::new(),
         keys: Vec::new(),
         fingerprints: Vec::new(),
+        chunks: Vec::new(),
     }
 }
 

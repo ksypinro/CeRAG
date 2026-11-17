@@ -275,6 +275,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-cas",
+ "cerag-chunk",
  "cerag-classify",
  "cerag-core",
  "cerag-facts",
@@ -296,6 +297,11 @@ dependencies = [
 [[package]]
 name = "cerag-chunk"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-facts",
+ "serde",
+]
 
 [[package]]
 name = "cerag-classify"
@@ -321,12 +327,15 @@ dependencies = [
  "cerag-authz",
  "cerag-cas",
  "cerag-catalog",
+ "cerag-chunk",
  "cerag-classify",
  "cerag-connectors",
  "cerag-context",
  "cerag-core",
  "cerag-daemon",
+ "cerag-facts",
  "cerag-git",
+ "cerag-lexical",
  "cerag-link",
  "cerag-mcp",
  "cerag-parse",
@@ -493,6 +502,7 @@ name = "cerag-parse"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cerag-chunk",
  "cerag-facts",
  "cerag-telemetry",
  "cerag-testkit",
