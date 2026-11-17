@@ -258,6 +258,7 @@ impl HttpAuth {
         }
         let decision = self.resolver.decide(&id);
         if let Some(g) = &decision.break_glass {
+            cerag_telemetry::recorder::count("authz.break_glass", &[], 1);
             tracing::warn!(target: "cerag::alerts", kind = "break_glass", operator = %id.key(), grant = %g,
                 "operator access to repository content");
         }
@@ -390,6 +391,17 @@ impl Refusal {
             json!({ "error": self.error.unwrap_or("unauthorized"), "error_description": self.description });
         let mut r = Response::new(Body::from(body.to_string()));
         *r.status_mut() = self.status;
+        // Security events for the dashboards (BP-27): refusals by status, and quota refusals.
+        match self.status {
+            StatusCode::TOO_MANY_REQUESTS => {
+                cerag_telemetry::recorder::count("quota.refused", &[("quota", "requests")], 1)
+            }
+            s => cerag_telemetry::recorder::count(
+                "authz.denied",
+                &[("where", "http"), ("status", s.as_str())],
+                1,
+            ),
+        }
         let h = r.headers_mut();
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
         if matches!(self.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)

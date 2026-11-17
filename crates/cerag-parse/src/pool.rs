@@ -136,18 +136,37 @@ pub fn run(isolation: &Isolation, jobs: Vec<Job>) -> Vec<JobResult> {
                                 }
                             }
                             let w = worker.as_mut().expect("spawned");
+                            let started = std::time::Instant::now();
+                            let sandboxed = |outcome: &str| {
+                                // Sandbox usage (NFR-041): parser workers are the sandboxed processes so far.
+                                cerag_telemetry::recorder::count(
+                                    "sandbox.runs",
+                                    &[("kind", "parse"), ("outcome", outcome)],
+                                    1,
+                                );
+                                cerag_telemetry::recorder::observe(
+                                    "sandbox.run_ms",
+                                    &[("kind", "parse")],
+                                    started.elapsed().as_secs_f64() * 1000.0,
+                                );
+                            };
                             if write_frame(&mut w.stdin, &job).is_err() {
                                 let status = worker.take().expect("present").kill();
                                 put(i, Err(format!("parser worker died before the job ({status})")));
                                 continue;
                             }
                             match w.rx.recv_timeout(*job_timeout) {
-                                Ok(Some(r)) => put(i, r),
+                                Ok(Some(r)) => {
+                                    sandboxed("ok");
+                                    put(i, r)
+                                }
                                 Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                    sandboxed("crashed");
                                     let status = worker.take().expect("present").kill();
                                     put(i, Err(format!("parser worker crashed ({status})")));
                                 }
                                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                                    sandboxed("killed");
                                     worker.take().expect("present").kill();
                                     put(
                                         i,

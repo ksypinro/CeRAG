@@ -64,8 +64,55 @@ def cost_quality_svg(points: list[tuple[str, float, float]], width: int = 640, h
     return "\n".join(out)
 
 
+def efficiency(rows: list[dict[str, Any]]) -> list[str]:
+    """Prompt-cache hit rate (NFR-094) and tokens of tool definitions plus tool results per successful task
+    (NFR-095), with cost per successful task, per configuration (BP-27). A run succeeds when it scores at
+    least the attribution threshold."""
+    by_cfg: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        by_cfg[_config(r)].append(r)
+    md = ["| Configuration | Prompt-cache hit rate | Tool tokens per successful task | "
+          "Cost per successful task | Successful runs |", "|---|---|---|---|---|"]
+    for cfg, rs in sorted(by_cfg.items()):
+        inp = sum(r.get("input_tokens", 0) for r in rs)
+        cached = sum(r.get("cache_read_tokens", 0) for r in rs)
+        ok = [r for r in rs if r.get("score", 0) >= attribution.FAIL_BELOW]
+        tool_tokens = sum(r.get("tool_definition_tokens", 0) + r.get("tool_result_tokens", 0) for r in ok)
+        costs = [r.get("cost_usd") for r in rs]
+        cost = None if any(c is None for c in costs) else sum(costs)
+        md.append("| {} | {} | {} | {} | {} |".format(
+            cfg, "n/a" if inp == 0 else f"{cached / inp:.1%}",
+            "n/a" if not ok else f"{tool_tokens / len(ok):,.0f}",
+            "n/a" if not ok or cost is None else f"${cost / len(ok):.3f}", len(ok)))
+    return md
+
+
+def frontier(rows: list[dict[str, Any]], production: str | None = None) -> list[str]:
+    """The cost-quality frontier per task class (NFR-091): each configuration's mean cost and success,
+    whether no other configuration is both cheaper and better (`frontier`), and the production
+    configuration marked."""
+    md = ["| Task class | Configuration | Success | Cost per task | On the frontier |", "|---|---|---|---|---|"]
+    classes: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        classes[r.get("class", "?")][_config(r)].append(r)
+    for cls, cfgs in sorted(classes.items()):
+        pts = []
+        for cfg, rs in cfgs.items():
+            success = fmean(per_task((r["task_id"], r["score"]) for r in rs).values())
+            pts.append((cfg, _mean(r.get("cost_usd") for r in rs), success))
+        for cfg, cost, success in sorted(pts, key=lambda p: (p[1] is None, p[1] or 0.0)):
+            dominated = cost is not None and any(
+                c is not None and c <= cost and s >= success and (c < cost or s > success)
+                for other, c, s in pts if other != cfg)
+            mark = " ★ production" if production and cfg.split(" · ")[0] == production else ""
+            md.append(f"| {cls} | {cfg}{mark} | {success:.1%} | {'n/a' if cost is None else f'${cost:.3f}'} | "
+                      f"{'no' if dominated or cost is None else 'yes'} |")
+    return md
+
+
 def build_report(rows: list[dict[str, Any]], baseline: str = "B0", title: str = "Evaluation report",
-                 notes: list[str] | None = None, review_stats: dict[str, Any] | None = None) -> tuple[str, str]:
+                 notes: list[str] | None = None, review_stats: dict[str, Any] | None = None,
+                 production: str | None = None) -> tuple[str, str]:
     """Returns (markdown, svg)."""
     by_cfg: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
@@ -139,7 +186,9 @@ def build_report(rows: list[dict[str, Any]], baseline: str = "B0", title: str = 
         md += [f"Reviewed by hand: {review_stats['reviewed']} runs; automatic cause agreed on "
                f"{review_stats['agreement']:.0%}.", ""]
 
-    md += ["## Cost and quality", "", "![Cost against success](cost_quality.svg)", ""]
+    md += ["## Cost and quality", "", "![Cost against success](cost_quality.svg)", "",
+           "### Frontier by task class", "", *frontier(rows, production), "",
+           "### Efficiency", "", *efficiency(rows), ""]
     flagged = [r for r in rows if r.get("shortcut_flags")]
     if flagged:
         md += ["## Shortcut flags to review", "", "| Task | Configuration | Seed | Flags |", "|---|---|---|---|"]

@@ -16,6 +16,7 @@ test = false
 [dependencies]
 blake3.workspace = true
 cerag-facts.workspace = true
+cerag-telemetry.workspace = true
 globset.workspace = true
 postcard.workspace = true
 regex.workspace = true

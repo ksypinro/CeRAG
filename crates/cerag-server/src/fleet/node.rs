@@ -366,6 +366,7 @@ impl QueryNode {
             Ok(())
         } else {
             self.stats.denied.fetch_add(1, Ordering::Relaxed);
+            cerag_telemetry::recorder::count("authz.denied", &[("where", "node")], 1);
             Err(NodeError::NotFound)
         }
     }
@@ -401,6 +402,7 @@ impl QueryNode {
             let repo = &us[0].repo;
             if !scope.allows(repo) {
                 self.stats.denied.fetch_add(1, Ordering::Relaxed);
+                cerag_telemetry::recorder::count("authz.denied", &[("where", "node")], 1);
                 continue;
             }
             let g = match self.generation(&t, gen_id) {
@@ -594,12 +596,29 @@ impl ShardService for QueryNode {
             } => return self.prewarm(tenant, repo, ref_name, *memory),
         };
         self.stats.calls.fetch_add(1, Ordering::Relaxed);
+        let op = match req {
+            NodeRequest::Search(_) => "search",
+            NodeRequest::Usages(_) => "usages",
+            NodeRequest::Prewarm { .. } => "prewarm",
+        };
+        cerag_telemetry::recorder::count("fleet.calls", &[("op", op)], 1);
         let (resp, tier) = out?;
         if tier == Tier::Origin {
             self.stats.cold.record(started.elapsed());
         } else {
             self.stats.warm.record(started.elapsed());
         }
+        // Cold and warm objectives (NFR-093): node calls by the slowest level they read.
+        let level = match tier {
+            Tier::Memory => "memory",
+            Tier::Disk => "disk",
+            Tier::Origin => "origin",
+        };
+        cerag_telemetry::recorder::observe(
+            "fleet.call_ms",
+            &[("tier", level)],
+            started.elapsed().as_secs_f64() * 1000.0,
+        );
         Ok(resp)
     }
 }

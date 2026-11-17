@@ -51,6 +51,9 @@ class Trace:
     commands: list[str] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0         # of input_tokens, served from a prompt cache (NFR-094)
+    tool_definition_tokens: int = 0    # tool definitions sent with every model call (NFR-095)
+    tool_result_chars: int = 0         # what tools returned to the model (NFR-095)
     cost_usd: float | None = None
     started: float = field(default_factory=time.time)
     finished: float | None = None
@@ -60,6 +63,7 @@ class Trace:
 
     def tool(self, name: str, args: dict[str, Any], result: str, ok: bool = True, started: float | None = None):
         start = started or time.time()
+        self.tool_result_chars += len(result)
         self.events.append(ToolEvent(name=name, args=args, result_excerpt=result[:RESULT_EXCERPT], ok=ok,
                                      started=start, duration_s=time.time() - start))
         if self.bundle is not None:

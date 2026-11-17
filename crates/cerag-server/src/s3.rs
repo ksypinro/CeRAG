@@ -297,6 +297,21 @@ impl S3 {
         Ok(Some(r.bytes().map_err(io)?.to_vec()))
     }
 
+    /// An object's size, if it exists (from `Content-Length` of a HEAD request).
+    pub fn size(&self, key: &str) -> Result<Option<u64>, CasError> {
+        let r = self.send(reqwest::Method::HEAD, Some(key), &[], Vec::new())?;
+        match r.status() {
+            s if s.is_success() => Ok(r
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok())
+                .or(Some(0))),
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            s => Err(io(format!("head: HTTP {s}"))),
+        }
+    }
+
     /// Whether an object exists.
     pub fn head(&self, key: &str) -> Result<bool, CasError> {
         let r = self.send(reqwest::Method::HEAD, Some(key), &[], Vec::new())?;
@@ -417,6 +432,10 @@ impl SegmentStore for S3Store {
 
     fn contains(&self, key: &SegmentKey) -> Result<bool, CasError> {
         self.s3.head(&self.object(key))
+    }
+
+    fn size(&self, key: &SegmentKey) -> Result<Option<u64>, CasError> {
+        self.s3.size(&self.object(key))
     }
 
     fn list(&self) -> Result<Vec<(SegmentKey, SystemTime)>, CasError> {

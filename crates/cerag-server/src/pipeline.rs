@@ -517,6 +517,9 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             depth,
             lag_secs: self.lag_secs.load(Ordering::Relaxed),
         });
+        let m = &cerag_telemetry::recorder::global().metrics;
+        m.set("pipeline.queue_depth", &[], depth as f64);
+        m.set("pipeline.backpressure_level", &[], f64::from(level as u8));
         if level != before {
             tracing::warn!(target: "cerag::alerts", kind = "backpressure", from = ?before, to = ?level, depth,
                 "backpressure level changed");
@@ -846,12 +849,14 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
             && !self.pressure().admits(crate::fleet::pressure::Stage::Backfill)
         {
             self.stats.shed.fetch_add(1, Ordering::Relaxed);
+            cerag_telemetry::recorder::count("pipeline.shed", &[], 1);
             return Ok(Outcome::Later(Duration::from_secs(30)));
         }
         if let (Some((tenant, q)), Work::Index { .. } | Work::Overlay { .. }) = (&self.quotas, w)
             && let Err(r) = q.index(tenant)
         {
             self.stats.throttled.fetch_add(1, Ordering::Relaxed);
+            cerag_telemetry::recorder::count("quota.refused", &[("quota", r.what)], 1);
             return Ok(Outcome::Later(r.retry_after.max(Duration::from_millis(100))));
         }
         match w {

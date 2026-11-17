@@ -8,10 +8,12 @@ system prompts, no hidden tools, no hidden context. Tools run through an executo
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import Any
 
 from .executors import LocalReadOnlyExecutor, ToolError  # noqa: F401  (LocalReadOnlyExecutor: the default)
+from .ledger import CHARS_PER_TOKEN
 from .model import ModelClient, Prices
 from .trace import Trace
 
@@ -73,6 +75,9 @@ def run_loop(client: ModelClient, system: str, prompt: str, executor: Any,
         reply = client.complete(system, messages, tools=tools, max_tokens=max_turn_tokens)
         trace.input_tokens += reply.input_tokens
         trace.output_tokens += reply.output_tokens
+        trace.cache_read_tokens += reply.cache_read_tokens
+        # Tool definitions travel with every request (token efficiency, NFR-095).
+        trace.tool_definition_tokens += math.ceil(len(json.dumps(tools or [])) / CHARS_PER_TOKEN)
         if reply.text:
             answer = reply.text
         if not reply.tool_uses or executor is None:

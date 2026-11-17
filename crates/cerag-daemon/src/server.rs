@@ -215,12 +215,54 @@ fn supervise(state: &State, program: &Path) {
 /// Memory cap and idle exit.
 fn housekeeping(state: &State) {
     let cap = governance::memory_cap();
+    // Local-mode objectives (NFR-002, NFR-004; BP-27): the daemon's own resource gauges, and an engine
+    // over its metrics that writes alerts to its log (`cerag debug slo` shows the state).
+    let mut objectives = cerag_telemetry::slo::Engine::new(cerag_telemetry::slo::objectives(
+        cerag_telemetry::slo::Scope::Local,
+    ));
+    let pid = std::process::id();
+    let mut last_cpu = (Instant::now(), governance::cpu_time(pid));
+    let mut last_eval = Instant::now();
     loop {
         std::thread::sleep(Duration::from_secs(if state.opts.idle_exit.is_some() {
             1
         } else {
             30
         }));
+        let m = &cerag_telemetry::recorder::global().metrics;
+        if let Some(rss) = governance::rss_bytes(pid) {
+            m.set("process.rss_bytes", &[("process", "daemon")], rss as f64);
+        }
+        let now_cpu = (Instant::now(), governance::cpu_time(pid));
+        let idle = state
+            .last_request
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+            > Duration::from_secs(60);
+        if let ((t0, Some(c0)), (t1, Some(c1))) = (last_cpu, now_cpu)
+            && idle
+        {
+            let wall = t1.duration_since(t0).as_secs_f64().max(1e-3);
+            let pct = 100.0 * c1.saturating_sub(c0).as_secs_f64() / wall;
+            m.set("process.idle_cpu_percent", &[("process", "daemon")], pct);
+        }
+        last_cpu = now_cpu;
+        if last_eval.elapsed() >= Duration::from_secs(60) {
+            last_eval = Instant::now();
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            for a in objectives.observe(ts, m.snapshot()) {
+                log(&format!(
+                    "objective {} {} ({:?})",
+                    a.objective,
+                    if a.firing { "breached" } else { "recovered" },
+                    a.severity
+                ));
+            }
+        }
         if governance::rss_bytes(std::process::id()).is_some_and(|rss| rss > cap) {
             log("over the memory cap; dropping caches");
             for e in state.engines.lock().unwrap_or_else(|e| e.into_inner()).values() {

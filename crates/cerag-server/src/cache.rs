@@ -171,9 +171,11 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
     fn get_raw(&self, key: &SegmentKey) -> Result<Option<Vec<u8>>, CasError> {
         if let Some(b) = self.read_cached(key) {
             self.stats.hits.fetch_add(1, Ordering::Relaxed);
+            cerag_telemetry::recorder::count("cache.segments", &[("result", "hit")], 1);
             return Ok(Some(b));
         }
         self.stats.misses.fetch_add(1, Ordering::Relaxed);
+        cerag_telemetry::recorder::count("cache.segments", &[("result", "miss")], 1);
         let got = self.origin.get_raw(key)?;
         if let Some(b) = &got {
             self.write_cached(key, b)?;
@@ -205,6 +207,10 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
 
     fn list(&self) -> Result<Vec<(SegmentKey, SystemTime)>, CasError> {
         self.origin.list()
+    }
+
+    fn size(&self, key: &SegmentKey) -> Result<Option<u64>, CasError> {
+        self.origin.size(key)
     }
 
     fn delete(&self, key: &SegmentKey) -> Result<(), CasError> {

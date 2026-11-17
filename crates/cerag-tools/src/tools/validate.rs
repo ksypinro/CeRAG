@@ -494,6 +494,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         }
     }
     let n_valid = valid.iter().filter(|v| v.1).count();
+    // Citation validity, a quality proxy (BP-27).
+    cerag_telemetry::recorder::count("citations.checked", &[("result", "valid")], n_valid as u64);
+    cerag_telemetry::recorder::count(
+        "citations.checked",
+        &[("result", "invalid")],
+        (cites.len() - n_valid) as u64,
+    );
     let mut reasons = verdict.reasons.clone();
     if mismatches > 0 {
         reasons.push(format!("{mismatches} quotes do not match the code they cite"));

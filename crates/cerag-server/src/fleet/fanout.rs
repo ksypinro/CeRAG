@@ -74,6 +74,8 @@ pub struct FleetResult {
     pub shards: usize,
     /// Time taken, milliseconds.
     pub ms: u64,
+    /// The trace its explanation record is kept under (NFR-043).
+    pub trace_id: Option<String>,
 }
 
 /// A federated reverse lookup.
@@ -228,7 +230,10 @@ impl Federation {
     fn check_quota(&self, caller: Option<&Identity>) -> Result<(), FleetError> {
         if let Some(q) = &self.quotas {
             let user = caller.map(|c| c.key()).unwrap_or_default();
-            q.query(&self.tenant, &user).map_err(FleetError::Quota)?;
+            q.query(&self.tenant, &user).map_err(|r| {
+                cerag_telemetry::recorder::count("quota.refused", &[("quota", r.what)], 1);
+                FleetError::Quota(r)
+            })?;
         }
         Ok(())
     }
@@ -379,6 +384,7 @@ impl Federation {
             repos,
             shards,
             ms: started.elapsed().as_millis() as u64,
+            trace_id: None,
         }
     }
 
@@ -388,7 +394,7 @@ impl Federation {
         let repos = self.repos(q.caller.as_ref(), &q.scope)?;
         let gens = heads(self.catalog.as_ref(), &repos).map_err(ce)?;
         let units: Vec<Unit> = gens.iter().flat_map(units).collect();
-        Ok(self.search_units(
+        let mut r = self.search_units(
             q.caller.as_ref(),
             units,
             UnitQuery {
@@ -398,7 +404,27 @@ impl Federation {
                 under: None,
                 deadline: q.deadline.unwrap_or(self.deadline),
             },
-        ))
+        );
+        if r.partial {
+            cerag_telemetry::recorder::count("fleet.partial", &[], 1);
+        }
+        // The plan and outcome, kept for the configured period (NFR-043).
+        let trace_id = cerag_telemetry::current_trace_id().unwrap_or_else(|| {
+            blake3::hash(format!("{:?}{}", Instant::now(), q.query).as_bytes()).to_hex()[..32].to_string()
+        });
+        cerag_telemetry::explain::keep(&serde_json::json!({
+            "trace_id": trace_id, "kind": "federation", "tenant": self.tenant,
+            "query": q.query, "mode": q.mode, "scope": match &q.scope {
+                FleetScope::Repos(r) => serde_json::json!({"repos": r}),
+                FleetScope::Readable => serde_json::json!("readable"),
+            },
+            "repos": r.repos, "shards": r.shards, "partial": r.partial, "timed_out": r.timed_out,
+            "failed": r.failed, "ms": r.ms,
+            "top": r.hits.iter().take(20).map(|h| serde_json::json!({"repo": h.repo, "path": h.path,
+                "line": h.start_line, "score": h.score})).collect::<Vec<_>>(),
+        }));
+        r.trace_id = Some(trace_id);
+        Ok(r)
     }
 
     /// Who uses a package (INC-044): over the default-branch generations of the scope's readable

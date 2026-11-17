@@ -175,6 +175,11 @@ pub trait SegmentStore: Send + Sync {
     fn list(&self) -> Result<Vec<(SegmentKey, SystemTime)>>;
     /// Removes a key. Removing a missing key is not an error.
     fn delete(&self, key: &SegmentKey) -> Result<()>;
+    /// The stored size of an object in bytes, if present (storage attribution, BP-27). The default reads
+    /// it; stores that can ask cheaply override it.
+    fn size(&self, key: &SegmentKey) -> Result<Option<u64>> {
+        Ok(self.get_raw(key)?.map(|b| b.len() as u64))
+    }
     /// Makes every write so far durable. Call before publishing anything that refers to them.
     fn flush(&self) -> Result<()> {
         Ok(())

@@ -192,6 +192,7 @@ def parse_claude_stream(events: Iterable[dict[str, Any]], trace: Trace) -> None:
             usage = ev.get("usage", {}) or {}
             trace.input_tokens += int(usage.get("input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)) \
                 + int(usage.get("cache_creation_input_tokens", 0))
+            trace.cache_read_tokens += int(usage.get("cache_read_input_tokens", 0))
             trace.output_tokens += int(usage.get("output_tokens", 0))
             if ev.get("total_cost_usd") is not None:
                 trace.cost_usd = float(ev["total_cost_usd"])

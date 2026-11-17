@@ -138,6 +138,34 @@ impl CostMeter {
         };
         let json = serde_json::to_string(&rec).unwrap_or_default();
         tracing::info!(cerag.event = "cost_recorded", cerag.payload = %json, "cost_recorded");
+        // The live cost panels (micro-dollars, so a counter holds it) and the ledger (BP-27).
+        if let Some(usd) = rec.usd {
+            let kind = serde_json::to_value(kind)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default();
+            crate::recorder::count(
+                "cost.micro_usd",
+                &[
+                    ("tenant", &attribution.tenant),
+                    ("task_class", attribution.task_class.as_deref().unwrap_or("")),
+                    ("kind", &kind),
+                ],
+                (usd * 1e6).round().max(0.0) as u64,
+            );
+        }
+        if let Some(l) = crate::showback::global() {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if let Err(e) = l.append(&crate::showback::Entry {
+                ts,
+                record: rec.clone(),
+            }) {
+                tracing::warn!(error = %e, "cost ledger not written");
+            }
+        }
         self.records
             .lock()
             .unwrap_or_else(|e| e.into_inner())

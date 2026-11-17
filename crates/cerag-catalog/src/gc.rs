@@ -55,24 +55,7 @@ pub fn collect<S: SegmentStore>(catalog: &dyn CatalogStore, store: &S, policy: G
         let rec = catalog
             .generation(id)?
             .ok_or_else(|| IndexError::Corrupt(format!("retained generation {id} is missing")))?;
-        let root = rec
-            .root()
-            .ok_or_else(|| IndexError::Corrupt(format!("generation {id} has a malformed root")))?;
-        mark(store, &root, &mut live)?;
-        for (name, keys) in &rec.indexes {
-            for k in keys {
-                let key = SegmentKey::from_hex(k).ok_or_else(|| {
-                    IndexError::Corrupt(format!("generation {id} has a malformed index key"))
-                })?;
-                live.insert(key);
-                // The link step's cache list: keep its contents too, so the next link stays incremental.
-                if name == crate::graph::GRAPH_CACHE_INDEX
-                    && let Some(list) = store.get::<Vec<SegmentKey>>(&key)?
-                {
-                    live.extend(list);
-                }
-            }
-        }
+        referenced(store, &rec, &mut live)?;
     }
     let cutoff = SystemTime::now()
         .checked_sub(policy.grace)
@@ -95,6 +78,33 @@ pub fn collect<S: SegmentStore>(catalog: &dyn CatalogStore, store: &S, policy: G
         }
     }
     Ok(report)
+}
+
+/// Every segment a generation refers to: its manifest tree, its files' segments, its indexes and the
+/// link step's cache. What garbage collection keeps, and what storage is attributed by (BP-27).
+pub fn referenced<S: SegmentStore>(
+    store: &S,
+    rec: &crate::GenerationRecord,
+    live: &mut BTreeSet<SegmentKey>,
+) -> Result<()> {
+    let root = rec
+        .root()
+        .ok_or_else(|| IndexError::Corrupt(format!("generation {} has a malformed root", rec.id)))?;
+    mark(store, &root, live)?;
+    for (name, keys) in &rec.indexes {
+        for k in keys {
+            let key = SegmentKey::from_hex(k).ok_or_else(|| {
+                IndexError::Corrupt(format!("generation {} has a malformed index key", rec.id))
+            })?;
+            live.insert(key);
+            if name == crate::graph::GRAPH_CACHE_INDEX
+                && let Some(list) = store.get::<Vec<SegmentKey>>(&key)?
+            {
+                live.extend(list);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn mark<S: SegmentStore>(store: &S, node: &SegmentKey, live: &mut BTreeSet<SegmentKey>) -> Result<()> {

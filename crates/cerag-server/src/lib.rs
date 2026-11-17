@@ -17,6 +17,7 @@
 //! - [`ops`]: freshness, canaries, poison inputs, pause and quotas (BP-25).
 //! - [`fleet`]: sharding and fan-out, the cold tier and hot sets, federation across repositories,
 //!   backpressure, quotas, bulk changes, residency and the capacity model (BP-26).
+//! - [`showback`]: storage attribution per repository (BP-27).
 //!
 //! Permissions are mirrored by the pipeline into the catalogue ([`cerag_authz::AuthzStore`] on
 //! [`pg::PgCatalog`]), which also holds the audit log (BP-24). Query nodes serving from server
@@ -35,4 +36,5 @@ pub mod pg;
 pub mod pipeline;
 pub mod resource;
 pub mod s3;
+pub mod showback;
 pub mod tls;
