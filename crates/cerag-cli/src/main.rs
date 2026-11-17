@@ -40,7 +40,7 @@ Commands:
                  Validate PATH/.cerag.yaml and show what would be indexed
                  (--explain lists every file that is not plain source, and why)
   config schema  Print the JSON Schema for .cerag.yaml
-  index [PATH] [--rev REV] [--ref NAME] [--name REPO]
+  index [PATH] [--rev REV] [--ref NAME] [--name REPO] [--embed local[:DIMS]]
                  Publish a generation for a commit (default HEAD) and move the ref to it
   generations [PATH] [--name REPO]
                  List a repository's refs and generations

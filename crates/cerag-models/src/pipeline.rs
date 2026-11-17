@@ -179,6 +179,9 @@ pub fn run<S: SegmentStore>(
 ) -> Result<(Vec<(String, SegmentKey)>, Report), ModelError> {
     let info = model.info();
     let model_key = info.key();
+    // The dimensions the vectors will have: the requested ones, else the model's default, so that one
+    // model identity at two sizes never shares a cache entry.
+    let dimensions = opts.dimensions.or_else(|| info.dimensions.first().copied());
     let mut report = Report {
         chunks: inputs.len(),
         ..Default::default()
@@ -192,7 +195,7 @@ pub fn run<S: SegmentStore>(
             *report.excluded.entry(why.to_string()).or_default() += 1;
             continue;
         }
-        let key = cache_key(&model_key, opts.dimensions, opts.quantization, &i.text);
+        let key = cache_key(&model_key, dimensions, opts.quantization, &i.text);
         out.push((i.chunk_id.clone(), key));
         if seen.insert(key, ()).is_some() {
             report.cached += 1;

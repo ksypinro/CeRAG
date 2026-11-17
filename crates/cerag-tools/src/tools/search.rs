@@ -93,6 +93,26 @@ fn explicit(mode: &str, q: &str) -> Plan {
         ),
         "regex" => (QueryClass::Regex, Path::Regex(q.to_string())),
         "symbol" => (QueryClass::Identifier, Path::Symbol(q.to_string())),
+        "semantic" | "hybrid" => {
+            let dense = |space| Path::Dense {
+                query: q.to_string(),
+                space,
+            };
+            let mut paths = Vec::new();
+            if mode == "hybrid" {
+                paths.push(Path::Ranked(q.to_string()));
+            }
+            paths.push(dense(crate::router::Space::Code));
+            paths.push(dense(crate::router::Space::Text));
+            if mode == "hybrid" {
+                paths.push(Path::Expanded(q.to_string()));
+            }
+            return Plan {
+                class: QueryClass::Concept,
+                paths,
+                confident: true,
+            };
+        }
         _ => (QueryClass::Concept, Path::Ranked(q.to_string())),
     };
     Plan {
@@ -187,9 +207,58 @@ fn frame_hit(view: &View<'_>, files: &[FileInfo], fp: &str, line: u32) -> Option
 struct Ran {
     lists: Vec<(&'static str, Vec<Hit>)>,
     timed_out: bool,
+    /// Why a path did not run (dense retrieval unavailable).
+    notes: Vec<String>,
+    /// Identifiers the query was expanded with (TOOL-055).
+    expansion: Vec<String>,
 }
 
-fn run_plan(view: &View<'_>, plan: &Plan, filters: &Filters, ignore_case: bool) -> Result<Ran, ToolError> {
+/// Words that carry no meaning for expansion.
+const STOP: [&str; 24] = [
+    "the", "and", "for", "that", "this", "with", "from", "where", "what", "when", "which", "does", "how",
+    "are", "is", "into", "code", "find", "about", "there", "who", "why", "all", "any",
+];
+
+/// Identifiers of the repository that contain a query word as a subtoken or abbreviation (TOOL-055):
+/// at most two per word and eight in all.
+fn expansion(shards: &[cerag_lexical::Shard], q: &str, filters: &Filters) -> Vec<String> {
+    let limits = Limits {
+        max_results: 6,
+        ..Limits::default()
+    };
+    let mut out: Vec<String> = Vec::new();
+    for w in q
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .map(str::to_lowercase)
+        .filter(|w| w.len() >= 3 && !STOP.contains(&w.as_str()))
+    {
+        let mut taken = 0;
+        for h in cerag_lexical::symbols(shards, &w, filters, &limits).hits {
+            let Some(sym) = h.symbol else { continue };
+            let name = sym.name;
+            if name.to_lowercase() != w && !out.contains(&name) {
+                out.push(name);
+                taken += 1;
+            }
+            if taken == 2 {
+                break;
+            }
+        }
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    out.truncate(8);
+    out
+}
+
+fn run_plan(
+    view: &View<'_>,
+    plan: &Plan,
+    filters: &Filters,
+    ignore_case: bool,
+    dense: Option<&crate::dense::Dense<'_>>,
+) -> Result<Ran, ToolError> {
     let sv = view.shards().map_err(ToolError::internal)?;
     let shards = &sv.0;
     let limits = Limits {
@@ -199,6 +268,8 @@ fn run_plan(view: &View<'_>, plan: &Plan, filters: &Filters, ignore_case: bool) 
     let mut files: Option<Vec<FileInfo>> = None;
     let mut lists = Vec::new();
     let mut timed_out = false;
+    let mut notes = Vec::new();
+    let mut expanded = Vec::new();
     let pattern = |e: SearchError| ToolError::param("query", e.to_string(), &[]);
     for p in &plan.paths {
         let hits = match p {
@@ -212,6 +283,33 @@ fn run_plan(view: &View<'_>, plan: &Plan, filters: &Filters, ignore_case: bool) 
             }
             Path::Symbol(q) => cerag_lexical::symbols(shards, q, filters, &limits).hits,
             Path::Ranked(q) => cerag_lexical::ranked(shards, q, filters, &limits).hits,
+            Path::Expanded(q) => {
+                expanded = expansion(shards, q, filters);
+                if expanded.is_empty() {
+                    Vec::new()
+                } else {
+                    cerag_lexical::ranked(shards, &expanded.join(" "), filters, &limits).hits
+                }
+            }
+            Path::Dense { query, space } => {
+                let Some(d) = dense else { continue };
+                let fs = files.get_or_insert_with(|| view.files().unwrap_or_default());
+                let by_path: std::collections::HashMap<String, FileInfo> =
+                    fs.iter().map(|f| (f.path.clone(), f.clone())).collect();
+                let allow = |f: &FileInfo| path_passes(f, filters);
+                match recorder::stage("dense", || {
+                    d.search(view, query, *space, FUSED_MAX, &by_path, &allow)
+                }) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let n = format!("dense retrieval did not run: {e}");
+                        if !notes.contains(&n) {
+                            notes.push(n);
+                        }
+                        Vec::new()
+                    }
+                }
+            }
             Path::Literal { text, word } => {
                 let r = view
                     .with_text(|src| {
@@ -252,7 +350,12 @@ fn run_plan(view: &View<'_>, plan: &Plan, filters: &Filters, ignore_case: bool) 
         };
         lists.push((p.name(), hits));
     }
-    Ok(Ran { lists, timed_out })
+    Ok(Ran {
+        lists,
+        timed_out,
+        notes,
+        expansion: expanded,
+    })
 }
 
 fn overlaps(a: &Hit, b: &Hit) -> bool {
@@ -312,6 +415,70 @@ fn fuse(lists: Vec<(&'static str, Vec<Hit>)>) -> Vec<Hit> {
     });
     out.truncate(FUSED_MAX);
     out
+}
+
+/// Candidates reranked, and kept first after reranking (RET-042).
+const RERANK_IN: usize = 100;
+const RERANK_OUT: usize = 20;
+
+/// Reranks the top candidates by their situating header and text (RET-042), through the gateway.
+fn rerank(
+    engine: &Engine,
+    model: &dyn cerag_models::Reranker,
+    view: &View<'_>,
+    repo: &str,
+    query: &str,
+    hits: &mut Vec<Hit>,
+) -> Result<(), String> {
+    let n = hits.len().min(RERANK_IN);
+    let docs: Vec<String> = hits[..n]
+        .iter()
+        .map(|h| {
+            let body = if h.start_line > 0 {
+                match view.render(&h.path, Some((h.start_line as usize, h.end_line as usize))) {
+                    Ok(cerag_catalog::Rendered::Text(t)) => t,
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            format!(
+                "path: {}\nlanguage: {}\n\n{body}",
+                h.path,
+                h.language.as_deref().unwrap_or("unknown")
+            )
+        })
+        .collect();
+    let caller = cerag_models::gateway::Caller {
+        tenant: "local".into(),
+        repo: repo.to_string(),
+        task_class: Some("search".into()),
+        task_id: None,
+    };
+    let scores = engine
+        .gateway
+        .rerank(model, &caller, query, &docs)
+        .map_err(|e| e.to_string())?;
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]).then(a.cmp(b)));
+    let top: Vec<usize> = order.into_iter().take(RERANK_OUT).collect();
+    recorder::decide("rerank", || {
+        json!({
+            "in": n, "out": top.len(),
+            "order": top.iter().map(|i| json!({"was": i + 1, "path": hits[*i].path, "score": scores[*i]})).collect::<Vec<_>>(),
+        })
+    });
+    let mut reordered: Vec<Hit> = top.iter().map(|i| hits[*i].clone()).collect();
+    for (i, h) in hits.iter().enumerate() {
+        if !top.contains(&i) {
+            reordered.push(h.clone());
+        }
+    }
+    for (rank, h) in reordered.iter_mut().take(top.len()).enumerate() {
+        h.reason = format!("{} · reranked #{}", h.reason, rank + 1);
+    }
+    *hits = reordered;
+    Ok(())
 }
 
 /// Candidates kept per retrieval path in a decision record.
@@ -468,9 +635,6 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     } else {
         router::route(&query)
     };
-    if matches!(a.mode.as_str(), "semantic" | "hybrid") {
-        notes.push("semantic retrieval was skipped: the dense index is not built; ranked keyword search (BM25F) ran instead".into());
-    }
     let mut route_paths: Vec<String> = Vec::new();
     for p in &plan.paths {
         if !route_paths.iter().any(|n| n == p.name()) {
@@ -497,9 +661,30 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             },
         })
     });
-    let ran = recorder::stage("fetch", || run_plan(&r.view, &plan, &filters, a.ignore_case))?;
+    // Dense paths exist only on Concept and Change routes (TOOL-051).
+    debug_assert!(
+        !plan.paths.iter().any(|p| p.uses_model())
+            || matches!(plan.class, QueryClass::Concept | QueryClass::Change)
+    );
+    let dense = crate::dense::Dense {
+        cache: &engine.dense,
+        gateway: &engine.gateway,
+        models: &engine.embedders,
+        backend: engine.dense_backend,
+        repo: &r.scope.repo,
+    };
+    let mut ran = recorder::stage("fetch", || {
+        run_plan(&r.view, &plan, &filters, a.ignore_case, Some(&dense))
+    })?;
     if ran.timed_out {
         notes.push("the search hit its time limit; results are partial".into());
+    }
+    notes.append(&mut ran.notes);
+    if !ran.expansion.is_empty() {
+        recorder::decide("expansion", || json!({ "terms": ran.expansion }));
+    }
+    if matches!(plan.class, QueryClass::Change) {
+        notes.push("a change or architecture question: `graph`, `impact`, `repo_map` and `history` give structure and past changes".into());
     }
     for (name, list) in &ran.lists {
         recorder::observe("search.candidates", &[("path", name)], list.len() as f64);
@@ -512,7 +697,20 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             })).collect::<Vec<_>>(),
         })
     });
-    let hits = recorder::stage("fuse", || fuse(ran.lists));
+    let mut hits = recorder::stage("fuse", || fuse(ran.lists));
+    // Reranking (RET-042): the top 100 fused candidates of Concept and Change routes, 20 kept first.
+    // Never for Path, Identifier, Literal or Regex routes.
+    if let Some(rr) = &engine.reranker
+        && matches!(plan.class, QueryClass::Concept | QueryClass::Change)
+        && hits.len() > 1
+    {
+        match recorder::stage("rerank", || {
+            rerank(engine, rr.as_ref(), &r.view, &r.scope.repo, &query, &mut hits)
+        }) {
+            Ok(()) => {}
+            Err(e) => notes.push(format!("reranking did not run: {e}")),
+        }
+    }
     let total = hits.len() as u64;
     recorder::decide(
         "fused",
@@ -566,7 +764,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             };
             near = near_items(
                 &r.view,
-                &fuse(run_plan(&r.view, &plan, &open, a.ignore_case)?.lists),
+                &fuse(run_plan(&r.view, &plan, &open, a.ignore_case, None)?.lists),
             )?;
             let which = [
                 ("paths", !a.paths.is_empty()),
@@ -586,7 +784,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             });
         }
         if near.is_empty() && !filtered && !a.ignore_case && plan.class != QueryClass::Concept {
-            near = near_items(&r.view, &fuse(run_plan(&r.view, &plan, &filters, true)?.lists))?;
+            near = near_items(
+                &r.view,
+                &fuse(run_plan(&r.view, &plan, &filters, true, None)?.lists),
+            )?;
             if !near.is_empty() {
                 notes.push(
                     "no exact-case matches; set `ignore_case`: `near` lists matches in other cases".into(),
@@ -597,7 +798,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             let ranked = explicit("ranked", &query);
             near = near_items(
                 &r.view,
-                &fuse(run_plan(&r.view, &ranked, &filters, a.ignore_case)?.lists),
+                &fuse(run_plan(&r.view, &ranked, &filters, a.ignore_case, None)?.lists),
             )?;
             if !near.is_empty() {
                 notes.push(

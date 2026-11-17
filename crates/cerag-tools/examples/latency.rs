@@ -104,6 +104,20 @@ fn main() {
             "ranked",
             Box::new(|i| json!({"query": format!("{} index", pick(&names, i)), "mode": "ranked"})),
         ),
+        // Dense paths run when the index has a vector layer (`cerag index --embed`); reranking when
+        // `CERAG_RERANKER` is set.
+        (
+            "search",
+            "concept (auto)",
+            Box::new(
+                |i| json!({"query": format!("where do we handle {} errors and retries", pick(&names, i))}),
+            ),
+        ),
+        (
+            "search",
+            "hybrid",
+            Box::new(|i| json!({"query": format!("{} configuration", pick(&names, i)), "mode": "hybrid"})),
+        ),
         ("open", "file", Box::new(|i| json!({"target": pick(&paths, i)}))),
         ("outline", "file", Box::new(|i| json!({"path": pick(&paths, i)}))),
         ("symbol", "name", Box::new(|i| json!({"name": pick(&names, i)}))),

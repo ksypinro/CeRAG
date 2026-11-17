@@ -266,7 +266,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-30
-    status: planned
+    status: implemented
+    test: crates/cerag-tools/tests/dense.rs::concept_queries_run_dense_retrieval_and_exact_ones_never_call_a_model
     abuse_cases: [AC-14]
 
   - id: C-34

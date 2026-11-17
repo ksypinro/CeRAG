@@ -18,6 +18,7 @@
 
 pub mod common;
 pub mod cursor;
+pub mod dense;
 pub mod engine;
 pub mod envelope;
 pub mod explain;

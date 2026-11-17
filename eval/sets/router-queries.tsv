@@ -113,3 +113,25 @@ concept	how is the HttpServer shut down gracefully
 concept	permissions and access control checks
 concept	retry with exponential backoff
 concept	what calls the payment provider
+# Change or architecture (BP-30): requests to change behaviour, and structural questions. Labelled before
+# the BP-30 rules were run against them.
+change	add rate limiting to the upload endpoint and log rejected requests
+change	refactor the session store to use the cache interface
+change	implement retries with backoff for the payment client
+change	remove the legacy xml export and its tests
+change	migrate the config loader from yaml to toml
+change	support pagination in the list orders handler
+change	rename the user service to account service everywhere
+change	replace the hand written json parser with serde
+change	split the monolithic handler module into routes and services
+change	introduce a feature flag for the new checkout flow
+change	what is the architecture of the indexing pipeline
+change	which modules depend on the storage layer
+change	how do the parser workers and the catalogue fit together
+change	describe the module structure of the server crate
+change	show the data flow from webhook to published generation
+change	what are the dependencies between the tools and the catalogue
+change	extract the retry logic into a shared helper and use it in both clients
+change	when a push arrives the pipeline fetches the mirror and then it indexes the commit and publishes it, where does that happen
+concept	how is the cache invalidated
+concept	what does the gateway do with secrets

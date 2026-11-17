@@ -90,6 +90,16 @@ pub struct CallContext {
     pub repo: Option<String>,
 }
 
+/// The local gateway: no external provider is approved and every repository is `none`, so only
+/// self-hosted models (the built-in embedder) can be called.
+pub fn local_gateway() -> cerag_models::gateway::Gateway {
+    cerag_models::gateway::Gateway::new(
+        cerag_models::gateway::Register::default(),
+        Arc::new(cerag_models::gateway::MemoryKeys::default()),
+        Arc::new(|_: &cerag_models::gateway::Caller| cerag_core::config::ExternalProcessing::None),
+    )
+}
+
 /// The engine.
 pub struct Engine {
     /// The local index.
@@ -108,6 +118,16 @@ pub struct Engine {
     pub context_rules: Option<Arc<cerag_context::Rules>>,
     /// Author pseudonymisation, when the tenant's policy asks for it (ING-047).
     pub authors: Option<Arc<Pseudonymiser>>,
+    /// The model gateway queries are embedded and reranked through (BP-29, BP-30). By default it allows
+    /// self-hosted models only.
+    pub gateway: Arc<cerag_models::gateway::Gateway>,
+    /// Configured embedding models; the built-in embedder needs none.
+    pub embedders: Vec<Arc<dyn cerag_models::EmbeddingProvider>>,
+    /// A reranker for Concept and Change routes (RET-042); none by default.
+    pub reranker: Option<Arc<dyn cerag_models::Reranker>>,
+    /// Which vector store holds a generation's vectors.
+    pub dense_backend: crate::dense::Backend,
+    pub(crate) dense: crate::dense::DenseCache,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
     shards: crate::view::ShardCache,
@@ -162,6 +182,16 @@ impl Engine {
             live_only: false,
             context_rules: None,
             authors: None,
+            gateway: Arc::new(local_gateway()),
+            embedders: Vec::new(),
+            // `CERAG_RERANKER=local` turns on the built-in reranker (a lexical-overlap stand-in for a
+            // cross-encoder, for testing the stage; BP-31 qualifies a real one).
+            reranker: (std::env::var("CERAG_RERANKER").as_deref() == Ok("local")).then(|| {
+                Arc::new(cerag_models::adapters::local::HashEmbedder::new(256))
+                    as Arc<dyn cerag_models::Reranker>
+            }),
+            dense_backend: crate::dense::Backend::Auto,
+            dense: Default::default(),
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),
             shards: Default::default(),
@@ -174,6 +204,7 @@ impl Engine {
     /// Drops decoded shards and open repositories. They are rebuilt on demand; the daemon calls this
     /// when it is over its memory cap (BP-12, NFR-004).
     pub fn clear_caches(&self) {
+        self.dense.clear();
         self.shards.clear();
         self.graphs.clear();
         self.cochange.lock().unwrap_or_else(|e| e.into_inner()).clear();

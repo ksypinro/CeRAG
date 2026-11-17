@@ -266,7 +266,7 @@ exited:
       - "Embedded regions (a script inside HTML, code in Markdown) are chunked as part of their host's text, not by their own grammar"
       - "Chunks are stored and fed to the lexical index; no tool returns or searches chunks yet (dense retrieval, BP-30)"
   - phase: BP-29
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "No open-weight model was downloaded or run (decided 2026-11-17: no downloads). The self-hosted adapter speaks text-embeddings-inference and passes the contract suite against a local server speaking that protocol; qualifying a real open-weight embedding model and reranker for air-gapped use (RET-035) is BP-31, with the downloads it needs approved then"
       - "Hosted adapters (OpenAI-compatible, Voyage, Anthropic) are tested against local servers speaking their protocols, not against the providers: no provider is called before BP-58, and no provider is approved in the register yet (REL-051)"
@@ -276,3 +276,16 @@ exited:
       - "Embedding runs on demand (`embed_generation`, `cerag debug embed-cache`); running it in the pipeline at the embeddings priority, and publishing vectors as a generation layer, is BP-30's"
       - "Key custody is environment variables per provider and tenant, set from the control plane's secret store; there is no hosted KMS integration (post-development)"
       - "The Helm chart's self-hosted embedding server has not been rendered or run"
+  - phase: BP-30
+    merged: pending
+    open_items:
+      - "Dense retrieval runs only with the built-in embedder (`local/cerag-hash-embed`, feature hashing): no learned embedding model or cross-encoder was downloaded or called under the budget. Retrieval quality of the dense paths, the default quantisation chosen by measurement on real vectors (RET-037), and the reranker's latency against the 1.5 s target with a learned cross-encoder are BP-31's"
+      - "Vector-store bake-off on synthetic clustered vectors (docs/adr/0018): LanceDB (embedded) and Qdrant (server) were not downloaded (decided 2026-11-17: usearch, sqlite-vec and pgvector only). Recall was measured against exact search, not on held-out labelled queries with learned embeddings"
+      - "Hybrid latency (p95 58 ms, 166 ms reranked with the stand-in) was measured on 22,287 vectors, where search is an int8 scan with rescoring; a generation above 500,000 vectors (HNSW, whose graph is built on first load) on an idle reference machine, and the pilot repositories (D12), are not measured"
+      - "Graph-aware expansion at retrieval time (RET-043) is not implemented; it is ablation-gated and comes with BP-31"
+      - "The router's change-and-architecture rules and the 20 new labelled queries were written in the same session; a held-out set from agent traces (EVAL-060) is the real measure"
+      - "Reranker input is the path, the language and the cited lines, not the full situating header of the chunk (RET-042)"
+      - "Vectors are embedded on demand (`cerag index --embed local`); the daemon and the server pipeline do not yet embed new generations at the embeddings priority, and pgvector is not wired into the server's search path (it passes the store contract and the bake-off)"
+      - "pgvector was loaded row by row into a live HNSW index (6.5 minutes for 100,000 vectors); bulk load with COPY and an index built afterwards is the server's ingestion path to build"
+      - "Above 500,000 vectors the usearch HNSW graph is built on the first query (30 s per 100,000 vectors of 384 dimensions measured); persisting it beside the generation is needed before such generations are common"
+      - "pgvector applies path, language and class filters by over-fetching (1% filter: recall 0.874, p95 105 ms); storing those fields with each vector so that the filter runs inside its index walk is server work"
