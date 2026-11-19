@@ -257,6 +257,11 @@ impl Dense<'_> {
             .filter_map(|n| {
                 let m = idx.meta.get(&n.id)?;
                 let f = files.get(&m.path)?;
+                // An empty file has no line to cite (BP-33: a chunk of an empty `py.typed` was cited at
+                // line 1, and failed validation).
+                if f.size == 0 {
+                    return None;
+                }
                 Some(Hit {
                     path: m.path.clone(),
                     blob: String::new(),

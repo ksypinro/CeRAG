@@ -129,6 +129,8 @@ pub struct Engine {
     pub dense_backend: crate::dense::Backend,
     /// Retrieval layers that can be switched off or on for ablations (RET-040).
     pub layers: RetrievalLayers,
+    /// The opt-in capture shim (BP-33): records tool calls on repositories whose owner consented.
+    pub capture: Option<crate::capture::Capture>,
     pub(crate) dense: crate::dense::DenseCache,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
@@ -140,7 +142,7 @@ pub struct Engine {
 
 /// Retrieval layers behind the ablation gate (RET-040). The defaults are the shipped profile; the
 /// gate's decision records (docs/eval/bp31/) say why each is on or off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RetrievalLayers {
     /// Dense retrieval on Concept and Change routes (B3).
     pub dense: bool,
@@ -153,6 +155,11 @@ pub struct RetrievalLayers {
     /// Dense retrieval and reranking on the issue route. Off: BP-32's gate found them better but over
     /// the cost budget per query (docs/eval/bp32/issue-route.md).
     pub issue_models: bool,
+    /// Weight of the `symbol` path in reciprocal-rank fusion (1: plain RRF). 2 since BP-33: a symbol the
+    /// query names exactly was drowned by ranked paths agreeing on weaker files; shadow replay recall@10
+    /// rose from 0.506 to 0.535 (pytest) and 0.399 to 0.451 (pylint), both held out
+    /// (docs/eval/bp33/gate.md).
+    pub symbol_weight: f64,
 }
 
 impl Default for RetrievalLayers {
@@ -163,6 +170,7 @@ impl Default for RetrievalLayers {
             issue_route: true,
             pruning: false,
             issue_models: false,
+            symbol_weight: 2.0,
         }
     }
 }
@@ -223,6 +231,7 @@ impl Engine {
             }),
             dense_backend: crate::dense::Backend::Auto,
             layers: RetrievalLayers::default(),
+            capture: Some(crate::capture::Capture::from_env()),
             dense: Default::default(),
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),

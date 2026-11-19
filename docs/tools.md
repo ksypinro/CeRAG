@@ -182,7 +182,9 @@ Modes `semantic` (`dense`, `dense_text`) and `hybrid` (ranked, `dense`, `dense_t
 the paths directly.
 
 When no rule is decisive, several paths run and are fused by reciprocal rank (k = 60), with results at
-the same place merged (TOOL-052). Only `dense` and `dense_text` call an embedding model, and only
+the same place merged (TOOL-052). Since BP-33 the `symbol` path counts twice: a symbol the query names
+exactly was drowned by ranked paths agreeing on weaker files (`RetrievalLayers::symbol_weight`,
+`docs/eval/bp33/gate.md`). Only `dense` and `dense_text` call an embedding model, and only
 Concept and Change routes include them: no Path, Identifier, Literal or Regex query reaches a model
 (TOOL-051, tested in `router_set.rs` and `dense.rs`).
 

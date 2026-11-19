@@ -407,6 +407,12 @@ fn overlaps(a: &Hit, b: &Hit) -> bool {
 
 /// Reciprocal rank fusion (k = 60). One list keeps its own order and scores.
 fn fuse(lists: Vec<(&'static str, Vec<Hit>)>) -> Vec<Hit> {
+    fuse_weighted(lists, 1.0)
+}
+
+/// [`fuse`], with the `symbol` path's ranks weighted by `symbol_weight` (BP-33: a symbol the query
+/// names exactly was drowned by ranked paths that agree on weaker files).
+fn fuse_weighted(lists: Vec<(&'static str, Vec<Hit>)>, symbol_weight: f64) -> Vec<Hit> {
     let non_empty: Vec<_> = lists.into_iter().filter(|(_, h)| !h.is_empty()).collect();
     if non_empty.len() <= 1 {
         return non_empty.into_iter().next().map(|(_, h)| h).unwrap_or_default();
@@ -414,7 +420,8 @@ fn fuse(lists: Vec<(&'static str, Vec<Hit>)>) -> Vec<Hit> {
     let mut fused: Vec<(Hit, f64, Vec<&'static str>)> = Vec::new();
     for (name, hits) in non_empty {
         for (rank, h) in hits.into_iter().enumerate() {
-            let s = 1.0 / (60.0 + rank as f64 + 1.0);
+            let w = if name == "symbol" { symbol_weight } else { 1.0 };
+            let s = w / (60.0 + rank as f64 + 1.0);
             match fused.iter_mut().find(|(f, _, _)| overlaps(f, &h)) {
                 Some((f, score, via)) => {
                     *score += s;
@@ -623,6 +630,23 @@ fn places(hits: &[Hit], n: usize) -> Vec<Value> {
 }
 
 fn hit_item(view: &View<'_>, h: &Hit, detail: Detail) -> Result<Item, ToolError> {
+    // A range is cited only within the file's lines: a file with none is cited whole (BP-33's shadow
+    // replay found `py.typed:1` cited for an empty file, which fails validation).
+    let mut h = std::borrow::Cow::Borrowed(h);
+    if h.start_line > 0
+        && let Ok(Some(total)) = view.line_count(&h.path)
+        && h.end_line > total
+    {
+        let c = h.to_mut();
+        if total == 0 {
+            (c.start_line, c.end_line) = (0, 0);
+        } else {
+            c.end_line = total;
+            c.start_line = c.start_line.min(total);
+        }
+        c.match_lines.retain(|l| *l <= total);
+    }
+    let h = h.as_ref();
     let data = if h.start_line == 0 {
         Data::Location {
             path: visible(&h.path),
@@ -834,7 +858,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             })).collect::<Vec<_>>(),
         })
     });
-    let mut hits = recorder::stage("fuse", || fuse(ran.lists));
+    let mut hits = recorder::stage("fuse", || fuse_weighted(ran.lists, engine.layers.symbol_weight));
     // Graph-aware expansion (RET-043): ablation-gated, off unless the gate turned it on.
     if engine.layers.graph_expansion && matches!(plan.class, QueryClass::Concept | QueryClass::Change) {
         let added = recorder::stage("graph_expand", || graph_expand(&r.view, &mut hits, &filters));

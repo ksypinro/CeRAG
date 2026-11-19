@@ -28,6 +28,7 @@ mod issues_cmd;
 mod models_cmd;
 mod observe_cmd;
 mod server_cmd;
+mod shadow_cmd;
 mod tools_cmd;
 mod worktree_cmd;
 
@@ -181,6 +182,12 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  embedding cache's hit rate per commit (BP-29)
   models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
                  Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
+  capture enable --by NAME | disable | status | purge | event --kind open|edit|query [--repo DIR]
+                 Opt-in capture of agent tool calls and the files a session opened or edited, kept
+                 30 days unless set (BP-33)
+  shadow history --repo DIR --out DIR [--prs N] [--profiles B2,B4] [--load THREADS] | shadow replay
+                 Shadow replay: CERAG against the files merged pull requests or captured sessions
+                 touched, with a grep baseline, citation validity and shadow load (REL-002)
   codemode generate [--out DIR] | codemode serve --socket PATH [--repo DIR]
                  Write the code-mode Python and TypeScript libraries and skill, or serve the read
                  tools to scripts over a local socket (TOOL-061; scripts run in BP-36's sandbox)
@@ -311,6 +318,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["models", rest @ ..] => models_cmd::models(rest),
         ["eval", rest @ ..] => eval_cmd::eval(rest),
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
+        ["capture", rest @ ..] => shadow_cmd::capture(rest),
+        ["shadow", rest @ ..] => shadow_cmd::shadow(rest),
         [
             "debug",
             op @ ("chunks" | "chunk-stats" | "header-ablation"),

@@ -305,7 +305,7 @@ exited:
       - "Through OpenRouter, the providers behind each model are not reviewed in the data-handling register; the approval covers public evaluation data only"
       - "all-MiniLM-L6-v2's long documents were cut at three bytes a token (provider-side truncation after that), before the pipeline moved to two; its CoSQA score is not strictly comparable on long documents"
   - phase: BP-32
-    merged: pending
+    merged: 2026-11-19
     open_items:
       - "Offline only for chat models (decided 2026-11-19): the `locate` subagent, a model pruner and the context-rot test are built and tested against scripted models but not run. RET-061 (locate against B5), NFR-092 (locate within 5 s p95) and EVAL-078 (ceilings, CON-070) have no measurement"
       - "Code mode: libraries, socket and skill ship; scripts are not executed by CERAG until BP-36's sandbox exists and passes its escape tests (SEC-086 exit criterion not met)"
@@ -314,4 +314,15 @@ exited:
       - "Progressive disclosure is measured offline only (half the definition tokens; the right tool in the top 3 for 27 of 31 labelled queries); its effect on agent success is not measured"
       - "The issue route is measured on 29 SWE-bench Lite issues from three Python repositories: one language only, and a small sample (RET-064 asks for per-language results)"
       - "The core profile is at its 3,000-token budget after `open` gained `goal`; any new core argument needs wording trimmed elsewhere"
+      - "The decision records await a reviewer's signature"
+  - phase: BP-33
+    merged: pending
+    open_items:
+      - "Stage 1 was rehearsed offline (Section 1.5): 120 merged pull requests from three public Python repositories, replayed at their parent commits. The capture shim is built and tested, but no developer session was captured; capture from real developers, under consent, is post-development"
+      - "The recall target is not set by the requirements ('meets target'). BP-33 proposes recall@10 of modified files at least 0.60 for the shipped profile, and not significantly below the grep baseline under three seeds. The target needs review"
+      - "The grep baseline stands in for 'the tool they actually used': the title's three rarest-looking words, each searched as literal text. Real sessions would record the actual tool through the capture hooks"
+      - "B4 passes on recall (0.674, against 0.487 for grep); B2, the lexical profile, does not (0.530). B4's latency rule is waived while models are hosted (p95 about 4.6 s)"
+      - "The shadow load is 8 threads replaying 40 queries per repository: a short burst, not REL-020's hour at twice the expected peak"
+      - "Retention defaults to 30 days, decided by the project owner pending the privacy review (ADR 0008)"
+      - "Fusion now weights the symbol path twice (found by shadow replay). The other evaluation records (BP-30 to BP-32) were measured with plain fusion"
       - "The decision records await a reviewer's signature"

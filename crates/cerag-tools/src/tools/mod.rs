@@ -201,6 +201,23 @@ pub fn call(
     }
     match &result {
         Ok(env) => {
+            if let Some(c) = &engine.capture {
+                let mut paths: Vec<String> = Vec::new();
+                for i in &env.results {
+                    let p = i
+                        .citation
+                        .rsplit_once('@')
+                        .map_or(i.citation.as_str(), |(l, _)| l);
+                    let p = match p.rsplit_once(':') {
+                        Some((path, r)) if r.bytes().all(|b| b.is_ascii_digit() || b == b'-') => path,
+                        _ => p,
+                    };
+                    if !paths.iter().any(|x| x == p) {
+                        paths.push(p.to_string());
+                    }
+                }
+                c.tool_call(&env.scope.repo, op, args, &paths);
+            }
             let tool = [("tool", op)];
             // The latency objectives (NFR-001, BP-27) and the quality proxies (empty and stale answers).
             if let Some(o) = objective_op(op, args, env) {

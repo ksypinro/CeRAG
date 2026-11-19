@@ -422,6 +422,10 @@ impl<'a> View<'a> {
                 let Some(rec) = i.index.file(&i.generation.id, path).map_err(|e| e.to_string())? else {
                     return Ok(None);
                 };
+                // An empty file has no scan, and no lines.
+                if rec.size == 0 {
+                    return Ok(Some(0));
+                }
                 Ok(i.index
                     .scan(&rec)
                     .map_err(|e| e.to_string())?
