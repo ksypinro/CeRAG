@@ -15,6 +15,7 @@ mod outline;
 mod references;
 mod repo_map;
 mod search;
+mod state_pack;
 mod symbol;
 mod target;
 mod tests_tool;
@@ -30,7 +31,7 @@ pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, contex
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.7.0";
+pub const TOOLS_VERSION: &str = "1.8.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";

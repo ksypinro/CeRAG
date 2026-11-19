@@ -915,7 +915,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Builds the smallest cited set of code a task needs, within a token budget: seeds (or search matches for the task), what they call and are called by, types, tests, configuration, docs. Use it to start a task; pass `snapshot` back on later calls. Example: {\"task\": \"how are retries configured?\", \"seeds\": [\"src/net.rs#retry\"]}",
+      "description": "Builds the smallest cited set of code a task needs, within a token budget: seeds (or search matches for the task), what they call and are called by, types, tests, configuration, docs. Use it to start a task; pass `snapshot` back on later calls. With `state` (claims with citations, decisions, questions, files touched) it instead compacts a long session to cited state, rechecking each citation. Example: {\"task\": \"how are retries configured?\", \"seeds\": [\"src/net.rs#retry\"]}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -984,6 +984,54 @@
           "snapshot": {
             "description": "snapshot of the previous pack.",
             "type": "string"
+          },
+          "state": {
+            "description": "Compact the session instead of assembling: claims with citations, decisions, questions, files touched.",
+            "properties": {
+              "decisions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "established": {
+                "items": {
+                  "properties": {
+                    "citations": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "claim": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "claim",
+                    "citations"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "questions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "touched": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "established"
+            ],
+            "type": "object"
           },
           "task": {
             "description": "What the context is for.",
@@ -1271,5 +1319,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.7.0"
+  "version": "1.8.0"
 }

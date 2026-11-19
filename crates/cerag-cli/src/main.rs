@@ -26,6 +26,7 @@ mod graph_cmd;
 mod index_cmd;
 mod issues_cmd;
 mod models_cmd;
+mod notes_cmd;
 mod observe_cmd;
 mod server_cmd;
 mod shadow_cmd;
@@ -182,6 +183,12 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  embedding cache's hit rate per commit (BP-29)
   models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
                  Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
+  context-files [--repo DIR] [--ref REF]
+                 Agent context files (AGENTS.md, CLAUDE.md, …) and whether each would load under the
+                 policy in $CERAG_HOME/context-files.json; none load by default (SEC-012)
+  notes add|review|retire|list|log [--repo DIR]
+                 Evidence-linked memory notes: written and reviewed by authorised people, expired
+                 when their cited code changes, never copied from repository text (BP-34)
   capture enable --by NAME | disable | status | purge | event --kind open|edit|query [--repo DIR]
                  Opt-in capture of agent tool calls and the files a session opened or edited, kept
                  30 days unless set (BP-33)
@@ -319,6 +326,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["eval", rest @ ..] => eval_cmd::eval(rest),
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
+        ["notes", rest @ ..] => notes_cmd::notes(rest),
+        ["context-files", rest @ ..] => notes_cmd::context_files(rest),
         ["shadow", rest @ ..] => shadow_cmd::shadow(rest),
         [
             "debug",
