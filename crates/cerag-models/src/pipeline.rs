@@ -152,6 +152,9 @@ pub struct Report {
     pub requests: usize,
     /// Tokens billed.
     pub tokens: u64,
+    /// Inputs cut to the model's input limit.
+    #[serde(default)]
+    pub truncated: usize,
 }
 
 impl Report {
@@ -163,6 +166,15 @@ impl Report {
         } else {
             self.cached as f64 / n as f64
         }
+    }
+}
+
+/// Whether an error is worth retrying: a server-side failure or a transport error.
+pub fn transient(e: &ModelError) -> bool {
+    match e {
+        ModelError::Transport(_) => true,
+        ModelError::Provider(m) => m.starts_with("HTTP 5"),
+        _ => false,
     }
 }
 
@@ -187,7 +199,10 @@ pub fn run<S: SegmentStore>(
         ..Default::default()
     };
     let mut out = Vec::new();
-    // Texts to embed, once each.
+    // Texts to embed, once each, cut to the model's input limit at two bytes a token. Code tokenizes
+    // far denser than prose (a WordPiece model passed 513 tokens for 1,536 bytes of Python), so the cut
+    // is conservative: the provider must never refuse the input.
+    let limit = (info.max_input_tokens as usize).saturating_mul(2).max(1);
     let mut todo: Vec<(&str, SegmentKey)> = Vec::new();
     let mut seen: HashMap<SegmentKey, ()> = HashMap::new();
     for i in inputs {
@@ -207,7 +222,16 @@ pub fn run<S: SegmentStore>(
         {
             report.cached += 1;
         } else {
-            todo.push((&i.text, key));
+            let mut t = i.text.as_str();
+            if info.max_input_tokens > 0 && t.len() > limit {
+                let mut cut = limit;
+                while !t.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                t = &t[..cut];
+                report.truncated += 1;
+            }
+            todo.push((t, key));
         }
     }
     // Batches by count and estimated tokens.
@@ -245,6 +269,12 @@ pub fn run<S: SegmentStore>(
                     attempt += 1;
                     std::thread::sleep(Duration::from_millis(ms.min(60_000)));
                 }
+                // A provider's transient failure (a 5xx from it or its CDN, a dropped connection) is
+                // retried with backoff; a refusal or a 4xx is not.
+                Err(e) if attempt < opts.retries && transient(&e) => {
+                    attempt += 1;
+                    std::thread::sleep(Duration::from_millis(1_000 << attempt.min(6)));
+                }
                 r => break r?,
             }
         };
@@ -264,6 +294,21 @@ pub fn run<S: SegmentStore>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_server_side_and_transport_failures_are_retried() {
+        assert!(transient(&ModelError::Provider(
+            "HTTP 520 <unknown status code>: origin error".into()
+        )));
+        assert!(transient(&ModelError::Provider(
+            "HTTP 503 Service Unavailable: busy".into()
+        )));
+        assert!(transient(&ModelError::Transport("connection reset".into())));
+        assert!(!transient(&ModelError::Provider(
+            "HTTP 400 Bad Request: too long".into()
+        )));
+        assert!(!transient(&ModelError::Refused("spend cap".into())));
+    }
 
     #[test]
     fn quantization_round_trips_within_a_step() {

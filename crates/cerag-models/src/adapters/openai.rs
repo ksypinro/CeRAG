@@ -33,7 +33,16 @@ impl EmbeddingProvider for OpenAi {
     }
 
     fn embed(&self, req: &EmbedRequest, key: Option<&str>) -> Result<EmbedResponse, ModelError> {
-        let mut body = json!({"model": self.info.id, "input": req.inputs, "encoding_format": "float"});
+        // Models trained with an instruction prefix (bge, qwen3-embedding) get it here.
+        let prefix = match req.input_type {
+            crate::InputType::Query => self.info.query_instruction.as_deref(),
+            crate::InputType::Document => self.info.document_instruction.as_deref(),
+        };
+        let inputs: Vec<String> = match prefix {
+            Some(p) => req.inputs.iter().map(|t| format!("{p}{t}")).collect(),
+            None => req.inputs.clone(),
+        };
+        let mut body = json!({"model": self.info.id, "input": inputs, "encoding_format": "float"});
         if let Some(d) = req.dimensions {
             body["dimensions"] = json!(d);
         }

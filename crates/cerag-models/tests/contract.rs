@@ -4,7 +4,7 @@
 //! server speaking their protocol: no paid provider is called.
 
 use cerag_models::adapters::{
-    anthropic::Anthropic, local::HashEmbedder, openai::OpenAi, tei::Tei, voyage::Voyage,
+    anthropic::Anthropic, local::HashEmbedder, openai::OpenAi, openrouter, tei::Tei, voyage::Voyage,
 };
 use cerag_models::http::Endpoint;
 use cerag_models::mock::{MockProvider, mock_vector};
@@ -221,6 +221,10 @@ fn rerankers_share_a_contract() {
         info("tei", ModelKind::Rerank, DataClass::SelfHosted),
     );
     let local = HashEmbedder::new(64);
+    let or = openrouter::Rerank::new(
+        endpoint(&m),
+        openrouter::candidate_by_id("cohere/rerank-5-fast").unwrap().info,
+    );
     let docs = texts(&[
         "retry with backoff",
         "unrelated text here",
@@ -230,6 +234,7 @@ fn rerankers_share_a_contract() {
         ("voyage", &voyage as &dyn Reranker, Some("k")),
         ("tei", &tei, None),
         ("local", &local, None),
+        ("openrouter", &or, Some("k")),
     ] {
         let s = p
             .rerank("retry with backoff", &docs, key)
@@ -245,4 +250,42 @@ fn plain_http_is_refused_except_to_this_machine() {
     assert!(Endpoint::new("http://127.0.0.1:9", false, Duration::from_secs(1)).is_ok());
     assert!(Endpoint::new("http://tei.internal:80", true, Duration::from_secs(1)).is_ok());
     assert!(Endpoint::new("ftp://x", false, Duration::from_secs(1)).is_err());
+}
+
+#[test]
+fn openrouter_reports_rerank_tokens_and_prefixes_query_instructions() {
+    let m = MockProvider::start(DIMS);
+    let rerank = openrouter::Rerank::new(
+        endpoint(&m),
+        openrouter::candidate_by_id("cohere/rerank-5-fast").unwrap().info,
+    );
+    assert!(rerank.priced_per_token());
+    let (_, tokens) = rerank
+        .rerank_metered("q", &texts(&["a", "b"]), Some("k"))
+        .unwrap();
+    assert_eq!(tokens, Some(10));
+    assert!(
+        rerank.rerank("q", &texts(&["a"]), None).is_err(),
+        "a hosted reranker needs a key"
+    );
+    let mut info = openrouter::candidate_by_id("baai/bge-base-en-v1.5").unwrap().info;
+    info.dimensions = vec![DIMS as u32];
+    let emb = openrouter::embedding(endpoint(&m), info);
+    for (t, prefixed) in [(InputType::Query, true), (InputType::Document, false)] {
+        emb.embed(
+            &EmbedRequest {
+                inputs: texts(&["parse a config file"]),
+                input_type: t,
+                dimensions: None,
+            },
+            Some("k"),
+        )
+        .unwrap();
+        let body = m.requests.lock().unwrap().last().unwrap().body.clone();
+        assert_eq!(
+            body.contains("Represent this sentence"),
+            prefixed,
+            "{t:?}: {body}"
+        );
+    }
 }

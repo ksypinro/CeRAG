@@ -43,6 +43,11 @@ fn env() -> Env {
     );
     write(
         &src,
+        "src/reports/monthly.py",
+        "from billing.invoice import InvoiceTotals\n\n\ndef monthly_report(rows):\n    totals = InvoiceTotals()\n    return totals.total(rows, 0.2)\n",
+    );
+    write(
+        &src,
         "docs/architecture.md",
         "# Architecture\n\nThe billing module computes invoice totals. The network layer retries failed calls with exponential backoff. Sessions are validated against the session store.\n",
     );
@@ -213,4 +218,48 @@ fn reranking_runs_for_concept_routes_only() {
     .unwrap();
     assert!(r.notes.iter().any(|n| n.contains("not built")));
     assert!(!r.results.is_empty());
+}
+
+#[test]
+fn retrieval_layers_switch_off_dense_and_on_graph_expansion() {
+    let mut env = env();
+    // B2: no dense layer, so no dense path and no model call.
+    env.engine.layers.dense = false;
+    let before = model_calls(&env.engine);
+    let r = ok(
+        &env.engine,
+        "search",
+        json!({"query": "apply tax to invoice lines"}),
+    );
+    assert!(
+        !route_paths(&r).iter().any(|p| p.starts_with("dense")),
+        "{:?}",
+        route_paths(&r)
+    );
+    assert_eq!(model_calls(&env.engine), before);
+    // Expansion: one hop along resolved calls from the top candidates adds the caller's file, which
+    // shares no word with the query. (Dense retrieval would find every file of this small fixture.)
+    let r = ok(&env.engine, "search", json!({"query": "applies tax"}));
+    assert!(
+        !files(&r).contains(&"src/reports/monthly.py".to_string()),
+        "{:?}",
+        files(&r)
+    );
+    env.engine.layers.graph_expansion = true;
+    let r = ok(
+        &env.engine,
+        "search",
+        json!({"query": "applies tax", "limit": 20}),
+    );
+    let graph: Vec<(String, String)> = r
+        .results
+        .iter()
+        .filter(|i| i.reason.as_deref().is_some_and(|w| w.starts_with("graph:")))
+        .map(|i| (i.citation.clone(), i.reason.clone().unwrap_or_default()))
+        .collect();
+    assert!(
+        graph.iter().any(|(c, _)| c.starts_with("src/reports/monthly.py")),
+        "{graph:?} in {:?}",
+        files(&r)
+    );
 }

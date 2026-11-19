@@ -14,6 +14,9 @@
 //!    added to the request at the last moment. They are never logged, never in errors, and never given
 //!    to sandboxes or models.
 //! 5. **Metering.** Tokens and cost are recorded with their attribution (NFR-050).
+//! 6. **Spend cap.** With a [`SpendCap`], an external call is sent only when its estimated cost fits
+//!    under the cap after everything already spent, which a ledger file keeps across processes. A model
+//!    without a known price is refused under a cap: nothing is sent whose cost cannot be bounded.
 //!
 //! A refused call sends nothing.
 
@@ -25,8 +28,10 @@ use cerag_core::config::ExternalProcessing;
 use cerag_telemetry::cost::{Attribution, CostKind, CostMeter, PriceRef};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// What a call is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +235,99 @@ pub struct Caller {
     pub task_id: Option<String>,
 }
 
+/// One external call's spend, as a ledger line. No content: who, what for, how much.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Spend {
+    /// Unix seconds.
+    pub at: u64,
+    /// Provider.
+    pub provider: String,
+    /// Model id.
+    pub model: String,
+    /// Purpose.
+    pub purpose: Purpose,
+    /// Tokens billed (reported by the provider, else estimated).
+    pub tokens: u64,
+    /// US dollars.
+    pub usd: f64,
+}
+
+/// A hard limit on external model spend (the development budget, Section 1.5 of the plan). The ledger
+/// file, when given, holds every call's [`Spend`] as a JSON line, so that the limit covers every
+/// process that shares it.
+#[derive(Debug)]
+pub struct SpendCap {
+    limit_usd: f64,
+    ledger: Option<PathBuf>,
+    spent: Mutex<f64>,
+}
+
+impl SpendCap {
+    /// A cap of `limit_usd`, counting what `ledger` already records.
+    pub fn new(limit_usd: f64, ledger: Option<PathBuf>) -> std::io::Result<Self> {
+        let mut spent = 0.0;
+        if let Some(p) = &ledger
+            && p.exists()
+        {
+            for line in std::fs::read_to_string(p)?
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+            {
+                let s: Spend = serde_json::from_str(line)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                spent += s.usd;
+            }
+        }
+        Ok(Self {
+            limit_usd,
+            ledger,
+            spent: Mutex::new(spent),
+        })
+    }
+
+    /// Dollars spent so far, this process and the ledger's.
+    pub fn spent(&self) -> f64 {
+        *self.spent.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The limit.
+    pub fn limit(&self) -> f64 {
+        self.limit_usd
+    }
+
+    fn check(&self, provider: &str, estimate: f64) -> Result<(), ModelError> {
+        let spent = self.spent();
+        if spent + estimate > self.limit_usd {
+            return Err(ModelError::Refused(format!(
+                "spend cap: ${spent:.4} spent of ${:.2}; this call to {provider} would cost about ${estimate:.4}",
+                self.limit_usd
+            )));
+        }
+        Ok(())
+    }
+
+    fn record(&self, s: Spend) {
+        *self.spent.lock().unwrap_or_else(|e| e.into_inner()) += s.usd;
+        if let Some(p) = &self.ledger {
+            let line = serde_json::to_string(&s).unwrap_or_default();
+            let written = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(p)
+                .and_then(|mut f| writeln!(f, "{line}"));
+            if let Err(e) = written {
+                tracing::error!(error = %e, "the spend ledger could not be written");
+            }
+        }
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Counters.
 #[derive(Debug, Default)]
 pub struct GatewayStats {
@@ -249,6 +347,7 @@ pub struct Gateway {
     keys: Arc<dyn KeyStore>,
     policy: Arc<dyn Fn(&Caller) -> ExternalProcessing + Send + Sync>,
     meter: Option<Arc<CostMeter>>,
+    cap: Option<Arc<SpendCap>>,
     /// Counters.
     pub stats: GatewayStats,
 }
@@ -273,6 +372,7 @@ impl Gateway {
             keys,
             policy,
             meter: None,
+            cap: None,
             stats: GatewayStats::default(),
         }
     }
@@ -281,6 +381,50 @@ impl Gateway {
     pub fn with_meter(mut self, meter: Arc<CostMeter>) -> Self {
         self.meter = Some(meter);
         self
+    }
+
+    /// Limits external spend to `cap`.
+    pub fn with_cap(mut self, cap: Arc<SpendCap>) -> Self {
+        self.cap = Some(cap);
+        self
+    }
+
+    /// Before an external call under a cap: its estimated cost must fit. `per_mtok` is the price per
+    /// million tokens.
+    fn reserve(
+        &self,
+        info: &ModelInfo,
+        external: bool,
+        tokens: u64,
+        per_mtok: Option<f64>,
+    ) -> Result<(), ModelError> {
+        let Some(cap) = self.cap.as_ref().filter(|_| external) else {
+            return Ok(());
+        };
+        let Some(p) = per_mtok else {
+            self.stats.refused.fetch_add(1, Ordering::Relaxed);
+            return Err(ModelError::Refused(format!(
+                "spend cap: {}/{} has no known price, so its cost cannot be bounded",
+                info.provider, info.id
+            )));
+        };
+        cap.check(&info.provider, tokens as f64 * p / 1e6)
+            .inspect_err(|_| {
+                self.stats.refused.fetch_add(1, Ordering::Relaxed);
+            })
+    }
+
+    fn spend(&self, info: &ModelInfo, external: bool, purpose: Purpose, tokens: u64, per_mtok: Option<f64>) {
+        if let (Some(cap), true, Some(p)) = (&self.cap, external, per_mtok) {
+            cap.record(Spend {
+                at: now(),
+                provider: info.provider.clone(),
+                model: info.id.clone(),
+                purpose,
+                tokens,
+                usd: tokens as f64 * p / 1e6,
+            });
+        }
     }
 
     /// Decides a call: the key to use (`None` for self-hosted), or why not.
@@ -371,6 +515,8 @@ impl Gateway {
         let info = model.info();
         let key = self.admit(info, caller, Purpose::Embedding)?;
         let inputs = self.redact_all(texts)?;
+        let estimate = crate::adapters::estimate_tokens(&inputs);
+        self.reserve(info, key.is_some(), estimate, info.usd_per_mtok_in)?;
         let resp = model.embed(
             &EmbedRequest {
                 inputs,
@@ -379,6 +525,18 @@ impl Gateway {
             },
             key.as_ref().map(Secret::expose),
         )?;
+        let billed = if resp.input_tokens > 0 {
+            resp.input_tokens
+        } else {
+            estimate
+        };
+        self.spend(
+            info,
+            key.is_some(),
+            Purpose::Embedding,
+            billed,
+            info.usd_per_mtok_in,
+        );
         self.meter(
             info,
             caller,
@@ -401,14 +559,43 @@ impl Gateway {
         let key = self.admit(info, caller, Purpose::Rerank)?;
         let query = redact(query)?;
         let docs = self.redact_all(documents)?;
-        let out = model.rerank(&query, &docs, key.as_ref().map(Secret::expose))?;
-        self.meter(
-            info,
-            caller,
-            CostKind::RerankCalls,
-            1,
-            info.usd_per_mtok_in.map(|p| p * 1e6),
-        );
+        // Token-priced rerankers bill the query with every document.
+        let estimate = crate::adapters::estimate_tokens(&docs)
+            + crate::adapters::estimate_tokens(std::slice::from_ref(&query)) * docs.len() as u64;
+        let per_token = model.priced_per_token();
+        if per_token {
+            self.reserve(info, key.is_some(), estimate, info.usd_per_mtok_in)?;
+        } else {
+            // Priced per call: `usd_per_mtok_in` is the price of one call, as a million tokens'.
+            self.reserve(info, key.is_some(), 1_000_000, info.usd_per_mtok_in)?;
+        }
+        let (out, tokens) = model.rerank_metered(&query, &docs, key.as_ref().map(Secret::expose))?;
+        if per_token {
+            let billed = tokens.unwrap_or(estimate);
+            self.spend(info, key.is_some(), Purpose::Rerank, billed, info.usd_per_mtok_in);
+            self.meter(
+                info,
+                caller,
+                CostKind::RerankCalls,
+                1,
+                info.usd_per_mtok_in.map(|p| p * billed as f64),
+            );
+        } else {
+            self.spend(
+                info,
+                key.is_some(),
+                Purpose::Rerank,
+                1_000_000,
+                info.usd_per_mtok_in,
+            );
+            self.meter(
+                info,
+                caller,
+                CostKind::RerankCalls,
+                1,
+                info.usd_per_mtok_in.map(|p| p * 1e6),
+            );
+        }
         Ok(out)
     }
 
@@ -426,7 +613,35 @@ impl Gateway {
         for m in &mut req.messages {
             m.content = redact(&m.content)?;
         }
+        if key.is_some() && self.cap.is_some() {
+            let mut texts = vec![req.system.clone()];
+            texts.extend(req.messages.iter().map(|m| m.content.clone()));
+            let est_in = crate::adapters::estimate_tokens(&texts);
+            let usd = |t: u64, p: Option<f64>| p.map(|p| t as f64 * p);
+            // Input and the most output the request allows, at their own prices.
+            let combined = match (
+                usd(est_in, info.usd_per_mtok_in),
+                usd(u64::from(req.max_tokens), info.usd_per_mtok_out),
+            ) {
+                (Some(a), Some(b)) => Some((a + b) / est_in.max(1) as f64),
+                _ => None,
+            };
+            self.reserve(info, true, est_in.max(1), combined)?;
+        }
         let resp = model.complete(&req, key.as_ref().map(Secret::expose))?;
+        if key.is_some()
+            && let (Some(pi), Some(po)) = (info.usd_per_mtok_in, info.usd_per_mtok_out)
+        {
+            let usd_total = (resp.input_tokens as f64 * pi + resp.output_tokens as f64 * po) / 1e6;
+            let tokens = resp.input_tokens + resp.output_tokens;
+            self.spend(
+                info,
+                true,
+                Purpose::Generation,
+                tokens.max(1),
+                Some(usd_total * 1e6 / tokens.max(1) as f64),
+            );
+        }
         self.meter(
             info,
             caller,

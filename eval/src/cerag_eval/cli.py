@@ -443,8 +443,31 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--out", help="where to write gate.md (default: the run directory)")
     s.set_defaults(fn=cmd_gate)
 
+    s = sub.add_parser("layers", help="BP-31: layer decisions (RET-040), bake-off report and frontier")
+    s.add_argument("--ablation", required=True, help="directory of `cerag eval ablate` rows")
+    s.add_argument("--bakeoff", required=True, help="directory of `cerag eval bakeoff` results")
+    s.add_argument("--out", required=True, help="where to write the records (docs/eval/bp31)")
+    s.add_argument("--spend", help="the gateway's spend ledger, recorded once into the development ledger")
+    s.add_argument("--ledger", help="development ledger (default CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.add_argument("--tolerance", type=float, default=0.02)
+    s.add_argument("--min-queries", type=int, default=20)
+    s.add_argument("--cost-budget", type=float, default=0.001, help="USD per query")
+    s.add_argument("--waive-latency", metavar="REASON",
+                   help="waive the latency rule, with who decided it, when and why (recorded in each decision)")
+    s.set_defaults(fn=cmd_layers)
+
     a = p.parse_args(argv)
     return a.fn(a)
+
+
+def cmd_layers(a: argparse.Namespace) -> int:
+    from . import layers
+    v = layers.run(Path(a.ablation), Path(a.bakeoff), Path(a.out), Path(a.spend) if a.spend else None,
+                   Path(a.ledger) if a.ledger else None, a.tolerance, a.min_queries, a.cost_budget,
+                   a.waive_latency)
+    for k, x in v.items():
+        print(f"{k}: {x}")
+    return 0
 
 
 if __name__ == "__main__":

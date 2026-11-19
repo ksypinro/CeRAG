@@ -178,7 +178,11 @@ fn respond(path: &str, req: &Value, dims: usize) -> (u16, Value) {
                 .map(|(i, d)| json!({"index": i, "relevance_score": overlap(&q, d)}))
                 .collect();
             data.reverse();
-            (200, json!({"data": data, "usage": {"total_tokens": 10}}))
+            // Voyage reads `data`; OpenRouter (Cohere's shape) reads `results`.
+            (
+                200,
+                json!({"data": data, "results": data, "usage": {"total_tokens": 10}}),
+            )
         }
         "/v1/chat/completions" => (
             200,

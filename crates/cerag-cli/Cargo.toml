@@ -34,6 +34,7 @@ cerag-mcp.workspace = true
 cerag-parse.workspace = true
 cerag-telemetry.workspace = true
 cerag-tools.workspace = true
+cerag-vector.workspace = true
 ignore.workspace = true
 rustix.workspace = true
 serde.workspace = true

@@ -345,6 +345,7 @@ dependencies = [
  "cerag-telemetry",
  "cerag-testkit",
  "cerag-tools",
+ "cerag-vector",
  "ignore",
  "rustix",
  "serde",
@@ -510,6 +511,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "tracing",
 ]
 
 [[package]]

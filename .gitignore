@@ -11,3 +11,6 @@ runs/
 .cerag-eval-work/
 # Development TLS keys (deploy/compose/dev-certs.sh)
 deploy/compose/certs/
+eval/data/
+# Local secrets (the OpenRouter key for evaluation runs)
+.env.local

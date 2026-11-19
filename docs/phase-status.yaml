@@ -277,7 +277,7 @@ exited:
       - "Key custody is environment variables per provider and tenant, set from the control plane's secret store; there is no hosted KMS integration (post-development)"
       - "The Helm chart's self-hosted embedding server has not been rendered or run"
   - phase: BP-30
-    merged: pending
+    merged: 2026-11-17
     open_items:
       - "Dense retrieval runs only with the built-in embedder (`local/cerag-hash-embed`, feature hashing): no learned embedding model or cross-encoder was downloaded or called under the budget. Retrieval quality of the dense paths, the default quantisation chosen by measurement on real vectors (RET-037), and the reranker's latency against the 1.5 s target with a learned cross-encoder are BP-31's"
       - "Vector-store bake-off on synthetic clustered vectors (docs/adr/0018): LanceDB (embedded) and Qdrant (server) were not downloaded (decided 2026-11-17: usearch, sqlite-vec and pgvector only). Recall was measured against exact search, not on held-out labelled queries with learned embeddings"
@@ -290,3 +290,16 @@ exited:
       - "Above 500,000 vectors the usearch HNSW graph is built on the first query (30 s per 100,000 vectors of 384 dimensions measured); persisting it beside the generation is needed before such generations are common"
       - "pgvector applies path, language and class filters by over-fetching (1% filter: recall 0.874, p95 105 ms); storing those fields with each vector so that the filter runs inside its index walk is server work"
       - "cargo-deny ignores RUSTSEC-2026-0543 (chrono unmaintained, published during BP-30, not a vulnerability): chrono is a direct dependency of rmcp 3.10.0, the latest release; drop the ignore when rmcp moves off it"
+  - phase: BP-31
+    merged: pending
+    open_items:
+      - "No private set (D12): decisions rest on a repository-level stand-in (300 doc-comment queries over 150 public crates, docs masked) and CoSQA for model choice. Both are public; neither is the organisation's own code (RET-036 asks for its own evaluation set)"
+      - "Hosted models only. On 2026-11-17 the owner chose OpenRouter over downloading weights, so no model ran on CERAG's own infrastructure. The three qualified open-weight models are qualified on quality, licence, input limit and int8 loss, measured through OpenRouter's providers; bundling one (`cerag models bundle`) and serving it with the self-hosted adapter is not done"
+      - "B3 and B4 are enabled with the latency rule waived by the project owner (2026-11-19) while models are reached through OpenRouter. They are over the BP-30 targets: p95 2.1 s and 5.4 s against 0.5 s and 1.5 s. The hosted round trips add 0.8 s p50 for embedding and 1.0 s p50 for reranking per query from this machine. Re-measure against the targets when the deployment changes (a self-hosted model, or a server near the provider)"
+      - "B5 (graph expansion) had no measurable effect after reranking (MDE 0.001); its effect without a reranker is not measured"
+      - "The bake-off covers six embedding models and one reranker. NVIDIA's free reranker and the open-weight rerankers were not run, so no self-hosted reranker is qualified"
+      - "Router finding: 53 of the 300 natural-language queries were routed as Literal, because a quoted phrase in a sentence matches the quoted-text rule. Nine were routed as Regex, because doc-link markup survived masking (`Style[crate::Style]`). Dense retrieval never ran for those 62. Fix the router's quoted-text rule and the masking script, then re-run (TOOL-056)"
+      - "The decision records await a reviewer's signature"
+      - "Chunk sizes (RET-030) were not tuned; they keep the defaults"
+      - "Through OpenRouter, the providers behind each model are not reviewed in the data-handling register; the approval covers public evaluation data only"
+      - "all-MiniLM-L6-v2's long documents were cut at three bytes a token (provider-side truncation after that), before the pipeline moved to two; its CoSQA score is not strictly comparable on long documents"

@@ -18,6 +18,7 @@ mod config_cmd;
 mod daemon_cmd;
 mod debug_cmd;
 mod doctor_cmd;
+mod eval_cmd;
 mod explain_cmd;
 mod fleet_cmd;
 mod graph_cmd;
@@ -179,6 +180,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  embedding cache's hit rate per commit (BP-29)
   models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
                  Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
+  eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
+  eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
+              [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
+                 Embedding-model bake-off and B2-B5 retrieval ablations through OpenRouter, capped
+                 by a spend ledger (key: CERAG_KEY_OPENROUTER; BP-31, docs/eval/bp31/)
   debug metrics BUNDLE
                  Merge a bundle's per-process metrics into metrics.json and print a summary
   flags list     List the feature flags known to this build
@@ -299,6 +305,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["debug", "metrics", rest @ ..] => debug_cmd::metrics(rest),
         ["debug", "embed-cache", rest @ ..] => models_cmd::embed_cache(rest),
         ["models", rest @ ..] => models_cmd::models(rest),
+        ["eval", rest @ ..] => eval_cmd::eval(rest),
         [
             "debug",
             op @ ("chunks" | "chunk-stats" | "header-ablation"),
