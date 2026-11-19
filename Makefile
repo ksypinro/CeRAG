@@ -1,9 +1,21 @@
 # Local equivalents of the CI checks. `make check` runs everything a pull request must pass.
 export PATH := /opt/homebrew/opt/rustup/bin:$(PATH)
 
-.PHONY: check fmt lint test python deny reproducible bench
+.PHONY: check ci ci-quick hooks fmt lint test python deny reproducible bench
 
 check: fmt lint test python deny
+
+# Local CI: every job of .github/workflows (hosted CI is disabled). See scripts/ci-local.sh.
+ci:
+	scripts/ci-local.sh
+
+# The fast jobs only, for iterating.
+ci-quick:
+	scripts/ci-local.sh rust python supply-chain
+
+# The pre-push hook that runs local CI before a push.
+hooks:
+	scripts/install-hooks.sh
 
 fmt:
 	cargo fmt --all --check
