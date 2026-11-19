@@ -119,6 +119,8 @@ pub enum QueryClass {
     Concept,
     /// A request to change behaviour, or a question about structure.
     Change,
+    /// An issue: a long text of prose, logs and stack traces (RET-064).
+    Issue,
 }
 
 /// The route a search took (TOOL-053).

@@ -252,3 +252,89 @@ fn ablation_runs_each_profile_through_search() {
         "{b2row}"
     );
 }
+
+#[test]
+fn issue_trial_indexes_each_base_commit_and_scores_gold_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, set, out) = (
+        tmp.path().join("home"),
+        tmp.path().join("set"),
+        tmp.path().join("out"),
+    );
+    let repo = set.join("repos/proj");
+    std::fs::create_dir_all(repo.join("proj")).unwrap();
+    std::fs::write(
+        repo.join("proj/sessions.py"),
+        "def resolve_redirects(resp):\n    return rebuild_method(resp)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("proj/models.py"),
+        "class PreparedRequest:\n    method = 'GET'\n",
+    )
+    .unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    let base = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let issue = "Session.resolve_redirects copies the original request for all subsequent requests, so the method \
+        is wrong after a 303 followed by a 307. I traced it with logging enabled and the adapter defaults that most \
+        people use, and the second hop sends POST again although the server asked for GET. Traceback below.\n\
+        ```\nTraceback (most recent call last):\n  File \"proj/sessions.py\", line 2, in resolve_redirects\n```\n";
+    std::fs::write(
+        set.join("issues.jsonl"),
+        format!("{}\n", serde_json::json!({"_id": "x-1", "repo": "o/proj", "base_commit": base.trim(), "text": issue, "gold": ["proj/sessions.py"]})),
+    )
+    .unwrap();
+    let m = MockProvider::start(16);
+    let (code, stdout, stderr) = cerag(
+        &home,
+        &m,
+        &[
+            "eval",
+            "issues",
+            "--set",
+            set.to_str().unwrap(),
+            "--model",
+            "openai/text-embedding-3-small",
+            "--reranker",
+            "cohere/rerank-5-fast",
+            "--profiles",
+            "L2,I2",
+            "--ledger",
+            tmp.path().join("spend.jsonl").to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert_eq!(m.count(), 0, "lexical profiles call no model");
+    let i2: Value = serde_json::from_str(
+        std::fs::read_to_string(out.join("I2.perquery.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(i2["route"], "issue", "{i2}");
+    assert_eq!(i2["hit1"], 1.0, "{i2}");
+    assert_eq!(i2["language"], "python");
+    let l2: Value = serde_json::from_str(
+        std::fs::read_to_string(out.join("L2.perquery.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_ne!(l2["route"], "issue");
+}

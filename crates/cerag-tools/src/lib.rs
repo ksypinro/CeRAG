@@ -16,12 +16,15 @@
 //!
 //! See `docs/tools.md`.
 
+pub mod codemode;
 pub mod common;
 pub mod cursor;
 pub mod dense;
 pub mod engine;
 pub mod envelope;
 pub mod explain;
+pub mod locate;
+pub mod prune;
 pub mod render;
 pub mod router;
 pub mod schema;

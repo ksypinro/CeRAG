@@ -38,7 +38,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Map the repository"
     },
@@ -49,7 +50,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists files and directories under a path with sizes, file counts, languages and classes. Use it to see a layout; use search to find code, outline for symbols. Example: {\"path\": \"src\", \"depth\": 2}",
+      "description": "Lists files and directories under a path with sizes, file counts, languages and classes. Use it to see a layout; use search to find code. Example: {\"path\": \"src\", \"depth\": 2}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -97,7 +98,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "List a directory"
     },
@@ -213,7 +215,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Find code or text"
     },
@@ -283,7 +286,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Outline a file or directory"
     },
@@ -294,7 +298,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns file content with line numbers and a citation, secrets redacted; takes paths, ranges, citations or symbol ids, and pages long files. Use it to read code found by search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
+      "description": "Returns file content with line numbers and a citation, secrets redacted, for a path, range, citation or symbol id; pages long files. Use it to read code found by search or outline. Example: {\"target\": \"src/a.rs:40-80\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -321,6 +325,10 @@
           "elide": {
             "description": "Only the start and end of long ranges.",
             "type": "boolean"
+          },
+          "goal": {
+            "description": "Prunes unrelated lines.",
+            "type": "string"
           },
           "max_tokens": {
             "default": 4000,
@@ -350,7 +358,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Read source"
     },
@@ -361,7 +370,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns a symbol's definition, signature, documentation, kind, and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
+      "description": "Returns a symbol's definition, signature, docs, kind and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -426,7 +435,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Inspect a symbol"
     },
@@ -516,7 +526,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Find usages"
     },
@@ -527,7 +538,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Commits that changed a file, range or symbol, following renames (log); last commit per line (blame); symbol changes (diff); co-changed files (cochange). Use it to learn why code changed or who owns it. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
+      "description": "Commits that changed a file, range or symbol, following renames (log); last commit per line (blame); symbol changes (diff); co-changed files (cochange). Use it to learn why code changed. Example: {\"target\": \"src/a.rs:1-30\", \"mode\": \"blame\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -587,7 +598,8 @@
       },
       "profiles": [
         "core",
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "See how code changed"
     },
@@ -679,7 +691,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Traverse relationships"
     },
@@ -747,7 +760,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Inspect dependencies"
     },
@@ -813,7 +827,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Find tests for code"
     },
@@ -888,7 +903,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Estimate change impact"
     },
@@ -995,7 +1011,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Assemble context for a task"
     },
@@ -1062,7 +1079,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Check citations in an answer"
     },
@@ -1149,7 +1167,8 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Pull requests and issues"
     },
@@ -1189,10 +1208,68 @@
         "type": "object"
       },
       "profiles": [
-        "full"
+        "full",
+        "progressive"
       ],
       "title": "Index status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Finds the tools that are not loaded yet (graph, impact, history, tests, context packs and more) by what you need to do, and returns their names, descriptions or full schemas. Call it when the loaded tools do not cover the task, then call the tool it returns. Example: {\"query\": \"who calls this function\", \"detail\": \"schema\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "description",
+            "description": "name, description, or schema (to call it).",
+            "enum": [
+              "name",
+              "description",
+              "schema"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "description": "Tools to return.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What you need to do; empty lists every tool not yet loaded.",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_find_tools",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "progressive"
+      ],
+      "title": "Find tools"
     }
   ],
-  "version": "1.6.0"
+  "version": "1.7.0"
 }

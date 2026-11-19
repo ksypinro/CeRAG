@@ -22,13 +22,14 @@ pub(super) fn def() -> super::ToolDef {
             integer("Extra lines around the target.", 0, 200, 0),
         ),
         ("elide", boolean("Only the start and end of long ranges.")),
+        ("goal", string("Prunes unrelated lines.")),
         ("detail", detail()),
     ];
     props.extend(common(true));
     super::ToolDef {
         name: "open",
         title: "Read source",
-        description: "Returns file content with line numbers and a citation, secrets redacted; takes paths, ranges, citations or symbol ids, and pages long files. Use it to read code found by search, outline or symbol. Example: {\"target\": \"src/a.rs:40-80\"}",
+        description: "Returns file content with line numbers and a citation, secrets redacted, for a path, range, citation or symbol id; pages long files. Use it to read code found by search or outline. Example: {\"target\": \"src/a.rs:40-80\"}",
         input: object(props, &["target"]),
         core: true,
     }
@@ -41,6 +42,8 @@ struct Args {
     context_lines: u32,
     #[serde(default)]
     elide: bool,
+    #[serde(default)]
+    goal: Option<String>,
     #[serde(default)]
     detail: Detail,
     #[serde(default)]
@@ -196,6 +199,71 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             page,
             Finish::items("open", raw, 0, 1).notes(notes),
         ));
+    }
+
+    // Goal-aware pruning (TOOL-065): on a first page of a long range, lines unrelated to the goal become
+    // elided regions with their line numbers. Ablation-gated: off unless the gate turned it on.
+    if let Some(goal) = a.goal.as_deref().filter(|g| !g.trim().is_empty())
+        && a.cursor.is_none()
+        && (end - start + 1) as usize >= crate::prune::MIN_LINES
+    {
+        if !engine.layers.pruning {
+            notes.push("goal-aware pruning is off in this profile; the range is not pruned".into());
+        } else if let Data::Snippet {
+            path: p,
+            text,
+            total_lines,
+            ..
+        } = snippet(&r.view, &path, start, end, &[], Detail::Full)?
+        {
+            let lines: Vec<&str> = text.split('\n').collect();
+            let keep = crate::prune::spans(&lines, start, goal);
+            let mut kept_text = Vec::new();
+            let mut elided = Vec::new();
+            let mut prev = start - 1;
+            for (a, b) in &keep {
+                if *a > prev + 1 {
+                    elided.push(Elided {
+                        start_line: prev + 1,
+                        end_line: a - 1,
+                    });
+                }
+                kept_text.extend_from_slice(&lines[(a - start) as usize..=(b - start) as usize]);
+                prev = *b;
+            }
+            if prev < end {
+                elided.push(Elided {
+                    start_line: prev + 1,
+                    end_line: end,
+                });
+            }
+            let pruned: u32 = elided.iter().map(|e| e.end_line - e.start_line + 1).sum();
+            if pruned > 0 {
+                notes.push(format!(
+                    "pruned {pruned} of {} lines unrelated to the goal; `open` without `goal` returns them",
+                    end - start + 1
+                ));
+            }
+            let data = Data::Snippet {
+                path: p,
+                start_line: start,
+                end_line: end,
+                match_lines: Vec::new(),
+                elided,
+                text: kept_text.join("\n"),
+                total_lines,
+            };
+            let mut it = item(&r.view, &path, t.file.classes, data, start, end, None, None);
+            it.id = id;
+            page.push(it);
+            return Ok(finish(
+                engine,
+                ctx,
+                r,
+                page,
+                Finish::items("open", raw, 0, 1).notes(notes),
+            ));
+        }
     }
 
     // Pages are counted in lines: the cursor resumes after the last line returned.

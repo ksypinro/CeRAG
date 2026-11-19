@@ -3,6 +3,7 @@
 
 mod context_pack;
 mod dependencies;
+pub mod find_tools;
 pub(crate) mod graph_common;
 mod graph_tool;
 mod history;
@@ -29,7 +30,7 @@ pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, contex
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.6.0";
+pub const TOOLS_VERSION: &str = "1.7.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -41,6 +42,8 @@ pub enum Profile {
     Core,
     /// Every read tool.
     Full,
+    /// The core tools and `find_tools`; every other tool is found, then callable (TOOL-062).
+    Progressive,
 }
 
 impl Profile {
@@ -49,6 +52,7 @@ impl Profile {
         match s {
             "core" => Some(Profile::Core),
             "full" => Some(Profile::Full),
+            "progressive" => Some(Profile::Progressive),
             _ => None,
         }
     }
@@ -58,6 +62,7 @@ impl Profile {
         match self {
             Profile::Core => "core",
             Profile::Full => "full",
+            Profile::Progressive => "progressive",
         }
     }
 }
@@ -97,6 +102,7 @@ fn table() -> Vec<(ToolDef, Run)> {
         (validate::def(), validate::run as Run),
         (issues::def(), issues::run as Run),
         (index_status::def(), index_status::run as Run),
+        (find_tools::def(), find_tools::run as Run),
     ]
 }
 
@@ -105,8 +111,25 @@ pub fn definitions(profile: Profile) -> Vec<ToolDef> {
     table()
         .into_iter()
         .map(|(d, _)| d)
-        .filter(|d| profile == Profile::Full || d.core)
+        .filter(|d| loaded(profile, d))
         .collect()
+}
+
+/// Whether a profile loads a tool's definition.
+fn loaded(profile: Profile, d: &ToolDef) -> bool {
+    match profile {
+        Profile::Core => d.core,
+        Profile::Full => d.name != find_tools::NAME,
+        Profile::Progressive => d.core || d.name == find_tools::NAME,
+    }
+}
+
+/// Whether a profile may call a tool: the progressive profile calls any tool it can find.
+fn callable(profile: Profile, d: &ToolDef) -> bool {
+    match profile {
+        Profile::Progressive => true,
+        _ => loaded(profile, d),
+    }
 }
 
 /// The output schema every tool declares (TOOL-011, TOOL-043): an object. The full envelope schema is
@@ -123,8 +146,9 @@ pub fn annotations() -> Value {
 
 /// The pinned manifest: every tool definition, in order, with the contract version (TOOL-066).
 pub fn manifest() -> Value {
-    let tools: Vec<Value> = definitions(Profile::Full)
+    let tools: Vec<Value> = table()
         .into_iter()
+        .map(|(d, _)| d)
         .map(|d| {
             json!({
                 "name": format!("{NAMESPACE}{}", d.name),
@@ -133,7 +157,13 @@ pub fn manifest() -> Value {
                 "inputSchema": d.input,
                 "outputSchema": output_schema(),
                 "annotations": annotations(),
-                "profiles": if d.core { json!(["core", "full"]) } else { json!(["full"]) },
+                "profiles": if d.core {
+                    json!(["core", "full", "progressive"])
+                } else if d.name == find_tools::NAME {
+                    json!(["progressive"])
+                } else {
+                    json!(["full", "progressive"])
+                },
             })
         })
         .collect();
@@ -297,7 +327,7 @@ fn dispatch(
 ) -> Result<Envelope, ToolError> {
     let Some((def, run)) = table()
         .into_iter()
-        .find(|(d, _)| d.name == op && (profile == Profile::Full || d.core))
+        .find(|(d, _)| d.name == op && callable(profile, d))
     else {
         let names: Vec<&str> = definitions(profile).iter().map(|d| d.name).collect();
         let mut e = ToolError::new(

@@ -291,7 +291,7 @@ exited:
       - "pgvector applies path, language and class filters by over-fetching (1% filter: recall 0.874, p95 105 ms); storing those fields with each vector so that the filter runs inside its index walk is server work"
       - "cargo-deny ignores RUSTSEC-2026-0543 (chrono unmaintained, published during BP-30, not a vulnerability): chrono is a direct dependency of rmcp 3.10.0, the latest release; drop the ignore when rmcp moves off it"
   - phase: BP-31
-    merged: pending
+    merged: 2026-11-19
     open_items:
       - "No private set (D12): decisions rest on a repository-level stand-in (300 doc-comment queries over 150 public crates, docs masked) and CoSQA for model choice. Both are public; neither is the organisation's own code (RET-036 asks for its own evaluation set)"
       - "Hosted models only. On 2026-11-17 the owner chose OpenRouter over downloading weights, so no model ran on CERAG's own infrastructure. The three qualified open-weight models are qualified on quality, licence, input limit and int8 loss, measured through OpenRouter's providers; bundling one (`cerag models bundle`) and serving it with the self-hosted adapter is not done"
@@ -300,6 +300,18 @@ exited:
       - "The bake-off covers six embedding models and one reranker. NVIDIA's free reranker and the open-weight rerankers were not run, so no self-hosted reranker is qualified"
       - "Router finding: 53 of the 300 natural-language queries were routed as Literal, because a quoted phrase in a sentence matches the quoted-text rule. Nine were routed as Regex, because doc-link markup survived masking (`Style[crate::Style]`). Dense retrieval never ran for those 62. Fix the router's quoted-text rule and the masking script, then re-run (TOOL-056)"
       - "The decision records await a reviewer's signature"
+      - "Scoring bias found in BP-32: the ablation scorer read a whole-file citation (`path@commit`, no line range) as a file named `path@commit`, so whole-file results never matched their gold file. Graph expansion (B5) adds whole-file hits, so B5's 'no effect' is biased toward zero; B2 to B4 may be slightly affected too. The scorer is fixed (`citation_span`); re-running the ablation (about $0.19 of reranking) was not approved in BP-32"
       - "Chunk sizes (RET-030) were not tuned; they keep the defaults"
       - "Through OpenRouter, the providers behind each model are not reviewed in the data-handling register; the approval covers public evaluation data only"
       - "all-MiniLM-L6-v2's long documents were cut at three bytes a token (provider-side truncation after that), before the pipeline moved to two; its CoSQA score is not strictly comparable on long documents"
+  - phase: BP-32
+    merged: pending
+    open_items:
+      - "Offline only for chat models (decided 2026-11-19): the `locate` subagent, a model pruner and the context-rot test are built and tested against scripted models but not run. RET-061 (locate against B5), NFR-092 (locate within 5 s p95) and EVAL-078 (ceilings, CON-070) have no measurement"
+      - "Code mode: libraries, socket and skill ship; scripts are not executed by CERAG until BP-36's sandbox exists and passes its escape tests (SEC-086 exit criterion not met)"
+      - "Late-interaction (RET-062) and contextualised chunk embeddings (RET-063) were not run: no such model is reachable through OpenRouter, and downloads were not chosen"
+      - "Goal-aware pruning stays off: the lexical pruner keeps the gold line in 70% of reads (tuned on the same queries, so optimistic). A model or structure-aware pruner is the next candidate"
+      - "Progressive disclosure is measured offline only (half the definition tokens; the right tool in the top 3 for 27 of 31 labelled queries); its effect on agent success is not measured"
+      - "The issue route is measured on 29 SWE-bench Lite issues from three Python repositories: one language only, and a small sample (RET-064 asks for per-language results)"
+      - "The core profile is at its 3,000-token budget after `open` gained `goal`; any new core argument needs wording trimmed elsewhere"
+      - "The decision records await a reviewer's signature"

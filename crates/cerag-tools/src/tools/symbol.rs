@@ -27,7 +27,7 @@ pub(super) fn def() -> super::ToolDef {
     super::ToolDef {
         name: "symbol",
         title: "Inspect a symbol",
-        description: "Returns a symbol's definition, signature, documentation, kind, and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
+        description: "Returns a symbol's definition, signature, docs, kind and use and caller counts, by id or by exact, prefix or fuzzy name. Use it to learn what a name is. Example: {\"name\": \"HttpServer\"}",
         input: object(props, &[]),
         core: true,
     }

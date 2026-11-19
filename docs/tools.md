@@ -22,7 +22,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `tree` | ● | List a directory with classes, sizes and file counts | `path`, `depth`, `include_classes` |
 | `search` | ● | Find code or text; `auto` routes by the query's shape | `query`, `mode`, `paths`, `languages`, `exclude`, `kinds`, `ignore_case`, `limit`, `detail` |
 | `outline` | ● | Symbols of a file, or top-level symbols of a directory | `path`, `depth`, `kinds`, `detail` |
-| `open` | ● | Line-numbered content of a path, range, citation or symbol id | `target`, `context_lines`, `elide`, `detail` |
+| `open` | ● | Line-numbered content of a path, range, citation or symbol id; with `goal`, lines unrelated to it may be pruned when the pruning layer is on (TOOL-065, off by default) | `target`, `context_lines`, `elide`, `goal`, `detail` |
 | `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
 | `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
 | `history` | ● | Commits that changed a target (`log`, following renames), `blame`, symbol changes per commit (`diff`), or files that change with it (`cochange`) | `target`, `mode`, `since`, `until`, `limit` |
@@ -34,6 +34,19 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `validate` |  | Check every citation in an answer (commit, path, range, blob), compare quoted code, and say whether a T2 to T5 answer is grounded (BP-20, `docs/citations.md`) | `text`, `task_class` |
 | `issues` |  | Pull requests and issues synced from the code host: search, or read one in full with its reviews and comments, each entry labelled by its author's trust class (BP-23, `docs/pipeline.md`) | `query`, `number`, `kind`, `state`, `label`, `author`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
+| `find_tools` | progressive only | The tools not yet loaded that match a task, at three detail levels: name, description, or full schema (TOOL-062) | `query`, `detail`, `limit` |
+
+**Profiles.**
+- `core`: the eight core tools.
+- `full`: every read tool.
+- `progressive` (BP-32): the core tools and `find_tools`. Any tool `find_tools` returns can then be called. It loads about 3,400 tokens of definitions, against about 6,600 for `full` (`docs/eval/bp32/disclosure.md`).
+
+`search` accepts queries of up to 32 KiB, so that a whole issue with its logs is one query (RET-064). Other strings stay capped at 4,096 bytes.
+
+**Code mode** (TOOL-061, BP-32).
+- `cerag codemode generate` writes `sdk/py/cerag_codemode.py`, `sdk/ts/cerag_codemode.ts` and the skill `sdk/skill/SKILL.md`, all from the tool schemas.
+- `cerag codemode serve --socket PATH` answers those libraries with the read tools only, over a Unix socket that only its owner can use.
+- CERAG does not run agent scripts until BP-36's sandbox exists (`docs/eval/bp32/codemode.md`).
 
 All tools also take `ref`, `require_fresh` and `max_tokens`; paginated ones take `cursor`. In local mode
 the repository comes from the server's configuration (TOOL-041).
@@ -162,6 +175,7 @@ The route taken is always reported.
 | Literal | quoted text; a stack frame; a format string; an error or log line | literal. Stack frames open at the file and line, matching absolute paths by suffix. Format strings (`%s`, `{}`) become patterns |
 | Regex | regular-expression syntax that is not prose | regex |
 | Concept | natural language | ranked BM25F, `dense` (code space), `expanded` (the query in the repository's own vocabulary), plus symbol for identifier-like words |
+| Issue | an issue: fifty words or more, or four lines and twenty-five words with a stack frame, a code block or a traceback (RET-064) | every stack frame, `salient` (ranked search over the issue's rarest identifiers in this repository), and symbol lookups for the identifiers it names. Dense retrieval over the issue's head and reranking join only with the `issue_models` layer, which is off: BP-32 found them better but over the cost budget (`docs/eval/bp32/issue-route.md`) |
 | Change | a change or architecture question: five words or more starting with a change verb (`add`, `refactor`, `migrate`, …), structural words (`architecture`, `fit together`, `data flow`, `depends on`), or a question of twelve words or more joining clauses | the Concept paths plus `dense_text` (documentation space), and a note pointing at `graph`, `impact`, `repo_map` and `history` |
 
 Modes `semantic` (`dense`, `dense_text`) and `hybrid` (ranked, `dense`, `dense_text`, `expanded`) name
@@ -214,7 +228,7 @@ can be switched for ablations; graph expansion is off by default. The gate's rec
 
 ## MCP (TOOL-040 to TOOL-047, TOOL-060)
 
-`cerag mcp [--repo DIR] [--profile core|full] [--no-daemon]` serves stdio. Since BP-12 it is a thin
+`cerag mcp [--repo DIR] [--profile core|full|progressive] [--no-daemon]` serves stdio. Since BP-12 it is a thin
 client of the per-user daemon, which every agent shares (`docs/daemon.md`).
 
 - **2026-07-28.** `server/discover` reports both supported versions and the manifest version and hash

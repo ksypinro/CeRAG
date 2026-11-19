@@ -18,6 +18,7 @@ fn name(c: QueryClass) -> &'static str {
         QueryClass::Regex => "regex",
         QueryClass::Concept => "concept",
         QueryClass::Change => "change",
+        QueryClass::Issue => "issue",
     }
 }
 
