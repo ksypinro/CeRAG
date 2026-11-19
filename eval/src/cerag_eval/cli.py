@@ -456,6 +456,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="waive the latency rule, with who decided it, when and why (recorded in each decision)")
     s.set_defaults(fn=cmd_layers)
 
+    s = sub.add_parser("utilisation", help="BP-34: explored versus used (CTX-052) and read-path outcomes (REL-043)")
+    s.add_argument("--runs", required=True, help="a directory of run bundles")
+    s.add_argument("--out", help="where to write the report (markdown)")
+    s.set_defaults(fn=cmd_utilisation)
+
     s = sub.add_parser("shadow-gate", help="BP-33: the shadow gate record (release stage 1 to 2)")
     s.add_argument("dirs", nargs="+", help="`cerag shadow history` output directories, one per repository")
     s.add_argument("--ship", default="B4", help="the profile that ships")
@@ -466,6 +471,18 @@ def main(argv: list[str] | None = None) -> int:
 
     a = p.parse_args(argv)
     return a.fn(a)
+
+
+def cmd_utilisation(a: argparse.Namespace) -> int:
+    from . import utilisation
+    from .recorder import Bundle
+    runs = Path(a.runs)
+    bundles = [Bundle(p.parent) for p in sorted(runs.rglob("manifest.json"))]
+    md = utilisation.markdown(utilisation.analyse(bundles))
+    if a.out:
+        Path(a.out).write_text(md)
+    print(md)
+    return 0
 
 
 def cmd_shadow_gate(a: argparse.Namespace) -> int:

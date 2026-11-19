@@ -40,7 +40,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-34
-    status: planned
+    status: implemented
+    test: crates/cerag-tools/tests/context_files.rs::a_file_loads_only_when_every_condition_holds_and_only_for_change_tasks
     abuse_cases: [AC-04]
 
   - id: C-04
@@ -199,7 +200,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-34
-    status: planned
+    status: implemented
+    test: crates/cerag-tools/tests/notes.rs::only_authorised_people_and_verified_outcomes_write_notes
     abuse_cases: [AC-16]
 
   - id: C-25

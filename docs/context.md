@@ -292,3 +292,30 @@ runs, which are deferred under the cost cap.
 - **Utility weights, reserves and level values** are the specification's defaults. They have not been
   tuned on utilisation data (CTX-052, BP-34).
 - **Compaction** to cited state (CTX-071) and subagent isolation (CTX-072) are M5 work.
+
+## Compaction, memory notes and context files (BP-34)
+
+- **Compaction to cited state (CTX-071).** `context_pack` with a `state` argument does not assemble. It takes what the session established, decisions, open questions and files touched, and returns them as a state pack:
+  - **Rechecks:** every citation is rechecked now;
+  - **Changed:** one whose file changed since it was read is flagged `changed`;
+  - **Invalid:** one that no longer resolves is reported with its status;
+  - **The snapshot:** with the session's last `snapshot` token, files of that pack whose content changed are listed too.
+
+  Claims are the session's text, labelled `X`.
+- **Memory notes (CTX-073, SEC-088;** `crates/cerag-tools/src/notes.rs`, `cerag notes`).
+  - **Who writes:** authorised people (`CERAG_NOTE_AUTHORS`, or `$CERAG_HOME/notes/authors`), or the control plane from a verified outcome; nobody else.
+  - **What is refused:** a note must cite code that resolves. A note repeating 40 or more characters of what it cites, carrying hidden characters, or addressing an agent ("ignore previous…") is refused.
+  - **When it is served:** only after review by a second authorised person, and never once a cited file changes (it has expired).
+  - **History:** every change is an event in an append-only log (`cerag notes log`).
+  - **In packs:** active notes reach context packs, labelled `R1` with the class `memory-note`, only when the `memory_notes` layer is on.
+- **Agent context files (ING-097, SEC-012, CTX-074;** `crates/cerag-tools/src/context_files.rs`, `cerag context-files`).
+  - **Which files:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `.cursor/rules/` and `.github/instructions/`.
+  - **The inventory:** path, size, last author, and whether the ref is protected.
+  - **When one loads:** only for change tasks (T6), as convention data labelled `R1`, when the policy in `$CERAG_HOME/context-files.json` allows it:
+    - from a protected ref's generation, never from a working tree or the change being worked on;
+    - on the allow-list;
+    - within `max_bytes` (16 KiB by default);
+    - without a Unicode hazard;
+    - on a repository whose ablation passed.
+
+    The default policy loads nothing.

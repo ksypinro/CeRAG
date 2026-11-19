@@ -68,6 +68,10 @@ PROFILES = {
     "B0": Profile("B0", tools=True),
     "B0-LC": Profile("B0-LC", tools=False, long_context=True),
     "B1": Profile("B1", tools=True, cerag=True),
+    # EVAL-073 (BP-34): repository question answering with no repository access at all, the first of the
+    # three conditions; with code only and with code and documentation are run by BP-58
+    # (docs/pilot/analysis-plan.md).
+    "QA-none": Profile("QA-none", tools=False),
 }
 
 # CERAG's core profile, in its fixed order (docs/tools.md).

@@ -316,7 +316,7 @@ exited:
       - "The core profile is at its 3,000-token budget after `open` gained `goal`; any new core argument needs wording trimmed elsewhere"
       - "The decision records await a reviewer's signature"
   - phase: BP-33
-    merged: pending
+    merged: 2026-11-19
     open_items:
       - "Stage 1 was rehearsed offline (Section 1.5): 120 merged pull requests from three public Python repositories, replayed at their parent commits. The capture shim is built and tested, but no developer session was captured; capture from real developers, under consent, is post-development"
       - "The recall target is not set by the requirements ('meets target'). BP-33 proposes recall@10 of modified files at least 0.60 for the shipped profile, and not significantly below the grep baseline under three seeds. The target needs review"
@@ -326,3 +326,13 @@ exited:
       - "Retention defaults to 30 days, decided by the project owner pending the privacy review (ADR 0008)"
       - "Fusion now weights the symbol path twice (found by shadow replay). The other evaluation records (BP-30 to BP-32) were measured with plain fusion"
       - "The decision records await a reviewer's signature"
+  - phase: BP-34
+    merged: pending
+    open_items:
+      - "The read-only pilot itself is post-development (Section 1.5): no developers, no four weeks, no controlled comparison. The stage 2 to 3 gate is NOT RUN (docs/eval/bp34/gate.md); the controlled comparison's model runs are BP-58's"
+      - "EVAL-073's code-only and code-with-documentation conditions, and EVAL-082's four ablation arms, are specified in the pre-registered analysis plan; the harness has only the no-access profile (QA-none). The plumbing that excludes documentation or loads notes and context files in agent runs comes with BP-58"
+      - "Memory notes are written by people through `cerag notes`; the control-plane path (`add_from_outcome`) has no producer until verified outcomes exist (BP-38 onwards). Generated summaries (ING-093, also under C-24) do not exist yet"
+      - "Context-file protection status comes from the policy's list of protected refs, not from the code host's branch protection API (BP-23/BP-24 connectors can supply it on servers). Context files are matched by path, not classified as their own artefact class in the classifier"
+      - "Notes and their log live under $CERAG_HOME on one machine; a shared store for a team is server work"
+      - "The pilot dashboard is the existing cerag-operations dashboard plus the weekly report; utilisation (cited, opened, edited) is computed offline from run bundles, not as a live metric"
+      - "The analysis plan awaits a reviewer's signature before the pilot starts"

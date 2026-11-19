@@ -19,12 +19,14 @@
 pub mod capture;
 pub mod codemode;
 pub mod common;
+pub mod context_files;
 pub mod cursor;
 pub mod dense;
 pub mod engine;
 pub mod envelope;
 pub mod explain;
 pub mod locate;
+pub mod notes;
 pub mod prune;
 pub mod render;
 pub mod router;

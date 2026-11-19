@@ -131,6 +131,10 @@ pub struct Engine {
     pub layers: RetrievalLayers,
     /// The opt-in capture shim (BP-33): records tool calls on repositories whose owner consented.
     pub capture: Option<crate::capture::Capture>,
+    /// Where memory notes live (`$CERAG_HOME`, BP-34).
+    pub notes_home: PathBuf,
+    /// Which agent context files may load (SEC-012, CTX-074); the default loads none.
+    pub context_files: crate::context_files::Policy,
     pub(crate) dense: crate::dense::DenseCache,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
@@ -155,6 +159,8 @@ pub struct RetrievalLayers {
     /// Dense retrieval and reranking on the issue route. Off: BP-32's gate found them better but over
     /// the cost budget per query (docs/eval/bp32/issue-route.md).
     pub issue_models: bool,
+    /// Memory notes in context packs (CTX-073): off until the repository's ablation decides (EVAL-082).
+    pub memory_notes: bool,
     /// Weight of the `symbol` path in reciprocal-rank fusion (1: plain RRF). 2 since BP-33: a symbol the
     /// query names exactly was drowned by ranked paths agreeing on weaker files; shadow replay recall@10
     /// rose from 0.506 to 0.535 (pytest) and 0.399 to 0.451 (pylint), both held out
@@ -171,6 +177,7 @@ impl Default for RetrievalLayers {
             pruning: false,
             issue_models: false,
             symbol_weight: 2.0,
+            memory_notes: false,
         }
     }
 }
@@ -232,6 +239,16 @@ impl Engine {
             dense_backend: crate::dense::Backend::Auto,
             layers: RetrievalLayers::default(),
             capture: Some(crate::capture::Capture::from_env()),
+            context_files: crate::context_files::Policy::from_home(
+                &std::env::var_os("CERAG_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cerag")))
+                    .unwrap_or_else(|| PathBuf::from(".cerag")),
+            ),
+            notes_home: std::env::var_os("CERAG_HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cerag")))
+                .unwrap_or_else(|| PathBuf::from(".cerag")),
             dense: Default::default(),
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),
