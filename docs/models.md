@@ -39,7 +39,22 @@ The core uses no vendor-specific feature.
 
 The `local` embedder is not a learned model. It keeps the pipeline exercised end to end without weights
 or network (tests, development, air-gapped checks), and is never a default for retrieval quality.
-Open-weight models are qualified in BP-31.
+BP-31 qualified three open-weight models for air-gapped use (`docs/eval/bp31/bakeoff.md`); the
+best, `qwen3-embedding-4b`, was also the best of all six candidates on the public set.
+
+**OpenRouter** (`adapters::openrouter`, BP-31). One key (`CERAG_KEY_OPENROUTER`) for many providers'
+embedding models, through the OpenAI-compatible adapter, and rerank models through `/v1/rerank`
+(billed per token, which `Reranker::priced_per_token` and `rerank_metered` report). Approved for
+public evaluation data only.
+
+**Spend cap** (`gateway::SpendCap`). With a cap, an external call is sent only when its estimated cost
+fits under the limit after everything already spent; a ledger file of JSON lines (no content) keeps the
+spend across processes, and a model without a price is refused. `cerag eval` always runs under one.
+
+**Long inputs and transient failures.** The pipeline cuts an input to the model's limit at two bytes a
+token (a WordPiece model counted 513 tokens in 1,536 bytes of Python) and counts the cuts in its
+report. A provider's 5xx or a transport error is retried with backoff, like a `429`; a refusal or a
+4xx is not.
 
 **Transport.** HTTPS to any host but this machine. Plain HTTP is refused unless the provider is marked
 `allow_plaintext`, for a TLS-terminating mesh. Keys travel only in request headers.

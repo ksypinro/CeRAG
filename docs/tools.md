@@ -190,8 +190,16 @@ ranked search. The expansion is recorded as an `expansion` decision (`cerag expl
 **Reranking** (RET-042). On Concept and Change routes, when a reranker is configured, the top 100 fused
 candidates go to it as `path`, `language` and the cited lines, and its top 20 lead the page (reason
 suffix `· reranked #n`). Other routes are never reranked. `CERAG_RERANKER=local` uses the built-in
-stand-in (feature hashing, not a learned model); a learned cross-encoder comes with model selection
-(BP-31).
+stand-in (feature hashing, not a learned model). BP-31 measured a learned reranker
+(`cohere/rerank-5-fast` through OpenRouter): MRR@10 0.509 to 0.694 over dense fusion on the
+repository-level set, adding 1.0 s p50 and 4.2 s p95 per query from this machine. The gate enabled
+dense retrieval and reranking with the latency rule waived while models are hosted, and kept graph
+expansion off (`docs/eval/bp31/`).
+
+**Retrieval layers** (`RetrievalLayers`, RET-040). Dense retrieval and graph expansion (RET-043: one hop
+along resolved `Defines`, `Calls`, `Instantiates` and `Tests` edges from the top 10 fused candidates)
+can be switched for ablations; graph expansion is off by default. The gate's records are in
+`docs/eval/bp31/`.
 
 **Labelled sets.**
 - `eval/sets/router-queries.tsv`: 132 queries with their class. The router scores 130/132 (0.985),
@@ -432,9 +440,10 @@ warm engine, 100 calls per case, Apple M1 with a load average of 9 to 20 (not id
   --mode hybrid` takes 0.25 s end to end against 0.11 s for ranked. It took 2.1 s before vectors were
   packed 16,384 to a block (one read per chunk before), and 0.65 s before the in-house store indexed
   ids by map (its replacement check was quadratic).
-- The stand-in reranker is feature hashing. Most of its 90 ms is rendering the 100 candidates' lines. A
-  learned cross-encoder on a CPU will cost far more per candidate; BP-31 measures it against the 1.5 s
-  target.
+- The stand-in reranker is feature hashing. Most of its 90 ms is rendering the 100 candidates' lines.
+  BP-31 measured hosted models through OpenRouter: a query embedding adds 0.8 s p50 (2.1 s p95) and a
+  rerank call 1.0 s p50 (4.2 s p95) from this machine, over the 0.5 s and 1.5 s targets
+  (`docs/eval/bp31/`); a self-hosted deployment is still to be measured.
 
 BP-18 re-measured `repo_map` with graph ranking: 74 ms p50 and 96 ms p95 on 4,183 files, 304 ms and
 361 ms on 14,726 files (`docs/ranking.md`).

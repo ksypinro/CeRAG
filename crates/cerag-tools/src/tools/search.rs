@@ -417,6 +417,90 @@ fn fuse(lists: Vec<(&'static str, Vec<Hit>)>) -> Vec<Hit> {
     out
 }
 
+/// Seeds and additions of the graph expansion.
+const EXPAND_SEEDS: usize = 10;
+const EXPAND_MAX: usize = 10;
+
+/// One hop along `Defines`, `Calls` (with `Instantiates`, a call to a constructor) and `Tests` edges
+/// (resolved or better) from the files of the top
+/// fused candidates, to files not already among the candidates and allowed by the call's filters. An
+/// added file scores half its best seed's score (RET-043).
+fn graph_expand(view: &View<'_>, hits: &mut Vec<Hit>, filters: &Filters) -> usize {
+    use cerag_link::{EdgeKind, Tier};
+    let Ok(Some(t)) = view.graph() else { return 0 };
+    let files: std::collections::HashMap<String, FileInfo> = view
+        .files()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| (f.path.clone(), f))
+        .collect();
+    let seeds: Vec<(String, f64)> = hits
+        .iter()
+        .take(EXPAND_SEEDS)
+        .map(|h| (h.path.clone(), h.score))
+        .collect();
+    let mut seed_nodes: std::collections::HashMap<&str, Vec<u32>> = std::collections::HashMap::new();
+    for n in 0..t.len() as u32 {
+        let p = t.node_path(n);
+        if let Some((sp, _)) = seeds.iter().find(|(sp, _)| sp == p) {
+            seed_nodes.entry(sp.as_str()).or_default().push(n);
+        }
+    }
+    let present: std::collections::HashSet<&str> = hits.iter().map(|h| h.path.as_str()).collect();
+    let mut found: std::collections::BTreeMap<String, (f64, String)> = std::collections::BTreeMap::new();
+    for (sp, score) in &seeds {
+        for &n in seed_nodes.get(sp.as_str()).into_iter().flatten() {
+            for e in t.out_edges(n).chain(t.in_edges(n)) {
+                if !matches!(
+                    e.kind,
+                    EdgeKind::Defines | EdgeKind::Calls | EdgeKind::Instantiates | EdgeKind::Tests
+                ) || e.tier < Tier::Resolved
+                {
+                    continue;
+                }
+                let other = if e.src == n { e.dst } else { e.src };
+                let p = t.node_path(other);
+                if p == sp || present.contains(p) || !files.get(p).is_some_and(|f| path_passes(f, filters)) {
+                    continue;
+                }
+                let s = score * 0.5;
+                let entry = found.entry(p.to_string()).or_insert((0.0, String::new()));
+                if s > entry.0 {
+                    *entry = (s, format!("graph: {:?} edge from {sp}", e.kind).to_lowercase());
+                }
+            }
+        }
+    }
+    let mut add: Vec<(String, (f64, String))> = found.into_iter().collect();
+    add.sort_by(|a, b| b.1.0.total_cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+    add.truncate(EXPAND_MAX);
+    let n = add.len();
+    for (path, (score, reason)) in add {
+        let f = &files[&path];
+        hits.push(Hit {
+            path,
+            blob: String::new(),
+            language: f.language.clone(),
+            tier: 1,
+            classes: f.classes,
+            start_line: 0,
+            end_line: 0,
+            match_lines: Vec::new(),
+            score,
+            reason,
+            symbol: None,
+            also_in: Vec::new(),
+        });
+    }
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.path.cmp(&b.path))
+            .then_with(|| a.start_line.cmp(&b.start_line))
+    });
+    n
+}
+
 /// Candidates reranked, and kept first after reranking (RET-042).
 const RERANK_IN: usize = 100;
 const RERANK_OUT: usize = 20;
@@ -630,11 +714,16 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
 
     let mut notes = Vec::new();
     let overridden = a.mode != "auto";
-    let plan = if overridden {
+    let mut plan = if overridden {
         explicit(&a.mode, &query)
     } else {
         router::route(&query)
     };
+    // With the dense layer off (an ablation, RET-040), the route has no dense paths; a mode that only
+    // has dense paths (`semantic`) keeps them and says why they did not run.
+    if !engine.layers.dense && plan.paths.iter().any(|p| !p.uses_model()) {
+        plan.paths.retain(|p| !p.uses_model());
+    }
     let mut route_paths: Vec<String> = Vec::new();
     for p in &plan.paths {
         if !route_paths.iter().any(|n| n == p.name()) {
@@ -674,7 +763,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         repo: &r.scope.repo,
     };
     let mut ran = recorder::stage("fetch", || {
-        run_plan(&r.view, &plan, &filters, a.ignore_case, Some(&dense))
+        run_plan(
+            &r.view,
+            &plan,
+            &filters,
+            a.ignore_case,
+            engine.layers.dense.then_some(&dense),
+        )
     })?;
     if ran.timed_out {
         notes.push("the search hit its time limit; results are partial".into());
@@ -698,6 +793,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         })
     });
     let mut hits = recorder::stage("fuse", || fuse(ran.lists));
+    // Graph-aware expansion (RET-043): ablation-gated, off unless the gate turned it on.
+    if engine.layers.graph_expansion && matches!(plan.class, QueryClass::Concept | QueryClass::Change) {
+        let added = recorder::stage("graph_expand", || graph_expand(&r.view, &mut hits, &filters));
+        if added > 0 {
+            recorder::decide("graph_expansion", || json!({ "added": added }));
+        }
+    }
     // Reranking (RET-042): the top 100 fused candidates of Concept and Change routes, 20 kept first.
     // Never for Path, Identifier, Literal or Regex routes.
     if let Some(rr) = &engine.reranker

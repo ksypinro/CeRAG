@@ -127,6 +127,8 @@ pub struct Engine {
     pub reranker: Option<Arc<dyn cerag_models::Reranker>>,
     /// Which vector store holds a generation's vectors.
     pub dense_backend: crate::dense::Backend,
+    /// Retrieval layers that can be switched off or on for ablations (RET-040).
+    pub layers: RetrievalLayers,
     pub(crate) dense: crate::dense::DenseCache,
     open: Mutex<BTreeMap<PathBuf, Arc<Repo>>>,
     heads: Mutex<BTreeMap<PathBuf, (std::time::Instant, Option<String>)>>,
@@ -134,6 +136,25 @@ pub struct Engine {
     graphs: crate::view::GraphCache,
     cochange: Mutex<Vec<(String, Arc<cerag_history::CoChange>)>>,
     diffs: Mutex<Vec<(String, Arc<Vec<crate::envelope::Item>>)>>,
+}
+
+/// Retrieval layers behind the ablation gate (RET-040). The defaults are the shipped profile; the
+/// gate's decision records (docs/eval/bp31/) say why each is on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetrievalLayers {
+    /// Dense retrieval on Concept and Change routes (B3).
+    pub dense: bool,
+    /// Graph-aware expansion of the fused candidates by one hop (RET-043, B5).
+    pub graph_expansion: bool,
+}
+
+impl Default for RetrievalLayers {
+    fn default() -> Self {
+        Self {
+            dense: true,
+            graph_expansion: false,
+        }
+    }
 }
 
 /// `history diff` answers kept, most recent first. Keys include the commit, so a new HEAD misses.
@@ -191,6 +212,7 @@ impl Engine {
                     as Arc<dyn cerag_models::Reranker>
             }),
             dense_backend: crate::dense::Backend::Auto,
+            layers: RetrievalLayers::default(),
             dense: Default::default(),
             open: Mutex::new(BTreeMap::new()),
             heads: Mutex::new(BTreeMap::new()),

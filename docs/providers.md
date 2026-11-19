@@ -8,7 +8,8 @@ Fill each row from the provider's current contract and data-processing terms, no
 
 | Provider | Models in scope | Data-handling class | Retention of inputs and outputs | Used for training | Processing region | Source document and date | Approved by | Date |
 |---|---|---|---|---|---|---|---|---|
-| Self-hosted (open weights) | To be chosen in BP-31 | `self-hosted` | Under our control | No | Our deployment region | Internal | Not needed | |
+| Self-hosted (open weights) | Qualified in BP-31: `qwen3-embedding-4b` (best on the bake-off), `bge-base-en-v1.5`, `all-MiniLM-L6-v2` (`docs/eval/bp31/bakeoff.md`); not yet deployed | `self-hosted` | Under our control | No | Our deployment region | Internal | Not needed | |
+| OpenRouter | BP-31 bake-off candidates (`cerag_models::adapters::openrouter::candidates`) | `embeddings-only` | Per routed provider; not reviewed | Per routed provider; not reviewed | Per routed provider | Not reviewed: approved by the project owner on 2026-11-17 for **public evaluation data only** (CoSQA, public crates), under a $2 cap | Project owner (evaluation only) | 2026-11-17 |
 | Hosted provider 1 | | | | | | | | |
 | Hosted provider 2 | | | | | | | | |
 
@@ -26,3 +27,7 @@ Open-weight models used in production must allow commercial use. Weights under n
 
 | Model | Licence | Commercial use | Checked by | Date |
 |---|---|---|---|---|
+| `Qwen/Qwen3-Embedding-4B` | Apache-2.0 | Yes | BP-31 bake-off (model card) | 2026-11-19 |
+| `BAAI/bge-base-en-v1.5` | MIT | Yes | BP-31 bake-off (model card) | 2026-11-19 |
+| `sentence-transformers/all-MiniLM-L6-v2` | Apache-2.0 | Yes | BP-31 bake-off (model card) | 2026-11-19 |
+| `nvidia/nemotron-3.5-rerank-8b` | NVIDIA Open Model License | Not checked; not a default | — | — |

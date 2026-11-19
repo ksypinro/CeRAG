@@ -30,6 +30,6 @@ pub mod tokens;
 pub mod tools;
 pub mod view;
 
-pub use engine::{CallContext, Clock, Engine, RepoTarget};
+pub use engine::{CallContext, Clock, Engine, RepoTarget, RetrievalLayers};
 pub use envelope::{Envelope, ErrorCode, ToolError};
 pub use tools::{Profile, TOOLS_VERSION, call, definitions, manifest, manifest_hash};

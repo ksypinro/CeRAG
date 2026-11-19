@@ -250,6 +250,20 @@ pub trait Reranker: Send + Sync {
     fn info(&self) -> &ModelInfo;
     /// A score per document, in input order (higher is more relevant).
     fn rerank(&self, query: &str, documents: &[String], key: Option<&str>) -> Result<Vec<f32>, ModelError>;
+    /// Whether the provider bills per token (`usd_per_mtok_in` is then a price per million tokens)
+    /// rather than per call (`usd_per_mtok_in` is then the price of one call, as for a million tokens).
+    fn priced_per_token(&self) -> bool {
+        false
+    }
+    /// [`Reranker::rerank`], with the tokens billed when the provider reports them.
+    fn rerank_metered(
+        &self,
+        query: &str,
+        documents: &[String],
+        key: Option<&str>,
+    ) -> Result<(Vec<f32>, Option<u64>), ModelError> {
+        Ok((self.rerank(query, documents, key)?, None))
+    }
 }
 
 /// Normalises a vector to unit length (cosine models).
