@@ -338,3 +338,78 @@ fn issue_trial_indexes_each_base_commit_and_scores_gold_files() {
     .unwrap();
     assert_ne!(l2["route"], "issue");
 }
+
+#[test]
+fn capture_records_only_with_consent_and_replay_compares_touched_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, src, out) = (
+        tmp.path().join("home"),
+        tmp.path().join("src"),
+        tmp.path().join("out"),
+    );
+    std::fs::create_dir_all(src.join("net")).unwrap();
+    std::fs::write(
+        src.join("net/retry.py"),
+        "def retry_with_backoff(call):\n    return call()\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("net/other.py"), "def unrelated():\n    return 1\n").unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    let m = MockProvider::start(8);
+    let s = src.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let mut full = vec![];
+        full.extend_from_slice(args);
+        let r = cerag(&home, &m, &full);
+        assert_eq!(r.0, 0, "{args:?}: {}{}", r.1, r.2);
+        r.1
+    };
+    run(&["index", s]);
+    // Without consent, nothing is captured.
+    run(&["search", "retry_with_backoff", "--repo", s, "--no-daemon"]);
+    assert!(run(&["capture", "status", "--repo", s]).contains("not enabled"));
+    run(&["capture", "enable", "--by", "tester", "--repo", s]);
+    run(&["search", "retry_with_backoff", "--repo", s, "--no-daemon"]);
+    run(&[
+        "capture",
+        "event",
+        "--kind",
+        "query",
+        "--tool",
+        "grep",
+        "--query",
+        "backoff",
+        "--results",
+        "net/other.py",
+        "--repo",
+        s,
+    ]);
+    run(&[
+        "capture",
+        "event",
+        "--kind",
+        "edit",
+        "--path",
+        "net/retry.py",
+        "--repo",
+        s,
+    ]);
+    let status = run(&["capture", "status", "--repo", s]);
+    assert!(
+        status.contains("enabled by tester") && status.contains("kept 30 days"),
+        "{status}"
+    );
+    let o = run(&["shadow", "replay", "--repo", s, "--out", out.to_str().unwrap()]);
+    assert!(o.contains("2 queries with touched files"), "{o}");
+    let r: Value = serde_json::from_str(&std::fs::read_to_string(out.join("replay.json")).unwrap()).unwrap();
+    assert_eq!(r["recall_cerag"], 1.0, "{r}");
+    assert_eq!(
+        r["recall_recorded"], 0.5,
+        "CERAG's own call found it; grep did not"
+    );
+    // Withdrawing consent deletes every session.
+    run(&["capture", "disable", "--repo", s]);
+    assert!(!std::fs::read_dir(home.join("capture")).unwrap().any(|_| true));
+}

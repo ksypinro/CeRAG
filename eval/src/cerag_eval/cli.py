@@ -456,8 +456,27 @@ def main(argv: list[str] | None = None) -> int:
                    help="waive the latency rule, with who decided it, when and why (recorded in each decision)")
     s.set_defaults(fn=cmd_layers)
 
+    s = sub.add_parser("shadow-gate", help="BP-33: the shadow gate record (release stage 1 to 2)")
+    s.add_argument("dirs", nargs="+", help="`cerag shadow history` output directories, one per repository")
+    s.add_argument("--ship", default="B4", help="the profile that ships")
+    s.add_argument("--parity", choices=["passed", "failed"], help="the permission parity suite's result in the same make check")
+    s.add_argument("--waive-latency", metavar="REASON")
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=cmd_shadow_gate)
+
     a = p.parse_args(argv)
     return a.fn(a)
+
+
+def cmd_shadow_gate(a: argparse.Namespace) -> int:
+    from . import shadow
+    parity = None if a.parity is None else a.parity == "passed"
+    md, verdict = shadow.report([Path(d) for d in a.dirs], ship=a.ship, parity_passed=parity, latency_waiver=a.waive_latency)
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(md)
+    print(f"{verdict}: {out}")
+    return 0
 
 
 def cmd_layers(a: argparse.Namespace) -> int:

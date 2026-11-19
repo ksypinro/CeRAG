@@ -16,6 +16,7 @@
 //!
 //! See `docs/tools.md`.
 
+pub mod capture;
 pub mod codemode;
 pub mod common;
 pub mod cursor;

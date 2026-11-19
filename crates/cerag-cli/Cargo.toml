@@ -39,6 +39,7 @@ ignore.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+regex.workspace = true
 tokio.workspace = true
 toml.workspace = true
 

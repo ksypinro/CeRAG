@@ -91,6 +91,25 @@ impl<'a> ContentView<'a> {
             .iter()
             .map(|s| (s.start as usize, s.end as usize, s.rule.as_str()))
             .collect();
+        // A detected secret's value is masked wherever it occurs, not only where a rule matched it: the
+        // same token glued to other text (`YYxoxp-…`) fails a rule's word boundary but is still the
+        // secret (found by the nightly fuzz run, 2026-11-19).
+        let mut values: Vec<(&str, &str)> = Vec::new();
+        for &(s, e, rule) in &sorted {
+            if let Some(v) = text.get(s..e)
+                && v.len() >= 8
+                && !values.iter().any(|(x, _)| *x == v)
+            {
+                values.push((v, rule));
+            }
+        }
+        for (v, rule) in values {
+            for (at, _) in text.match_indices(v) {
+                if !sorted.iter().any(|&(s, e, _)| s <= at && at + v.len() <= e) {
+                    sorted.push((at, at + v.len(), rule));
+                }
+            }
+        }
         sorted.sort();
         let mut ranges: Vec<(usize, usize, &str)> = Vec::new();
         for (mut s, mut e, rule) in sorted {

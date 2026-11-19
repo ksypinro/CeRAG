@@ -347,6 +347,7 @@ dependencies = [
  "cerag-tools",
  "cerag-vector",
  "ignore",
+ "regex",
  "rustix",
  "serde",
  "serde_json",
@@ -662,6 +663,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]

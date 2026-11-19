@@ -171,3 +171,11 @@ fn rooted_and_malformed_paths_are_ignored_without_panicking() {
     assert!(pc.classify("x.log", 10, None).classes.has(class::IGNORED));
     assert!(!pc.classify("src/main.rs", 10, None).classes.has(class::IGNORED));
 }
+
+/// Found by the nightly fuzz run (`classify_scan`, 2026-11-19): two Slack-style tokens among bytes that
+/// are not UTF-8. A detected secret must not survive rendering.
+#[test]
+fn fuzz_crash_secret_among_invalid_utf8() {
+    let input: &[u8] = b"\x0cxoxp-AxpxAxp-Axp`wwwwwY\xfe\xfeYY\xffYYxoxp-AxpxAxp-Axp`wwwwwY\xfe\xfeYY\xffYYQwQwwwwA\x0b\x0cxo";
+    check(input);
+}

@@ -46,6 +46,10 @@ fn env() -> Env {
         "src/reports/monthly.py",
         "from billing.invoice import InvoiceTotals\n\n\ndef monthly_report(rows):\n    totals = InvoiceTotals()\n    return totals.total(rows, 0.2)\n",
     );
+    // An empty marker file. (BP-33's shadow replay found a chunk of an empty `py.typed` in psf/requests
+    // cited at line 1; this fixture does not produce such a chunk, so the check below guards citation
+    // validity in general, and the replay is the reproduction.)
+    write(&src, "src/billing/py.typed", "");
     write(
         &src,
         "docs/architecture.md",
@@ -127,6 +131,25 @@ fn concept_queries_run_dense_retrieval_and_exact_ones_never_call_a_model() {
         !has_vector(&serde_json::to_value(&r).unwrap()),
         "no vector in any result (SEC-083)"
     );
+    // Every dense citation validates, and the empty file is never cited.
+    let r = ok(
+        e,
+        "search",
+        json!({"query": "typed billing marker", "mode": "semantic", "limit": 20}),
+    );
+    assert!(
+        !files(&r).contains(&"src/billing/py.typed".to_string()),
+        "{:?}",
+        files(&r)
+    );
+    let cites: Vec<String> = r.results.iter().map(|i| i.citation.clone()).collect();
+    let v = ok(e, "validate", json!({"text": cites.join("\n")}));
+    match &v.results[0].data {
+        cerag_tools::envelope::Data::Status { status } => {
+            assert_eq!(status["valid"], status["checked"], "{status}")
+        }
+        other => panic!("{other:?}"),
+    }
     // Path, Identifier, Literal and Regex queries never reach an embedding model (TOOL-051).
     let before = model_calls(e);
     for q in [

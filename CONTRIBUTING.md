@@ -12,6 +12,8 @@ On macOS with Homebrew's rustup, put `/opt/homebrew/opt/rustup/bin` on your `PAT
 
 ```bash
 make check          # format, lint, tests, Python tests, dependency policy
+make ci             # local CI: every job of .github/workflows (hosted CI is disabled)
+make hooks          # once per clone: the pre-push hook that runs local CI
 make reproducible   # build the cerag binary twice and compare
 make bench          # benchmarks
 ```
@@ -22,7 +24,9 @@ Each build phase in `implementation-plan.md` is one branch and one pull request.
 
 1. Branch from `main`: `phase/bp-NN-short-name`.
 2. Implement until the phase's exit criteria are met.
-3. Open a pull request using the template; CI must pass.
+3. Run `make ci`, then push and open a pull request using the template. Hosted CI is disabled (the
+   project pays for no hosted CI, decided 2026-11-19), so local CI is the check: the pre-push hook
+   refuses a commit that has not passed it, and the pull request should say it passed.
 4. Merge into `main`, then update your local `main`.
 
 Commit messages: a short imperative subject line, a blank line, then what and why.
@@ -32,7 +36,7 @@ Commit messages: a short imperative subject line, a blank line, then what and wh
 A change is done when (implementation plan, Section 5.8):
 
 1. It is reviewed by an owner of each touched crate (`.github/CODEOWNERS`).
-2. Unit, golden and contract tests are in CI and passing.
+2. Unit, golden and contract tests are in local CI (`make ci`) and passing.
 3. Determinism and budget invariants still hold.
 4. New operations emit telemetry spans, metrics, cost events and decision records, and they appear in
    the run bundle (from BP-05 and BP-57; `docs/recorder.md`).
@@ -81,3 +85,28 @@ All repository and artefact content is untrusted data. Carry it as `cerag_core::
 ## Decisions
 
 Record technology choices and open decisions as architecture decision records in `docs/adr/`.
+
+## Local CI
+
+`scripts/ci-local.sh` runs the jobs of `.github/workflows/ci.yml` and `fuzz.yml` on this machine:
+
+| Job | What it runs |
+|---|---|
+| `rust` | `fmt --check`, `clippy -D warnings` and `cargo test --workspace` |
+| `python` | the eval package's tests |
+| `supply-chain` | `cargo deny` |
+| `postgres` | conformance over TLS and the point-in-time recovery drill, on the compose stack |
+| `nats` | the event bus |
+| `eval-containers` | the T6 container path |
+| `reproducible` | two release builds, compared |
+| `install-smoke` | an offline install, then a first search |
+| `fuzz` | each fuzz target for 60 seconds |
+
+**Skips.** A job that needs something not on the machine is skipped with the command that enables it. Nothing is downloaded. These need downloads:
+- the `nats:2.11-alpine` image;
+- the `python:3.12-slim` image;
+- the nightly toolchain with `cargo-fuzz`.
+
+**Logs** are in `target/ci-local/<commit>/`.
+
+**The pass mark.** A commit that passes on a clean tree is marked in `.git/ci-local/`. The pre-push hook lets marked commits through, and runs local CI for an unmarked commit before pushing it.

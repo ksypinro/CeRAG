@@ -30,11 +30,11 @@ const USAGE: &str =
                          [--profiles L2,I2,L4,I4] [--cap USD] [--estimate]
        cerag eval prune --repo DIR --queries FILE --out DIR";
 
-fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
+pub(crate) fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1])
 }
 
-fn need<'a>(args: &'a [&'a str], name: &str) -> Result<&'a str, String> {
+pub(crate) fn need<'a>(args: &'a [&'a str], name: &str) -> Result<&'a str, String> {
     value(args, name).ok_or_else(|| format!("{name} is required\n{USAGE}"))
 }
 
@@ -58,7 +58,7 @@ fn base() -> String {
     std::env::var("CERAG_OPENROUTER_BASE").unwrap_or_else(|_| openrouter::BASE.to_string())
 }
 
-fn cap(args: &[&str]) -> Result<Arc<SpendCap>, String> {
+pub(crate) fn cap(args: &[&str]) -> Result<Arc<SpendCap>, String> {
     let limit: f64 = value(args, "--cap")
         .unwrap_or("2")
         .parse()
@@ -71,7 +71,7 @@ fn cap(args: &[&str]) -> Result<Arc<SpendCap>, String> {
 
 /// The evaluation gateway: OpenRouter approved for embeddings and reranking (decided 2026-11-17 for
 /// BP-31, public data only), keys from `CERAG_KEY_OPENROUTER`, capped.
-fn gateway(cap: Arc<SpendCap>) -> Gateway {
+pub(crate) fn gateway(cap: Arc<SpendCap>) -> Gateway {
     let register = Register::new([Approval {
         provider: openrouter::PROVIDER.into(),
         data_class: DataClass::EmbeddingsOnly,
@@ -93,20 +93,20 @@ fn candidate(id: &str) -> Result<openrouter::Candidate, String> {
     })
 }
 
-fn embedder(id: &str) -> Result<(openrouter::Candidate, Arc<dyn EmbeddingProvider>), String> {
+pub(crate) fn embedder(id: &str) -> Result<(openrouter::Candidate, Arc<dyn EmbeddingProvider>), String> {
     let c = candidate(id)?;
     let e = openrouter::endpoint(&base()).map_err(|e| e.to_string())?;
     let m: Arc<dyn EmbeddingProvider> = Arc::new(openrouter::embedding(e, c.info.clone()));
     Ok((c, m))
 }
 
-fn reranker(id: &str) -> Result<Arc<dyn Reranker>, String> {
+pub(crate) fn reranker(id: &str) -> Result<Arc<dyn Reranker>, String> {
     let c = candidate(id)?;
     let e = openrouter::endpoint(&base()).map_err(|e| e.to_string())?;
     Ok(Arc::new(openrouter::Rerank::new(e, c.info)))
 }
 
-fn caller(repo: &str, task: &str) -> Caller {
+pub(crate) fn caller(repo: &str, task: &str) -> Caller {
     Caller {
         tenant: "local".into(),
         repo: repo.into(),
@@ -115,7 +115,7 @@ fn caller(repo: &str, task: &str) -> Caller {
     }
 }
 
-fn opts() -> Options {
+pub(crate) fn opts() -> Options {
     Options {
         batch_inputs: 96,
         batch_tokens: 24_000,
@@ -124,7 +124,7 @@ fn opts() -> Options {
     }
 }
 
-fn read_jsonl(p: &Path) -> Result<Vec<Value>, String> {
+pub(crate) fn read_jsonl(p: &Path) -> Result<Vec<Value>, String> {
     std::fs::read_to_string(p)
         .map_err(|e| format!("{}: {e}", p.display()))?
         .lines()
@@ -133,7 +133,7 @@ fn read_jsonl(p: &Path) -> Result<Vec<Value>, String> {
         .collect()
 }
 
-fn write(out: &Path, name: &str, text: &str) -> Result<(), String> {
+pub(crate) fn write(out: &Path, name: &str, text: &str) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     std::fs::write(out.join(name), text).map_err(|e| format!("{}: {e}", out.join(name).display()))
 }
@@ -142,7 +142,7 @@ fn safe(id: &str) -> String {
     id.replace(['/', ':'], "_")
 }
 
-fn pct(v: &[f64], p: f64) -> f64 {
+pub(crate) fn pct(v: &[f64], p: f64) -> f64 {
     if v.is_empty() {
         return 0.0;
     }
@@ -426,7 +426,7 @@ fn bakeoff(args: &[&str]) -> Result<(), String> {
 
 /// A citation's file and line span: `path:start-end@commit`, `path:line@commit`, or `path@commit` for
 /// a whole file (every line).
-fn citation_span(c: &str) -> (&str, u64, u64) {
+pub(crate) fn citation_span(c: &str) -> (&str, u64, u64) {
     let left = c.rsplit_once('@').map_or(c, |(l, _)| l);
     match left.rsplit_once(':') {
         Some((path, range))
