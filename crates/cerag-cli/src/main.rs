@@ -14,6 +14,7 @@
 
 mod admin_cmd;
 mod chunk_cmd;
+mod codemode_cmd;
 mod config_cmd;
 mod daemon_cmd;
 mod debug_cmd;
@@ -132,15 +133,15 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Tests, owners and dependent code a change may affect
   call TOOL [JSON]
                  Any tool with raw JSON arguments
-  tools [--profile core|full] [--json]
+  tools [--profile core|full|progressive] [--json]
                  The pinned tool definitions, their version and hash
-  mcp [--profile core|full] [--no-daemon]
+  mcp [--profile core|full|progressive] [--no-daemon]
                  Serve the tools over MCP on stdio, through the shared daemon (started if needed)
   issues [--query Q] [--number N] [--kind K] [--state S]
                  Pull requests and issues synced from the code host, labelled by trust class
   issues sync --from HOST/OWNER/NAME [--repo DIR] [--days N] [--api URL]
                  Sync them into the local index (token from GITHUB_TOKEN or GITLAB_TOKEN)
-  mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...
+  mcp --http ADDR [--profile core|full|progressive] [--config FILE] [--serve NAME=PATH]...
                  Serve the tools over MCP Streamable HTTP at /mcp: loopback only, or with --config
                  an OAuth resource server that scopes and audits every call (BP-24)
   Every read tool takes [--repo DIR] [--name REPO] [--ref NAME] [--max-tokens N] [--cursor C]
@@ -180,6 +181,9 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  embedding cache's hit rate per commit (BP-29)
   models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
                  Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
+  codemode generate [--out DIR] | codemode serve --socket PATH [--repo DIR]
+                 Write the code-mode Python and TypeScript libraries and skill, or serve the read
+                 tools to scripts over a local socket (TOOL-061; scripts run in BP-36's sandbox)
   eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
   eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
               [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
@@ -306,6 +310,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["debug", "embed-cache", rest @ ..] => models_cmd::embed_cache(rest),
         ["models", rest @ ..] => models_cmd::models(rest),
         ["eval", rest @ ..] => eval_cmd::eval(rest),
+        ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
         [
             "debug",
             op @ ("chunks" | "chunk-stats" | "header-ablation"),

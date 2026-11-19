@@ -252,6 +252,36 @@ fn expansion(shards: &[cerag_lexical::Shard], q: &str, filters: &Filters) -> Vec
     out
 }
 
+/// Identifiers kept from a long text for the `salient` path.
+const SALIENT_TERMS: usize = 24;
+
+/// A long text's identifiers that are rarest in this repository and present in it: inverse document
+/// frequency, weighted by how often the text repeats the identifier (RET-064). Words of one or two
+/// letters, stop words and language keywords are left out.
+fn salient_terms(shards: &[cerag_lexical::Shard], text: &str, k: usize) -> Vec<String> {
+    let n: f64 = shards.iter().map(|s| s.docs.len()).sum::<usize>() as f64;
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (_, id) in cerag_lexical::tokenize::identifiers(text) {
+        let w = id.to_lowercase();
+        if w.len() < 3 || STOP.contains(&w.as_str()) || cerag_lexical::tokenize::is_keyword(&w) {
+            continue;
+        }
+        *seen.entry(w).or_default() += 1;
+    }
+    let mut scored: Vec<(f64, String)> = seen
+        .into_iter()
+        .filter_map(|(w, count)| {
+            let df: u32 = shards.iter().map(|s| s.df(&w)).sum();
+            (df > 0).then(|| {
+                let idf = (1.0 + (n - f64::from(df) + 0.5) / (f64::from(df) + 0.5)).ln();
+                (idf * (1.0 + (count as f64).ln()), w)
+            })
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    scored.into_iter().take(k).map(|(_, w)| w).collect()
+}
+
 fn run_plan(
     view: &View<'_>,
     plan: &Plan,
@@ -283,6 +313,14 @@ fn run_plan(
             }
             Path::Symbol(q) => cerag_lexical::symbols(shards, q, filters, &limits).hits,
             Path::Ranked(q) => cerag_lexical::ranked(shards, q, filters, &limits).hits,
+            Path::Salient(q) => {
+                let terms = salient_terms(shards, q, SALIENT_TERMS);
+                if terms.is_empty() {
+                    Vec::new()
+                } else {
+                    cerag_lexical::ranked(shards, &terms.join(" "), filters, &limits).hits
+                }
+            }
             Path::Expanded(q) => {
                 expanded = expansion(shards, q, filters);
                 if expanded.is_empty() {
@@ -717,11 +755,12 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let mut plan = if overridden {
         explicit(&a.mode, &query)
     } else {
-        router::route(&query)
+        router::route_with(&query, engine.layers.issue_route)
     };
     // With the dense layer off (an ablation, RET-040), the route has no dense paths; a mode that only
     // has dense paths (`semantic`) keeps them and says why they did not run.
-    if !engine.layers.dense && plan.paths.iter().any(|p| !p.uses_model()) {
+    let issue_lexical = plan.class == QueryClass::Issue && !engine.layers.issue_models;
+    if (!engine.layers.dense || issue_lexical) && plan.paths.iter().any(|p| !p.uses_model()) {
         plan.paths.retain(|p| !p.uses_model());
     }
     let mut route_paths: Vec<String> = Vec::new();
@@ -753,7 +792,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     // Dense paths exist only on Concept and Change routes (TOOL-051).
     debug_assert!(
         !plan.paths.iter().any(|p| p.uses_model())
-            || matches!(plan.class, QueryClass::Concept | QueryClass::Change)
+            || matches!(
+                plan.class,
+                QueryClass::Concept | QueryClass::Change | QueryClass::Issue
+            )
     );
     let dense = crate::dense::Dense {
         cache: &engine.dense,
@@ -800,14 +842,23 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             recorder::decide("graph_expansion", || json!({ "added": added }));
         }
     }
-    // Reranking (RET-042): the top 100 fused candidates of Concept and Change routes, 20 kept first.
-    // Never for Path, Identifier, Literal or Regex routes.
+    // Reranking (RET-042): the top 100 fused candidates of Concept, Change and Issue routes, 20 kept
+    // first. Never for Path, Identifier, Literal or Regex routes.
     if let Some(rr) = &engine.reranker
-        && matches!(plan.class, QueryClass::Concept | QueryClass::Change)
+        && (matches!(plan.class, QueryClass::Concept | QueryClass::Change)
+            || (plan.class == QueryClass::Issue && engine.layers.issue_models))
         && hits.len() > 1
     {
         match recorder::stage("rerank", || {
-            rerank(engine, rr.as_ref(), &r.view, &r.scope.repo, &query, &mut hits)
+            // A long issue is cut to its head: rerankers bound the query with each document.
+            rerank(
+                engine,
+                rr.as_ref(),
+                &r.view,
+                &r.scope.repo,
+                router::head(&query, 2_000),
+                &mut hits,
+            )
         }) {
             Ok(()) => {}
             Err(e) => notes.push(format!("reranking did not run: {e}")),

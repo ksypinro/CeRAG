@@ -1831,6 +1831,11 @@
           "description": "A request to change behaviour, or a question about structure.",
           "type": "string",
           "const": "change"
+        },
+        {
+          "description": "An issue: a long text of prose, logs and stack traces (RET-064).",
+          "type": "string",
+          "const": "issue"
         }
       ]
     },

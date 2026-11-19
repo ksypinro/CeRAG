@@ -25,7 +25,10 @@ use std::time::Instant;
 const USAGE: &str =
     "usage: cerag eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
        cerag eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
-                         [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]";
+                         [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
+       cerag eval issues --set DIR --model ID --reranker ID --ledger FILE --out DIR
+                         [--profiles L2,I2,L4,I4] [--cap USD] [--estimate]
+       cerag eval prune --repo DIR --queries FILE --out DIR";
 
 fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1])
@@ -40,6 +43,8 @@ pub fn eval(args: &[&str]) -> ExitCode {
     let r = match args {
         ["bakeoff", rest @ ..] => bakeoff(rest),
         ["ablate", rest @ ..] => ablate(rest),
+        ["issues", rest @ ..] => issues(rest),
+        ["prune", rest @ ..] => prune(rest),
         _ => Err(USAGE.to_string()),
     };
     match r {
@@ -419,6 +424,21 @@ fn bakeoff(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// A citation's file and line span: `path:start-end@commit`, `path:line@commit`, or `path@commit` for
+/// a whole file (every line).
+fn citation_span(c: &str) -> (&str, u64, u64) {
+    let left = c.rsplit_once('@').map_or(c, |(l, _)| l);
+    match left.rsplit_once(':') {
+        Some((path, range))
+            if !range.is_empty() && range.bytes().all(|b| b.is_ascii_digit() || b == b'-') =>
+        {
+            let (a, b) = range.split_once('-').unwrap_or((range, range));
+            (path, a.parse().unwrap_or(0), b.parse().unwrap_or(u64::MAX))
+        }
+        _ => (left, 0, u64::MAX),
+    }
+}
+
 /// One retrieval profile (requirement.md Section 16 profiles, retrieval-only).
 fn profile(name: &str) -> Result<(bool, bool, bool), String> {
     // (dense, rerank, graph expansion)
@@ -558,16 +578,10 @@ fn ablate(args: &[&str]) -> Result<(), String> {
             let mut files: Vec<String> = Vec::new();
             let mut line_rank = None;
             for (i, it) in env.results.iter().enumerate() {
-                let (path, range) = it.citation.split_once(':').unwrap_or((&it.citation, ""));
+                let (path, a, b) = citation_span(&it.citation);
                 if !files.iter().any(|f| f == path) {
                     files.push(path.to_string());
                 }
-                let range = range.split('@').next().unwrap_or("");
-                let (a, b) = range.split_once('-').unwrap_or((range, range));
-                let (a, b) = (
-                    a.parse::<u64>().unwrap_or(0),
-                    b.parse::<u64>().unwrap_or(u64::MAX),
-                );
                 if line_rank.is_none() && path == gold && a <= line && line <= b {
                     line_rank = Some(i);
                 }
@@ -632,6 +646,365 @@ fn ablate(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// An issue-localisation profile: (issue route, dense and reranking).
+fn issue_profile(name: &str) -> Result<(bool, bool), String> {
+    match name {
+        "L2" => Ok((false, false)),
+        "I2" => Ok((true, false)),
+        "L4" => Ok((false, true)),
+        "I4" => Ok((true, true)),
+        _ => Err(format!(
+            "unknown profile {name}: L2, I2, L4 or I4 (L: the routes before RET-064; I: the issue route; 2: lexical; 4: with dense and reranking)"
+        )),
+    }
+}
+
+/// `cerag eval issues` (RET-064): each issue's repository is indexed at the issue's base commit under a
+/// ref of its own, then the issue text is searched under each profile and the files returned are scored
+/// against the files the issue's fix changed.
+fn issues(args: &[&str]) -> Result<(), String> {
+    let set = PathBuf::from(need(args, "--set")?);
+    let out = PathBuf::from(need(args, "--out")?);
+    let model_id = need(args, "--model")?;
+    let rerank_id = need(args, "--reranker")?;
+    let profiles: Vec<&str> = value(args, "--profiles")
+        .unwrap_or("L2,I2,L4,I4")
+        .split(',')
+        .collect();
+    let mut models_needed = false;
+    for p in &profiles {
+        models_needed |= issue_profile(p)?.1;
+    }
+    let cap = cap(args)?;
+    let all = read_jsonl(&set.join("issues.jsonl"))?;
+    let idx = open()?;
+    let g = gateway(cap.clone());
+    let (c, model) = embedder(model_id)?;
+    let mut targets: Vec<cerag_tools::RepoTarget> = Vec::new();
+    // (issue id, repo name, ref, text, gold files, language)
+    let mut prepared: Vec<(String, String, String, String, Vec<String>, String)> = Vec::new();
+    let mut index_usd = 0.0;
+    let mut est_tokens = 0u64;
+    for i in &all {
+        let (Some(id), Some(repo_full), Some(base), Some(text)) = (
+            i["_id"].as_str(),
+            i["repo"].as_str(),
+            i["base_commit"].as_str(),
+            i["text"].as_str(),
+        ) else {
+            continue;
+        };
+        let gold: Vec<String> = i["gold"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g.as_str().map(str::to_string))
+            .collect();
+        let dir = set
+            .join("repos")
+            .join(repo_full.rsplit('/').next().unwrap_or(repo_full));
+        // Materialise the base commit's blobs in one fetch (the clone is partial).
+        let ok = std::process::Command::new("git")
+            .args(["-C", &dir.to_string_lossy(), "checkout", "-q", "--force", base])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        if !ok {
+            return Err(format!("{id}: cannot check out {base}"));
+        }
+        let target = cerag_tools::RepoTarget::local(&dir).map_err(|e| e.to_string())?;
+        let repo = cerag_git::Repo::open(&dir).map_err(|e| e.to_string())?;
+        let ref_name = format!("issue/{id}");
+        let r = cerag_catalog::ingest(
+            &repo,
+            &idx.store,
+            &idx.catalog,
+            &cerag_catalog::IngestOptions {
+                repo_name: target.name.clone(),
+                rev: base.into(),
+                ref_name: ref_name.clone(),
+                config_hash: "cli-defaults".into(),
+                isolation: parse_isolation(),
+            },
+        )
+        .map_err(|e| format!("{id}: {e}"))?;
+        if models_needed {
+            if args.contains(&"--estimate") {
+                let ins = cerag_catalog::embed::inputs(&repo, &idx.store, &r.generation)
+                    .map_err(|e| e.to_string())?;
+                let texts: Vec<String> = ins.into_iter().map(|(i, _)| i.text).collect();
+                est_tokens += cerag_models::adapters::estimate_tokens(&texts);
+            } else {
+                let before = cap.spent();
+                let (key, _) = cerag_catalog::embed::embed_generation(
+                    &repo,
+                    &idx.store,
+                    &r.generation,
+                    &g,
+                    model.as_ref(),
+                    &caller(&target.name, "issue-index"),
+                    &opts(),
+                )
+                .map_err(|e| format!("{id}: embedding: {e}"))?;
+                cerag_catalog::embed::publish(
+                    &idx.catalog,
+                    &r.generation,
+                    &key,
+                    &model.info().key(),
+                    &ref_name,
+                )
+                .map_err(|e| format!("{id}: {e}"))?;
+                index_usd += cap.spent() - before;
+            }
+        }
+        let lang = gold
+            .first()
+            .and_then(|g| g.rsplit('.').next())
+            .map_or("unknown", |e| match e {
+                "py" => "python",
+                "rs" => "rust",
+                "js" | "ts" => "javascript",
+                _ => "other",
+            })
+            .to_string();
+        if !targets.iter().any(|t| t.name == target.name) {
+            targets.push(target.clone());
+        }
+        prepared.push((id.into(), target.name.clone(), ref_name, text.into(), gold, lang));
+        eprintln!("indexed {id}");
+    }
+    if args.contains(&"--estimate") {
+        println!(
+            "{} issues; embedding every base commit, before the cache: ~{:.2}M tokens, at most ${:.4} with {model_id}; spent ${:.4} of ${:.2}",
+            prepared.len(),
+            est_tokens as f64 / 1e6,
+            est_tokens as f64 * c.info.usd_per_mtok_in.unwrap_or(0.0) / 1e6,
+            cap.spent(),
+            cap.limit()
+        );
+        return Ok(());
+    }
+    drop(idx);
+    // One engine per repository: `search` reads its engine's default repository.
+    let g = Arc::new(g);
+    let rr = reranker(rerank_id)?;
+    let mut engines: Vec<(String, cerag_tools::Engine)> = Vec::new();
+    for t in targets {
+        let mut e = cerag_tools::Engine::new(
+            open()?,
+            cerag_tools::cursor::CursorKey::from_bytes([0; 32]),
+            vec![t.clone()],
+        );
+        e.gateway = g.clone();
+        e.embedders = vec![model.clone()];
+        engines.push((t.name, e));
+    }
+    let ctx = cerag_tools::CallContext::default();
+    for p in &profiles {
+        let (issue_route, models) = issue_profile(p)?;
+        for (_, e) in engines.iter_mut() {
+            e.layers.issue_route = issue_route;
+            e.layers.dense = models;
+            e.layers.issue_models = models;
+            e.reranker = models.then(|| rr.clone());
+        }
+        let mut rows = Vec::new();
+        let mut lat = Vec::new();
+        for (id, repo, ref_name, text, gold, lang) in &prepared {
+            let engine = &engines.iter().find(|(n, _)| n == repo).ok_or("no engine")?.1;
+            let spent = cap.spent();
+            let mut attempts = 0;
+            // A search that fails (the routes before RET-064 can turn a long issue into a pattern too
+            // large to compile) scores as a miss, with its error kept.
+            let (env, ms, error) = loop {
+                let t = Instant::now();
+                let r = cerag_tools::call(
+                    engine,
+                    cerag_tools::Profile::Full,
+                    "search",
+                    &json!({"query": text, "ref": ref_name, "limit": 20, "max_tokens": 20000}),
+                    &ctx,
+                );
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                let env = match r {
+                    Ok(env) => env,
+                    Err(e) => break (None, ms, Some(e.message)),
+                };
+                if !env.notes.iter().any(|n| n.contains("did not run")) || attempts == 3 {
+                    break (Some(env), ms, None);
+                }
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(2_000 << attempts));
+            };
+            lat.push(ms);
+            let mut files: Vec<String> = Vec::new();
+            for it in env.iter().flat_map(|e| &e.results) {
+                let (path, _, _) = citation_span(&it.citation);
+                if !files.iter().any(|f| f == path) {
+                    files.push(path.to_string());
+                }
+            }
+            let first = files.iter().position(|f| gold.contains(f));
+            let at = |k: usize| {
+                files.iter().take(k).filter(|f| gold.contains(*f)).count() as f64 / gold.len().max(1) as f64
+            };
+            rows.push(json!({
+                "query": id, "class": lang, "language": lang,
+                "route": env.as_ref().and_then(|e| e.route.as_ref()).map(|r| format!("{:?}", r.class).to_lowercase()),
+                "paths": env.as_ref().and_then(|e| e.route.as_ref()).map(|r| r.paths.clone()).unwrap_or_default(),
+                "error": error,
+                "hit1": f64::from(first == Some(0)),
+                "rr10": first.filter(|r| *r < 10).map_or(0.0, |r| 1.0 / (r as f64 + 1.0)),
+                "recall5": at(5), "recall10": at(10),
+                "latency_ms": ms, "usd": cap.spent() - spent, "retries": attempts,
+                "degraded": env.iter().flat_map(|e| &e.notes).filter(|n| n.contains("did not run")).collect::<Vec<_>>(),
+            }));
+        }
+        let n = rows.len().max(1) as f64;
+        let mean = |k: &str| rows.iter().filter_map(|r| r[k].as_f64()).sum::<f64>() / n;
+        let s = json!({
+            "profile": p, "set": set.display().to_string(), "queries": rows.len(), "issue_route": issue_route,
+            "embedding_model": models.then_some(model_id), "reranker": models.then_some(rerank_id),
+            "hit1": mean("hit1"), "mrr10": mean("rr10"), "recall5": mean("recall5"), "recall10": mean("recall10"),
+            "latency_ms": {"p50": pct(&lat, 0.5), "p95": pct(&lat, 0.95)},
+            "usd_per_query": mean("usd"), "index_usd": index_usd,
+        });
+        write(
+            &out,
+            &format!("{p}.json"),
+            &serde_json::to_string_pretty(&s).unwrap_or_default(),
+        )?;
+        write(
+            &out,
+            &format!("{p}.perquery.jsonl"),
+            &rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )?;
+        println!(
+            "  {p}: hit@1 {:.3}  MRR@10 {:.3}  R@5 {:.3}  R@10 {:.3}  p95 {:.0} ms  ${:.5}/query",
+            mean("hit1"),
+            mean("rr10"),
+            mean("recall5"),
+            mean("recall10"),
+            pct(&lat, 0.95),
+            mean("usd")
+        );
+    }
+    println!("spent ${:.4} of ${:.2}", cap.spent(), cap.limit());
+    Ok(())
+}
+
+/// `cerag eval prune` (TOOL-065, offline): opens each query's gold file with the query as `goal`, with
+/// pruning on, and measures what was kept: whether the gold function's line and the four lines after it
+/// survive, and the share of lines and tokens left. No model is called.
+fn prune(args: &[&str]) -> Result<(), String> {
+    let repo_dir = std::fs::canonicalize(need(args, "--repo")?).map_err(|e| e.to_string())?;
+    let queries = read_jsonl(Path::new(need(args, "--queries")?))?;
+    let out = PathBuf::from(need(args, "--out")?);
+    let target = cerag_tools::RepoTarget::local(&repo_dir).map_err(|e| e.to_string())?;
+    let repo = cerag_git::Repo::open(&repo_dir).map_err(|e| e.to_string())?;
+    let idx = open()?;
+    cerag_catalog::ingest(
+        &repo,
+        &idx.store,
+        &idx.catalog,
+        &cerag_catalog::IngestOptions {
+            repo_name: target.name.clone(),
+            rev: "HEAD".into(),
+            ref_name: "HEAD".into(),
+            config_hash: "cli-defaults".into(),
+            isolation: parse_isolation(),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let mut engine = cerag_tools::Engine::new(
+        idx,
+        cerag_tools::cursor::CursorKey::from_bytes([0; 32]),
+        vec![target],
+    );
+    engine.layers.pruning = true;
+    let ctx = cerag_tools::CallContext::default();
+    let mut rows = Vec::new();
+    for q in &queries {
+        let (Some(id), Some(text), Some(gold), Some(line)) = (
+            q["_id"].as_str(),
+            q["text"].as_str(),
+            q["path"].as_str(),
+            q["line"].as_u64(),
+        ) else {
+            continue;
+        };
+        let call = |goal: Option<&str>| {
+            let mut a = json!({"target": gold, "max_tokens": 20000});
+            if let Some(g) = goal {
+                a["goal"] = json!(g);
+            }
+            cerag_tools::call(&engine, cerag_tools::Profile::Full, "open", &a, &ctx)
+        };
+        let (Ok(full), Ok(pruned)) = (call(None), call(Some(text))) else {
+            continue;
+        };
+        // (last line shown, lines in the file, elided regions, tokens)
+        let lines_of = |e: &cerag_tools::Envelope| -> (u64, u64, Vec<(u64, u64)>, u64) {
+            match e.results.first().map(|i| &i.data) {
+                Some(cerag_tools::envelope::Data::Snippet {
+                    end_line,
+                    elided,
+                    total_lines,
+                    ..
+                }) => {
+                    let gaps: Vec<(u64, u64)> = elided
+                        .iter()
+                        .map(|x| (u64::from(x.start_line), u64::from(x.end_line)))
+                        .collect();
+                    (u64::from(*end_line), u64::from(*total_lines), gaps, e.tokens)
+                }
+                _ => (0, 0, Vec::new(), e.tokens),
+            }
+        };
+        let (shown, total, _, ftok) = lines_of(&full);
+        let (_, _, gaps, ptok) = lines_of(&pruned);
+        // A full read the token cap paged cannot give the full read's tokens.
+        let whole = shown >= total;
+        let fe = total;
+        let removed: u64 = gaps.iter().map(|(a, b)| b - a + 1).sum();
+        let kept = |l: u64| !gaps.iter().any(|(a, b)| *a <= l && l <= *b);
+        let gold_kept = kept(line);
+        let body_kept = (line..line + 5).filter(|l| *l <= fe).all(kept);
+        rows.push(json!({
+            "query": id, "class": if total as usize >= cerag_tools::prune::MIN_LINES { "long" } else { "short" },
+            "lines": total, "lines_kept": total - removed, "whole": whole,
+            "tokens_full": whole.then_some(ftok), "tokens_pruned": whole.then_some(ptok),
+            "gold_kept": f64::from(gold_kept), "body_kept": f64::from(body_kept),
+        }));
+    }
+    let long: Vec<&Value> = rows.iter().filter(|r| r["class"] == "long").collect();
+    let n = long.len().max(1) as f64;
+    let mean = |k: &str| long.iter().filter_map(|r| r[k].as_f64()).sum::<f64>() / n;
+    let lines: f64 = long.iter().filter_map(|r| r["lines"].as_f64()).sum();
+    let kept: f64 = long.iter().filter_map(|r| r["lines_kept"].as_f64()).sum();
+    let tf: f64 = long.iter().filter_map(|r| r["tokens_full"].as_f64()).sum();
+    let tp: f64 = long.iter().filter_map(|r| r["tokens_pruned"].as_f64()).sum();
+    let whole = long.iter().filter(|r| r["whole"] == true).count();
+    let s = json!({
+        "queries": rows.len(), "pruned_reads": long.len(),
+        "gold_line_kept": mean("gold_kept"), "gold_body_kept": mean("body_kept"),
+        "lines_kept_share": kept / lines.max(1.0), "tokens_kept_share": tp / tf.max(1.0),
+        "tokens_measured_on": whole,
+    });
+    write(
+        &out,
+        "prune.json",
+        &serde_json::to_string_pretty(&s).unwrap_or_default(),
+    )?;
+    write(
+        &out,
+        "prune.perquery.jsonl",
+        &rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&s).unwrap_or_default());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,6 +1018,10 @@ mod tests {
         assert_eq!((rr, r10, r100), (0.5, 1.0, 1.0));
         assert_eq!(metrics(&["z".to_string()], &rel), (0.0, 0.0, 0.0, 0.0));
         assert_eq!(profile("B4").unwrap(), (true, true, false));
+        assert_eq!(citation_span("src/a.rs:10-20@abc1234"), ("src/a.rs", 10, 20));
+        assert_eq!(citation_span("src/a.rs:7@abc1234"), ("src/a.rs", 7, 7));
+        assert_eq!(citation_span("src/a.rs@abc1234"), ("src/a.rs", 0, u64::MAX));
+        assert_eq!(citation_span("C:/x/a.rs@abc"), ("C:/x/a.rs", 0, u64::MAX));
         assert!(profile("B9").is_err());
     }
 }

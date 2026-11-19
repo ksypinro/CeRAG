@@ -53,6 +53,9 @@ pub enum Path {
         /// Line.
         line: u32,
     },
+    /// Ranked search over a long text's rarest identifiers in this repository (the issue route,
+    /// RET-064): the terms are chosen by document frequency when the path runs.
+    Salient(String),
 }
 
 /// A dense index (RET-033).
@@ -91,6 +94,7 @@ impl Path {
             } => "dense_text",
             Path::Expanded(_) => "expanded",
             Path::Frame { .. } => "frame",
+            Path::Salient(_) => "salient",
         }
     }
 
@@ -207,6 +211,95 @@ fn identifier_words(q: &str) -> Vec<String> {
     out
 }
 
+/// Whether a query is shaped like an issue (RET-064): a long text of prose, logs or stack traces. Fifty
+/// words or more; or at least four lines and twenty-five words with a stack frame, a code block or a
+/// traceback.
+pub fn is_issue(q: &str) -> bool {
+    let words = q.split_whitespace().count();
+    let lines = q.lines().filter(|l| !l.trim().is_empty()).count();
+    words >= 50
+        || (lines >= 4 && words >= 25 && (q.contains("```") || q.contains("Traceback") || frame(q).is_some()))
+}
+
+/// Every stack frame in a text, in order, without repeats (at most `max`).
+pub fn frames(q: &str, max: usize) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = Vec::new();
+    for line in q.lines() {
+        if let Some(f) = frame(line)
+            && !out.contains(&f)
+        {
+            out.push(f);
+        }
+        if out.len() >= max {
+            break;
+        }
+    }
+    out
+}
+
+/// The identifiers an issue names most: code spans first, then snake_case, CamelCase and qualified
+/// names in the prose, most frequent first (at most `max`).
+fn issue_identifiers(q: &str, max: usize) -> Vec<String> {
+    let mut counts: Vec<(String, usize, usize)> = Vec::new();
+    let mut add = |w: &str, weight: usize, order: usize| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        if w.len() < 3 || !is_identifier(w) {
+            return;
+        }
+        match counts.iter_mut().find(|(x, _, _)| x == w) {
+            Some((_, n, _)) => *n += weight,
+            None => counts.push((w.to_string(), weight, order)),
+        }
+    };
+    for (i, span) in q.split('`').enumerate() {
+        if i % 2 == 1 && !span.contains(char::is_whitespace) {
+            add(span.trim_end_matches("()"), 2, i);
+        }
+    }
+    for (i, w) in identifier_words(q).iter().enumerate() {
+        add(w, 1, 10_000 + i);
+    }
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
+    counts.into_iter().take(max).map(|(w, _, _)| w).collect()
+}
+
+/// The head of a long text, for models with input limits: up to `max` bytes, cut at a line end.
+pub fn head(q: &str, max: usize) -> &str {
+    if q.len() <= max {
+        return q;
+    }
+    let mut cut = max;
+    while !q.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let s = &q[..cut];
+    s.rfind('\n').map_or(s, |i| &s[..i])
+}
+
+/// The issue route (RET-064): every stack frame, the identifiers the issue names, a ranked search over
+/// its rarest identifiers, and dense retrieval over its head.
+fn issue_plan(q: &str) -> Plan {
+    let mut paths: Vec<Path> = frames(q, 8)
+        .into_iter()
+        .map(|(path, line)| Path::Frame { path, line })
+        .collect();
+    paths.push(Path::Salient(q.to_string()));
+    paths.push(Path::Dense {
+        query: head(q, 2_000).to_string(),
+        space: Space::Code,
+    });
+    paths.extend(
+        issue_identifiers(q, 12)
+            .iter()
+            .map(|w| Path::Symbol(symbol_query(w))),
+    );
+    Plan {
+        class: QueryClass::Issue,
+        paths,
+        confident: false,
+    }
+}
+
 /// Strong regular-expression signals.
 fn looks_like_regex(q: &str) -> bool {
     static STRONG: OnceLock<Regex> = OnceLock::new();
@@ -274,7 +367,15 @@ fn looks_like_message(q: &str) -> bool {
 
 /// Classifies a query (TOOL-050).
 pub fn route(query: &str) -> Plan {
+    route_with(query, true)
+}
+
+/// [`route`], with the issue route on or off (an ablation, RET-040).
+pub fn route_with(query: &str, issue_route: bool) -> Plan {
     let q = query.trim();
+    if issue_route && is_issue(q) {
+        return issue_plan(q);
+    }
     let quoted = q.len() >= 2
         && ["\"", "'", "`"]
             .iter()
@@ -411,6 +512,41 @@ mod tests {
 
     fn class(q: &str) -> QueryClass {
         route(q).class
+    }
+
+    #[test]
+    fn issues_take_the_issue_route_with_frames_identifiers_and_dense() {
+        let issue = "`Session.resolve_redirects` copies the original request for all subsequent requests\n\n\
+            When a 303 is followed by a 307 the method is wrong. Here is what I see when I run it against my \
+            server with the default adapter and a retry policy, which is what most users will have:\n\
+            ```\nTraceback (most recent call last):\n  File \"requests/sessions.py\", line 120, in resolve_redirects\n\
+            prepared_request.method = method\nAttributeError: oops\n```\n\
+            The copy happens in `resolve_redirects` before rebuild_method is called on the PreparedRequest.";
+        let p = route(issue);
+        assert_eq!(p.class, QueryClass::Issue);
+        let names: Vec<&str> = p.paths.iter().map(Path::name).collect();
+        assert_eq!(names[0], "frame");
+        assert!(
+            names.contains(&"salient") && names.contains(&"dense"),
+            "{names:?}"
+        );
+        assert!(
+            p.paths.contains(&Path::Symbol(symbol_query("resolve_redirects"))),
+            "{:?}",
+            p.paths
+        );
+        assert!(
+            p.paths.iter().all(|x| !matches!(x, Path::Literal { .. })),
+            "no literal path for a long text"
+        );
+        // Off, the old rules apply: a stack frame makes it Literal.
+        assert_eq!(route_with(issue, false).class, QueryClass::Literal);
+        // Short queries are unaffected.
+        assert_eq!(
+            class("how does the session follow redirects"),
+            QueryClass::Concept
+        );
+        assert_eq!(head("line one\nline two\nline three", 12), "line one");
     }
 
     #[test]

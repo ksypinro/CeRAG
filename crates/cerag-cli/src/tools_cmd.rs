@@ -71,7 +71,8 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
             "--name" => p.name = Some(value()?),
             "--profile" => {
                 let v = value()?;
-                p.profile = Profile::parse(&v).ok_or(format!("unknown profile `{v}`; use core or full"))?;
+                p.profile = Profile::parse(&v)
+                    .ok_or(format!("unknown profile `{v}`; use core, full or progressive"))?;
             }
             f if f.starts_with('-') && f.len() > 1 => {
                 let Some((_, key, kind)) = flags.iter().chain(COMMON).find(|(n, _, _)| *n == f) else {
@@ -517,7 +518,7 @@ pub fn call(argv: &[&str]) -> ExitCode {
     execute(&p, &tool, args)
 }
 
-/// `cerag tools [--profile core|full] [--json]`: the pinned tool definitions.
+/// `cerag tools [--profile core|full|progressive] [--json]`: the pinned tool definitions.
 pub fn list(argv: &[&str]) -> ExitCode {
     let p = match parse(argv, &[]) {
         Ok(p) => p,
@@ -546,7 +547,7 @@ pub fn list(argv: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `cerag mcp [--repo DIR] [--name REPO] [--profile core|full] [--no-daemon]`: serve MCP over stdio.
+/// `cerag mcp [--repo DIR] [--name REPO] [--profile core|full|progressive] [--no-daemon]`: serve MCP over stdio.
 ///
 /// By default this is a thin client of the shared daemon (BP-12), started if none runs, so every agent
 /// on the machine shares one index and one set of caches. `--no-daemon` (or `CERAG_NO_DAEMON=1`)
@@ -579,7 +580,7 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
     }
 }
 
-/// `cerag mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...`: MCP over
+/// `cerag mcp --http ADDR [--profile core|full|progressive] [--config FILE] [--serve NAME=PATH]...`: MCP over
 /// Streamable HTTP (server mode), served from this process.
 ///
 /// Without `--config`, only a loopback address is served and there is no authentication. With a
@@ -588,8 +589,7 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
 /// mirrored by `cerag server run` into the tenant's catalogue), and every call is audited there.
 /// `--serve` names each repository served, by catalogue name and working tree, over the local index.
 pub fn mcp_http(argv: &[&str]) -> ExitCode {
-    const USAGE: &str =
-        "usage: cerag mcp --http ADDR [--profile core|full] [--config FILE] [--serve NAME=PATH]...";
+    const USAGE: &str = "usage: cerag mcp --http ADDR [--profile core|full|progressive] [--config FILE] [--serve NAME=PATH]...";
     let Some((addr, rest)) = argv.split_first() else {
         return fail(USAGE);
     };

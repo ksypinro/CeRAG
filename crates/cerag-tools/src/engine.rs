@@ -146,6 +146,13 @@ pub struct RetrievalLayers {
     pub dense: bool,
     /// Graph-aware expansion of the fused candidates by one hop (RET-043, B5).
     pub graph_expansion: bool,
+    /// The issue-localisation route for long issue-shaped queries (RET-064).
+    pub issue_route: bool,
+    /// Goal-aware pruning of long reads (TOOL-065).
+    pub pruning: bool,
+    /// Dense retrieval and reranking on the issue route. Off: BP-32's gate found them better but over
+    /// the cost budget per query (docs/eval/bp32/issue-route.md).
+    pub issue_models: bool,
 }
 
 impl Default for RetrievalLayers {
@@ -153,6 +160,9 @@ impl Default for RetrievalLayers {
         Self {
             dense: true,
             graph_expansion: false,
+            issue_route: true,
+            pruning: false,
+            issue_models: false,
         }
     }
 }

@@ -105,8 +105,10 @@ fn check(name: &str, schema: &Value, v: &Value) -> Result<(), ToolError> {
                 e.accepted = options;
                 return Err(e);
             }
-            // Strings are capped at 4,096 bytes unless the schema states its own `maxLength`.
-            let max = schema["maxLength"].as_u64().unwrap_or(4_096) as usize;
+            // Strings are capped at 4,096 bytes unless the schema states its own `maxLength`; a `query`
+            // at 32 KiB, because an issue with its logs and stack traces is a query (RET-064).
+            let default = if name == "query" { 32_768 } else { 4_096 };
+            let max = schema["maxLength"].as_u64().unwrap_or(default) as usize;
             if s.len() > max {
                 return Err(ToolError::param(
                     name,

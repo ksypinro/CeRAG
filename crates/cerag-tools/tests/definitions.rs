@@ -52,6 +52,20 @@ fn core_profile_fits_its_token_budget() {
     let tokens = estimate(&serde_json::to_string(&as_listed).unwrap(), ModelFamily::Generic);
     eprintln!("core profile: {} tools, ~{tokens} tokens", core.len());
     assert!(tokens <= 3_000, "TOOL-001: core profile is ~{tokens} tokens");
+    // What each profile loads (TOOL-062): progressive is core plus `find_tools`, far below full.
+    let listed = |p: Profile| {
+        let defs: Vec<Value> = definitions(p)
+            .iter()
+            .map(|d| {
+                json!({"name": format!("{NAMESPACE}{}", d.name), "description": d.description,
+                "inputSchema": d.input, "outputSchema": output_schema(), "annotations": annotations()})
+            })
+            .collect();
+        estimate(&serde_json::to_string(&defs).unwrap(), ModelFamily::Generic)
+    };
+    let (prog, full) = (listed(Profile::Progressive), listed(Profile::Full));
+    eprintln!("progressive profile: ~{prog} tokens; full profile: ~{full} tokens");
+    assert!(prog < full * 2 / 3, "progressive ~{prog} against full ~{full}");
 }
 
 #[test]
