@@ -15,13 +15,18 @@
 //!   SEC-085) and canary credentials planted ([`canary`], SEC-036).
 //! - What comes out is capped, redacted and labelled untrusted ([`output`], CHG-039).
 
+pub mod agent;
 pub mod bwrap;
 pub mod canary;
+pub mod container;
 pub mod egress;
 pub mod envbase;
+pub mod firecracker;
 pub mod git;
+pub mod image;
 pub mod launch;
 mod local;
+pub mod mirror;
 pub mod output;
 pub mod packages;
 pub mod seatbelt;

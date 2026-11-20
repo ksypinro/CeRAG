@@ -16,6 +16,7 @@ pub mod access;
 pub mod acl;
 pub mod audit;
 pub mod b64;
+pub mod broker;
 pub mod identity;
 pub mod limit;
 pub mod pins;

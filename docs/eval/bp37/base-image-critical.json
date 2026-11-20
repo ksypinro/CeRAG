@@ -1,0 +1,26 @@
+[
+ {
+  "id": "CVE-2026-13221",
+  "package": "perl-base",
+  "installed": "5.36.0-7+deb12u3",
+  "fixed": "5.36.0-7+deb12u4"
+ },
+ {
+  "id": "CVE-2026-42496",
+  "package": "perl-base",
+  "installed": "5.36.0-7+deb12u3",
+  "fixed": "5.36.0-7+deb12u4"
+ },
+ {
+  "id": "CVE-2026-8376",
+  "package": "perl-base",
+  "installed": "5.36.0-7+deb12u3",
+  "fixed": "5.36.0-7+deb12u4"
+ },
+ {
+  "id": "CVE-2023-45853",
+  "package": "zlib1g",
+  "installed": "1:1.2.13.dfsg-1",
+  "fixed": null
+ }
+]
