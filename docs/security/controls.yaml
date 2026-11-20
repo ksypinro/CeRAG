@@ -109,7 +109,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-36
-    status: planned
+    status: implemented
+    test: crates/cerag-sandbox/tests/escape.rs::writes_outside_the_workspace_are_refused
     abuse_cases: [AC-01, AC-02, AC-08]
 
   - id: C-11
@@ -127,7 +128,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-36
-    status: planned
+    status: implemented
+    test: crates/cerag-sandbox/tests/escape.rs::proxied_traffic_reaches_only_the_allowlist
     abuse_cases: [AC-01, AC-02]
 
   - id: C-13
@@ -136,7 +138,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-36
-    status: planned
+    status: implemented
+    test: crates/cerag-sandbox/tests/escape.rs::the_environment_starts_empty
     abuse_cases: [AC-01, AC-02]
 
   - id: C-14
@@ -154,7 +157,8 @@ controls:
     kind: detective
     mechanism: deterministic
     phase: BP-36
-    status: planned
+    status: implemented
+    test: crates/cerag-sandbox/tests/escape.rs::canaries_raise_alerts_when_read_or_sent
     abuse_cases: [AC-08]
 
   - id: C-20

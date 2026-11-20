@@ -3,8 +3,8 @@
 //!
 //! The interface takes one JSON line per connection, `{"tool": NAME, "args": {...}}`, and answers one
 //! line: `{"ok": envelope}` or `{"error": error}`. Only the read tools are served (`codemode::tools`);
-//! a request over 1 MiB is refused. Scripts are meant to run in BP-36's sandbox (SEC-086); this command
-//! does not run them.
+//! a request over 1 MiB is refused. `cerag codemode run` runs a script in BP-36's sandbox (SEC-086):
+//! no network, that socket only, CPU, memory and time limits, output capped and labelled.
 
 use crate::index_cmd::fail;
 use cerag_tools::codemode;
@@ -17,7 +17,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 const USAGE: &str = "usage: cerag codemode generate [--out DIR]
-       cerag codemode serve --socket PATH [--repo DIR]";
+       cerag codemode serve --socket PATH [--repo DIR]
+       cerag codemode run --socket PATH [--sdk DIR] [--timeout SECS] SCRIPT";
 
 /// Largest request accepted.
 const MAX_REQUEST: u64 = 1 << 20;
@@ -34,6 +35,24 @@ pub fn codemode(args: &[&str]) -> ExitCode {
             Some(s) => serve(Path::new(s), Path::new(value(rest, "--repo").unwrap_or("."))),
             None => Err(USAGE.to_string()),
         },
+        ["run", rest @ ..] => {
+            let (Some(socket), Some(script)) = (value(rest, "--socket"), rest.last()) else {
+                return fail(USAGE.to_string());
+            };
+            let timeout = value(rest, "--timeout")
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(60);
+            let sdk = Path::new(value(rest, "--sdk").unwrap_or("sdk"));
+            return match crate::sandbox_cmd::codemode_run(
+                Path::new(script),
+                Path::new(socket),
+                sdk,
+                std::time::Duration::from_secs(timeout),
+            ) {
+                Ok(code) => code,
+                Err(e) => fail(e),
+            };
+        }
         _ => Err(USAGE.to_string()),
     };
     match r {
