@@ -836,9 +836,14 @@ fn two_phase_installation_closes_the_network_for_the_build() {
     assert!(out.fetch[0].ok(), "{:?}", out.fetch);
     assert!(!out.build[0].ok(), "the build phase had network: {:?}", out.build);
     assert!(seen.lock().unwrap().iter().all(|r| !r.contains("during-build")));
-    let r = sh(&mut sb, "cat ~/.npmrc; echo; echo $npm_config_ignore_scripts");
+    let r = sh(
+        &mut sb,
+        "cat ~/.npmrc ~/.config/pnpm/rc; echo; echo $npm_config_ignore_scripts",
+    );
     assert!(
-        r.stdout.text.contains("ignore-scripts=true") && r.stdout.text.contains("minimum-release-age="),
+        r.stdout.text.contains("ignore-scripts=true")
+            && r.stdout.text.contains("before=")
+            && r.stdout.text.contains("minimum-release-age="),
         "{r:?}"
     );
 }
