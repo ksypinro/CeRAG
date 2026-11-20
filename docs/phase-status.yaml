@@ -327,7 +327,7 @@ exited:
       - "Fusion now weights the symbol path twice (found by shadow replay). The other evaluation records (BP-30 to BP-32) were measured with plain fusion"
       - "The decision records await a reviewer's signature"
   - phase: BP-34
-    merged: pending
+    merged: 2026-11-19
     open_items:
       - "The read-only pilot itself is post-development (Section 1.5): no developers, no four weeks, no controlled comparison. The stage 2 to 3 gate is NOT RUN (docs/eval/bp34/gate.md); the controlled comparison's model runs are BP-58's"
       - "EVAL-073's code-only and code-with-documentation conditions, and EVAL-082's four ablation arms, are specified in the pre-registered analysis plan; the harness has only the no-access profile (QA-none). The plumbing that excludes documentation or loads notes and context files in agent runs comes with BP-58"
@@ -336,3 +336,12 @@ exited:
       - "Notes and their log live under $CERAG_HOME on one machine; a shared store for a team is server work"
       - "The pilot dashboard is the existing cerag-operations dashboard plus the weekly report; utilisation (cited, opened, edited) is computed offline from run bundles, not as a live metric"
       - "The analysis plan awaits a reviewer's signature before the pilot starts"
+  - phase: BP-36
+    merged: pending
+    open_items:
+      - "Exit criterion half met: zero escapes, zero credential reads and zero egress outside the allowlist in the escape suite on macOS (17 tests, crates/cerag-sandbox/tests/escape.rs, run in local CI). Linux is not run: the development machine is macOS and no Linux environment was set up (decided 2026-11-20). The bubblewrap arguments are generated and unit-tested; running them, a seccomp filter, cgroup limits and the Unix-socket bridge to the egress proxy are not built, and proxied commands are refused on Linux"
+      - "macOS limits are weaker, as the card expects: memory is a watch of resident memory every 250 ms (no address-space limit), processes are counted per user (the allowance is added to the user's count), disk is limited per file only. A process that leaves the command's group and re-executes with a cleared environment escapes the sweep that kills leftovers (it stays sandboxed)"
+      - "The Seatbelt profile starts from (allow default) with denials; reads outside the home directory are allowed. A deny-by-default profile with an allowlist of services, maintained per macOS release, is for the red team (BP-49). Escape-suite nightly runs are not scheduled: GitHub Actions is off, and the suite runs with local CI before every push"
+      - "Canary reads are detected by access time; a reader that puts the access time back is not detected (APFS does not move the change time). Exfiltration of the token in output or egress is still detected"
+      - "Credentials for private registries are not added by the proxy (CONNECT is a tunnel); BP-37's pull-through mirror (C-14) holds them. Package-manager settings use each manager's documented native names but were not exercised against real installs (no downloads); two-phase installation is tested with a local mirror stand-in"
+      - "Callers that should run in the sandbox (language servers, build-target queries, test execution) adopt it in their own phases (BP-35, BP-38); code-mode scripts run in it now (cerag codemode run, SEC-086)"

@@ -1,7 +1,7 @@
 //! Code mode (TOOL-061, BP-32): `cerag codemode serve` answers the generated Python and TypeScript
 //! libraries over a local socket with the tools' envelopes, citations and trust labels included; tools
-//! that are not served, and malformed requests, are refused. Scripts run here as plain processes: the
-//! sandbox they are meant to run in is BP-36's.
+//! that are not served, and malformed requests, are refused. Scripts run as plain processes, and on
+//! macOS also through `cerag codemode run`, in BP-36's sandbox.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -128,6 +128,39 @@ print(json.dumps(out))
         "{v}"
     );
     assert_eq!(v[2]["error"], "not_found", "{v}");
+    // The same script in the sandbox (SEC-086, BP-36): the socket works, the network does not.
+    if cfg!(target_os = "macos") {
+        let script = tmp.path().join("sandboxed.py");
+        std::fs::write(
+            &script,
+            "import cerag_codemode as c, socket\nprint(c.search(\"retry_with_backoff\", limit=1)[\"results\"][0][\"citation\"])\ntry:\n    socket.create_connection((\"example.com\", 443), timeout=3)\n    print(\"network open\")\nexcept OSError:\n    print(\"network closed\")\n",
+        )
+        .unwrap();
+        let o = Command::new(bin)
+            .args([
+                "codemode",
+                "run",
+                "--socket",
+                socket.to_str().unwrap(),
+                "--sdk",
+                root.to_str().unwrap(),
+                "--timeout",
+                "60",
+            ])
+            .arg(&script)
+            .env("CERAG_HOME", &home)
+            .output()
+            .unwrap();
+        let r: serde_json::Value = serde_json::from_slice(&o.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
+        let out = r["stdout"]["text"].as_str().unwrap();
+        assert!(o.status.success(), "{r}");
+        assert!(
+            out.starts_with("net/retry.py:") && out.ends_with("network closed\n"),
+            "{r}"
+        );
+        assert_eq!(r["stdout"]["trust"], "X", "script output is untrusted");
+    }
     // TypeScript, when Node is installed (it runs .ts files without a build step).
     if Command::new("node").arg("--version").output().is_ok() {
         let script = tmp.path().join("script.ts");

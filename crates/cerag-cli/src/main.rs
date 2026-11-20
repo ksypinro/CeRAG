@@ -28,6 +28,7 @@ mod issues_cmd;
 mod models_cmd;
 mod notes_cmd;
 mod observe_cmd;
+mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
 mod tools_cmd;
@@ -196,8 +197,14 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Shadow replay: CERAG against the files merged pull requests or captured sessions
                  touched, with a grep baseline, citation validity and shadow load (REL-002)
   codemode generate [--out DIR] | codemode serve --socket PATH [--repo DIR]
-                 Write the code-mode Python and TypeScript libraries and skill, or serve the read
-                 tools to scripts over a local socket (TOOL-061; scripts run in BP-36's sandbox)
+  codemode run --socket PATH [--sdk DIR] [--timeout SECS] SCRIPT
+                 Write the code-mode Python and TypeScript libraries and skill, serve the read
+                 tools to scripts over a local socket, or run a script in the sandbox with only
+                 that socket (TOOL-061, SEC-086)
+  sandbox run --workspace DIR [--allow DOMAIN,...] [--timeout SECS] [--memory MB] -- COMMAND
+  sandbox check
+                 Run a command in the local sandbox: no credentials, writes only to the
+                 workspace, network only through the egress proxy's allowlist (BP-36)
   eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
   eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
               [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
@@ -219,6 +226,11 @@ fn main() -> ExitCode {
     if args == ["__parse-worker"] {
         // Parser worker: stdout carries frames, so nothing else may start (SEC-002).
         return cerag_parse::worker_main();
+    }
+    if let ["sandbox-launch", rest @ ..] = args.as_slice() {
+        // Inside the sandbox: set limits and exec the command, nothing else (BP-36).
+        let rest: Vec<String> = rest.iter().map(|s| s.to_string()).collect();
+        return ExitCode::from(cerag_sandbox::launch::main(&rest).clamp(0, 255) as u8);
     }
     if args == ["daemon", "__indexer"] {
         // The indexer lowers its priority before any thread starts (BP-12).
@@ -325,6 +337,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["models", rest @ ..] => models_cmd::models(rest),
         ["eval", rest @ ..] => eval_cmd::eval(rest),
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
+        ["sandbox", rest @ ..] => sandbox_cmd::sandbox(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),
