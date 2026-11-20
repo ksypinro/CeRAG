@@ -1,0 +1,511 @@
+[
+ {
+  "run": "python",
+  "name": "requests",
+  "language": "python",
+  "kind": "real",
+  "commit": "e331a288f369973f5de0ec8901c94cae4fa87286",
+  "success": false,
+  "route": "failed",
+  "detected_status": "failure",
+  "detected_reason": "install failed",
+  "detected_commands": {
+   "install": "make",
+   "build": "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct) \\ && python -m build",
+   "test": "make ci"
+  },
+  "recipe": null,
+  "attempts": [
+   {
+    "field": "install",
+    "command": "make",
+    "code": 2,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 193
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 9344
+   },
+   {
+    "field": "test",
+    "command": "make ci",
+    "code": 2,
+    "kept": false,
+    "tests": {
+     "passed": 371,
+     "failed": 225,
+     "skipped": 16
+    },
+    "wall_ms": 12975
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider tests",
+    "code": 1,
+    "kept": false,
+    "tests": {
+     "passed": 371,
+     "failed": 225,
+     "skipped": 16
+    },
+    "wall_ms": 13034
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider",
+    "code": 1,
+    "kept": false,
+    "tests": {
+     "passed": 371,
+     "failed": 225,
+     "skipped": 16
+    },
+    "wall_ms": 12539
+   },
+   {
+    "field": "test",
+    "command": "python -m unittest discover",
+    "code": 5,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 1792
+   },
+   {
+    "field": "test",
+    "command": "python3 -m pytest -q -p no:cacheprovider",
+    "code": 1,
+    "kept": false,
+    "tests": {
+     "passed": 371,
+     "failed": 225,
+     "skipped": 16
+    },
+    "wall_ms": 12722
+   },
+   {
+    "field": "test",
+    "command": "python3 -m unittest discover",
+    "code": 5,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 1549
+   }
+  ],
+  "tests": null,
+  "minutes": 1.08
+ },
+ {
+  "run": "python",
+  "name": "pytest",
+  "language": "python",
+  "kind": "real",
+  "commit": "b4a8bc6b823c78951f781a900ec0a533e154693b",
+  "success": true,
+  "route": "synthesised",
+  "detected_status": "failure",
+  "detected_reason": "no test results in the output",
+  "detected_commands": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+   "test": "tox -e docs-checklinks"
+  },
+  "recipe": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+   "test": "python -m pytest -q -p no:cacheprovider testing"
+  },
+  "attempts": [
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 15282
+   },
+   {
+    "field": "test",
+    "command": "tox -e docs-checklinks",
+    "code": 127,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 84
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider testing",
+    "code": 1,
+    "kept": true,
+    "tests": {
+     "passed": 4600,
+     "failed": 38,
+     "skipped": 70
+    },
+    "wall_ms": 150954
+   }
+  ],
+  "tests": {
+   "passed": 4600,
+   "failed": 38,
+   "skipped": 70
+  },
+  "minutes": 2.98
+ },
+ {
+  "run": "python",
+  "name": "pylint",
+  "language": "python",
+  "kind": "real",
+  "commit": "f96d5a8304ccb28206b73667eee3e3a8f151fb94",
+  "success": true,
+  "route": "synthesised",
+  "detected_status": "failure",
+  "detected_reason": "install failed",
+  "detected_commands": {
+   "install": "python -m venv venv && . venv/bin/activate && python -m pip install --upgrade pip && pip install --upgrade --requirement requirements_test.txt --requirement doc/requirements.txt && pip install pre-commit",
+   "build": "python -m build",
+   "test": ". venv/bin/activate && tox -e test_doc"
+  },
+  "recipe": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test_min.txt",
+   "test": "python -m pytest -q -p no:cacheprovider tests"
+  },
+  "attempts": [
+   {
+    "field": "install",
+    "command": "python -m venv venv && . venv/bin/activate && python -m pip install --upgrade pip && pip install --upgrade --requirement requirements_test.txt --requirement doc/requirements.txt && pip install pre-commit",
+    "code": 127,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 86
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test.txt",
+    "code": 1,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 9201
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test_min.txt",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 12716
+   },
+   {
+    "field": "test",
+    "command": ". venv/bin/activate && tox -e test_doc",
+    "code": 1,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 84
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider tests",
+    "code": 0,
+    "kept": true,
+    "tests": {
+     "passed": 2293,
+     "failed": 0,
+     "skipped": 320
+    },
+    "wall_ms": 183190
+   }
+  ],
+  "tests": {
+   "passed": 2293,
+   "failed": 0,
+   "skipped": 320
+  },
+  "minutes": 3.42
+ },
+ {
+  "run": "python-loopback",
+  "name": "requests",
+  "language": "python",
+  "kind": "real",
+  "commit": "e331a288f369973f5de0ec8901c94cae4fa87286",
+  "success": true,
+  "route": "synthesised",
+  "detected_status": "failure",
+  "detected_reason": "install failed",
+  "detected_commands": {
+   "install": "make",
+   "build": "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct) \\ && python -m build",
+   "test": "make ci"
+  },
+  "recipe": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt",
+   "test": "make ci"
+  },
+  "attempts": [
+   {
+    "field": "install",
+    "command": "make",
+    "code": 2,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 190
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 8511
+   },
+   {
+    "field": "test",
+    "command": "make ci",
+    "code": 2,
+    "kept": true,
+    "tests": {
+     "passed": 592,
+     "failed": 4,
+     "skipped": 15
+    },
+    "wall_ms": 75134
+   }
+  ],
+  "tests": {
+   "passed": 592,
+   "failed": 4,
+   "skipped": 15
+  },
+  "minutes": 1.4
+ },
+ {
+  "run": "python-loopback",
+  "name": "pytest",
+  "language": "python",
+  "kind": "real",
+  "commit": "b4a8bc6b823c78951f781a900ec0a533e154693b",
+  "success": true,
+  "route": "synthesised",
+  "detected_status": "failure",
+  "detected_reason": "no test results in the output",
+  "detected_commands": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+   "test": "tox -e docs-checklinks"
+  },
+  "recipe": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+   "test": "python -m pytest -q -p no:cacheprovider testing"
+  },
+  "attempts": [
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -e .[dev] --group dev",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 10676
+   },
+   {
+    "field": "test",
+    "command": "tox -e docs-checklinks",
+    "code": 127,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 84
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider testing",
+    "code": 1,
+    "kept": true,
+    "tests": {
+     "passed": 4600,
+     "failed": 38,
+     "skipped": 70
+    },
+    "wall_ms": 151189
+   }
+  ],
+  "tests": {
+   "passed": 4600,
+   "failed": 38,
+   "skipped": 70
+  },
+  "minutes": 2.92
+ },
+ {
+  "run": "python-loopback",
+  "name": "pylint",
+  "language": "python",
+  "kind": "real",
+  "commit": "f96d5a8304ccb28206b73667eee3e3a8f151fb94",
+  "success": true,
+  "route": "synthesised",
+  "detected_status": "failure",
+  "detected_reason": "install failed",
+  "detected_commands": {
+   "install": "python -m venv venv && . venv/bin/activate && python -m pip install --upgrade pip && pip install --upgrade --requirement requirements_test.txt --requirement doc/requirements.txt && pip install pre-commit",
+   "build": "python -m build",
+   "test": ". venv/bin/activate && tox -e test_doc"
+  },
+  "recipe": {
+   "install": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test_min.txt",
+   "test": "python -m pytest -q -p no:cacheprovider tests"
+  },
+  "attempts": [
+   {
+    "field": "install",
+    "command": "python -m venv venv && . venv/bin/activate && python -m pip install --upgrade pip && pip install --upgrade --requirement requirements_test.txt --requirement doc/requirements.txt && pip install pre-commit",
+    "code": 127,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 87
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test.txt",
+    "code": 1,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 7753
+   },
+   {
+    "field": "install",
+    "command": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements_test_min.txt",
+    "code": 0,
+    "kept": true,
+    "tests": null,
+    "wall_ms": 10921
+   },
+   {
+    "field": "test",
+    "command": ". venv/bin/activate && tox -e test_doc",
+    "code": 1,
+    "kept": false,
+    "tests": null,
+    "wall_ms": 86
+   },
+   {
+    "field": "test",
+    "command": "python -m pytest -q -p no:cacheprovider tests",
+    "code": 0,
+    "kept": true,
+    "tests": {
+     "passed": 2293,
+     "failed": 0,
+     "skipped": 320
+    },
+    "wall_ms": 184056
+   }
+  ],
+  "tests": {
+   "passed": 2293,
+   "failed": 0,
+   "skipped": 320
+  },
+  "minutes": 3.38
+ },
+ {
+  "run": "fixtures",
+  "name": "rust-hello",
+  "language": "rust",
+  "kind": "fixture",
+  "commit": "2683c444c26ece9f02f280e8bb6ceabb7d8937d6",
+  "success": true,
+  "route": "detected",
+  "detected_status": "success",
+  "detected_reason": null,
+  "detected_commands": {
+   "install": "cargo fetch --locked",
+   "build": "cargo build --locked",
+   "test": "cargo test --locked",
+   "lint": "cargo clippy --all-targets -- -D warnings",
+   "format_check": "cargo fmt --check"
+  },
+  "recipe": {
+   "install": "cargo fetch --locked",
+   "build": "cargo build --locked",
+   "test": "cargo test --locked",
+   "lint": "cargo clippy --all-targets -- -D warnings",
+   "format_check": "cargo fmt --check"
+  },
+  "attempts": [],
+  "tests": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  },
+  "minutes": 0.04
+ },
+ {
+  "run": "fixtures",
+  "name": "js-hello",
+  "language": "javascript",
+  "kind": "fixture",
+  "commit": "a0e5453e65b8103b1c13467a188514e0fd78d4b3",
+  "success": true,
+  "route": "detected",
+  "detected_status": "success",
+  "detected_reason": null,
+  "detected_commands": {
+   "install": "npm ci --ignore-scripts",
+   "test": "npm run test"
+  },
+  "recipe": {
+   "install": "npm ci --ignore-scripts",
+   "test": "npm run test"
+  },
+  "attempts": [],
+  "tests": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  },
+  "minutes": 0.02
+ },
+ {
+  "run": "fixtures",
+  "name": "go-hello",
+  "language": "go",
+  "kind": "fixture",
+  "commit": "d5eb93d87ad8f5947afa51a4ea2cbbb3f63056c4",
+  "success": false,
+  "route": "failed",
+  "detected_status": "unavailable",
+  "detected_reason": "go is not installed here",
+  "detected_commands": {
+   "install": "go mod download",
+   "build": "go build ./...",
+   "test": "go test ./...",
+   "lint": "go vet ./..."
+  },
+  "recipe": null,
+  "attempts": [],
+  "tests": null,
+  "minutes": 0.0
+ },
+ {
+  "run": "fixtures",
+  "name": "java-hello",
+  "language": "java",
+  "kind": "fixture",
+  "commit": "e19addc82d2a89e215fa2fbf9b6be436f0cae118",
+  "success": false,
+  "route": "failed",
+  "detected_status": "unavailable",
+  "detected_reason": "java is not installed here",
+  "detected_commands": {
+   "install": "mvn -B -q dependency:go-offline",
+   "test": "mvn -B -o test"
+  },
+  "recipe": null,
+  "attempts": [],
+  "tests": null,
+  "minutes": 0.0
+ }
+]

@@ -141,10 +141,15 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             "graph": "absent",
         }),
     );
-    s.insert(
-        "build".into(),
-        json!("unknown: build environments are not detected yet"),
-    );
+    // The build status (ING-073): "build unavailable" turns precise indexing and test execution
+    // off, and tools say so.
+    let build = match r.view.repo() {
+        Some(repo) => cerag_buildenv::store::Store::new(&engine.notes_home, repo.path()).status(None),
+        None => cerag_buildenv::store::BuildStatus::Unknown,
+    };
+    let mut b = serde_json::to_value(&build).unwrap_or(Value::Null);
+    b["note"] = json!(build.note());
+    s.insert("build".into(), b);
     s.insert(
         "tools".into(),
         json!({ "version": super::TOOLS_VERSION, "manifest_hash": super::manifest_hash() }),

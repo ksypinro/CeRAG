@@ -228,6 +228,11 @@ impl Proxy {
             while !s2.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((conn, _)) => {
+                        // Accepted sockets inherit the listener's non-blocking mode on BSDs and
+                        // macOS; the connection's threads need blocking reads.
+                        if conn.set_nonblocking(false).is_err() {
+                            continue;
+                        }
                         let (p, st) = (policy.clone(), st2.clone());
                         std::thread::spawn(move || {
                             let _ = handle(conn, &p, &st);

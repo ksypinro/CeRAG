@@ -5,7 +5,7 @@
 //! | Manager | Install scripts | Minimum release age | Builds from source |
 //! |---|---|---|---|
 //! | npm | `ignore-scripts=true` | `before=` (a date) | — |
-//! | pnpm | `ignore-scripts=true` | `minimum-release-age=` (minutes) | — |
+//! | pnpm | `ignore-scripts=true` | `minimum-release-age=` (minutes, in pnpm's own `rc`) | — |
 //! | Yarn (Berry) | `enableScripts: false` | `npmMinimalAgeGate:` (minutes) | — |
 //! | Bun | `[install] ignoreScripts` | `minimumReleaseAge` (seconds) | — |
 //! | pip | — | `uploaded-prior-to` (a date) | `only-binary = :all:` |
@@ -126,8 +126,12 @@ pub fn write_configs(home: &Path, min_age_days: u32, now: SystemTime) -> std::io
         (
             ".npmrc",
             format!(
-                "# CERAG sandbox (SEC-085)\nignore-scripts=true\nbefore={date}T00:00:00.000Z\nminimum-release-age={minutes}\naudit=false\nfund=false\nupdate-notifier=false\n"
+                "# CERAG sandbox (SEC-085)\nignore-scripts=true\nbefore={date}T00:00:00.000Z\naudit=false\nfund=false\nupdate-notifier=false\n"
             ),
+        ),
+        (
+            ".config/pnpm/rc",
+            format!("ignore-scripts=true\nminimum-release-age={minutes}\n"),
         ),
         (
             ".yarnrc.yml",
@@ -343,12 +347,16 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_795_132_800);
         let files = write_configs(home.path(), 7, now).unwrap();
-        assert_eq!(files.len(), 6);
+        assert_eq!(files.len(), 7);
         let read = |p: &str| std::fs::read_to_string(home.path().join(p)).unwrap();
         assert!(
             read(".npmrc").contains("ignore-scripts=true") && read(".npmrc").contains("before=2026-11-13")
         );
-        assert!(read(".npmrc").contains("minimum-release-age=10080"));
+        assert!(read(".config/pnpm/rc").contains("minimum-release-age=10080"));
+        assert!(
+            !read(".npmrc").contains("minimum-release-age"),
+            "npm warns about keys it does not know"
+        );
         assert!(read(".yarnrc.yml").contains("enableScripts: false"));
         assert!(read(".bunfig.toml").contains("minimumReleaseAge = 604800"));
         assert!(read(".config/pip/pip.conf").contains("only-binary = :all:"));

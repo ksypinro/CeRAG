@@ -39,9 +39,9 @@ Runs a code-mode script (SEC-086). The only things it can reach are the read too
 | Isolation | Seatbelt profile per command (`sandbox-exec`) | bubblewrap, every namespace unshared |
 | Writes | Workspace, the sandbox's home and temporary directory | The same, by bind mounts |
 | Reads | Your whole home directory denied, except the workspace and listed toolchains; credential files denied everywhere | Home replaced by an empty file system |
-| Network | Only the egress proxy's loopback port, for proxied commands | None; proxied commands are refused until the socket bridge exists |
+| Network | Only the egress proxy's loopback port, for proxied commands. With `loopback`, serving and connecting on localhost too, which on macOS is shared with your machine | None; proxied commands are refused until the socket bridge exists |
 | Services | Clipboard, Launch Services, Apple events and keychain daemons denied | — |
-| Limits | CPU, open files, file size and processes (launcher); wall clock, memory and output (parent) | The same, plus address space |
+| Limits | CPU, open files, file size and processes (launcher); wall clock, memory and output: kept head and tail, and a kill limit (64 MiB by default) (parent) | The same, plus address space |
 
 **Egress proxy.** It is outside the sandbox and speaks HTTP `CONNECT`, plain HTTP and SOCKS5. It:
 - allows listed domains only, on ports 80 and 443, and pinned mirrors;
@@ -66,4 +66,4 @@ Variables that would carry credentials cannot be passed in.
 cargo test -p cerag-sandbox
 ```
 
-On macOS this includes the escape suite, 17 tests that try to get out for real. Local CI (`make ci`) runs it before every push.
+On macOS this includes the escape suite, 19 tests that try to get out for real (plus a live proxy check, ignored by default because it needs the network). Local CI (`make ci`) runs it before every push.
