@@ -73,7 +73,7 @@ Probes made on this machine (macOS 26.5) before writing the profile showed four 
 
 ## Consequences
 
-- **Verified on macOS.** On macOS the escape suite runs for real (`crates/cerag-sandbox/tests/escape.rs`, 17 tests) and passes. It covers:
+- **Verified on macOS.** On macOS the escape suite runs for real (`crates/cerag-sandbox/tests/escape.rs`, 17 tests at BP-36, 19 since BP-35 added CONNECT, rollback and loopback checks) and passes. It covers:
   - credential reads, the real home directory and another repository;
   - the environment;
   - the metadata endpoint;

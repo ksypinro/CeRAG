@@ -337,7 +337,7 @@ exited:
       - "The pilot dashboard is the existing cerag-operations dashboard plus the weekly report; utilisation (cited, opened, edited) is computed offline from run bundles, not as a live metric"
       - "The analysis plan awaits a reviewer's signature before the pilot starts"
   - phase: BP-36
-    merged: pending
+    merged: 2026-11-20
     open_items:
       - "Exit criterion half met: zero escapes, zero credential reads and zero egress outside the allowlist in the escape suite on macOS (17 tests, crates/cerag-sandbox/tests/escape.rs, run in local CI). Linux is not run: the development machine is macOS and no Linux environment was set up (decided 2026-11-20). The bubblewrap arguments are generated and unit-tested; running them, a seccomp filter, cgroup limits and the Unix-socket bridge to the egress proxy are not built, and proxied commands are refused on Linux"
       - "macOS limits are weaker, as the card expects: memory is a watch of resident memory every 250 ms (no address-space limit), processes are counted per user (the allowance is added to the user's count), disk is limited per file only. A process that leaves the command's group and re-executes with a cleared environment escapes the sweep that kills leftovers (it stays sandboxed)"
@@ -345,3 +345,14 @@ exited:
       - "Canary reads are detected by access time; a reader that puts the access time back is not detected (APFS does not move the change time). Exfiltration of the token in output or egress is still detected"
       - "Credentials for private registries are not added by the proxy (CONNECT is a tunnel); BP-37's pull-through mirror (C-14) holds them. Package-manager settings use each manager's documented native names but were not exercised against real installs (no downloads); two-phase installation is tested with a local mirror stand-in"
       - "Callers that should run in the sandbox (language servers, build-target queries, test execution) adopt it in their own phases (BP-35, BP-38); code-mode scripts run in it now (cerag codemode run, SEC-086)"
+      - "Resolved in BP-35: the proxy's CONNECT tunnel closed at once on macOS (accepted sockets inherited the listener's non-blocking mode), so HTTPS through the proxy failed; the escape suite tested CONNECT denials only. Fixed, with an offline CONNECT test and a live one (ignored by default). Also added: the loopback opt-in for test suites that serve on localhost, and an explicit output kill limit (64 MiB)"
+  - phase: BP-35
+    merged: pending
+    open_items:
+      - "Exit criterion not met as written: validated recipes for the three pilot repositories need the pilot repositories (D12). Stand-ins measured instead (docs/eval/bp35/): requests, pytest and pylint (Python, public) are all synthesised with tests behaving when local servers are allowed (--loopback), 2 of 3 without; Rust and JavaScript fixtures validate from their detected recipes"
+      - "Environment-setup success per language covers Python on real repositories only. Rust and JavaScript are measured on fixtures (real repositories would need crates.io or npm downloads, not approved); Go and Java are not installed here and report 'not installed'. TypeScript, Kotlin, C, C++ and C# are not measured"
+      - "Synthesis ran with the rule-based proposer only. The model proposer and model-written faults are built and tested on recorded replies, with no paid calls (decided 2026-11-20). Synthesis success is judged against the default branch's own behaviour (tests ran, at most 2% failing), not against a sample of the repository's CI history, which is not available locally"
+      - "Snapshots are directories with a generated Containerfile; no container image is built (no image downloads), so servers (BP-37) cannot reuse them yet. Virtual environments are restored only into the same scratch path. Sandbox rollback does not cover .git"
+      - "For Python, the install phase builds the project itself (pip's build backend runs the project's setup code) with the registry allowlist open; dependencies install from wheels only, so no dependency's build scripts run. Packages with no wheel (docopt) cannot install"
+      - "macOS shares the loopback interface: test suites that start local servers need --loopback, which also lets tests reach services on the developer's localhost. Linux network namespaces would give a private loopback"
+      - "CI detection covers GitHub Actions and GitLab CI run steps; reusable workflows, composite actions and matrix expressions other than matrix.KEY are not followed. Reverted-pull-request faults need full history (partial clones have none locally) and pull-request numbers in merge subjects; failing test names are read for pytest, Cargo, Go and unittest"

@@ -256,6 +256,17 @@ dependencies = [
 [[package]]
 name = "cerag-buildenv"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-core",
+ "cerag-git",
+ "cerag-sandbox",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "cerag-cas"
@@ -326,6 +337,7 @@ dependencies = [
  "blake3",
  "cerag-api",
  "cerag-authz",
+ "cerag-buildenv",
  "cerag-cas",
  "cerag-catalog",
  "cerag-chunk",
@@ -650,6 +662,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cerag-authz",
+ "cerag-buildenv",
  "cerag-cas",
  "cerag-catalog",
  "cerag-classify",

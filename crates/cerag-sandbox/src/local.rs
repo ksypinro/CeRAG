@@ -187,6 +187,23 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
+/// Gives the owner write permission on a tree's directories, so that it can be removed (some
+/// tools write read-only directories).
+fn make_writable(p: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let m = std::fs::symlink_metadata(p)?;
+    if m.is_dir() {
+        let mode = m.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode | 0o700))?;
+        }
+        for e in std::fs::read_dir(p)? {
+            make_writable(&e?.path())?;
+        }
+    }
+    Ok(())
+}
+
 fn user_processes() -> u64 {
     let uid = rustix::process::getuid().as_raw().to_string();
     std::process::Command::new("/bin/ps")
@@ -452,6 +469,7 @@ impl LocalSandbox {
                     protect: self.git.protect.clone(),
                     proxy_port,
                     unix_sockets: self.sockets.clone(),
+                    loopback: self.spec.loopback,
                 };
                 let profile = self.meta.join(format!("cmd-{seq}.sb"));
                 io(
@@ -594,7 +612,7 @@ impl Sandbox for LocalSandbox {
             Collector::new(limits.output_bytes),
             Collector::new(limits.output_bytes),
         ];
-        let kill_at = (limits.output_bytes as u64).saturating_mul(8).max(1 << 20);
+        let kill_at = limits.output_kill_bytes.max(limits.output_bytes as u64);
         let mut killed: Option<Killed> = None;
         let mut status = None;
         let mut last_mem = Instant::now();
@@ -705,11 +723,56 @@ impl Sandbox for LocalSandbox {
 
     fn snapshot(&mut self) -> Result<SnapshotId> {
         self.snapshots += 1;
-        let dir = self.root.join("snapshots");
-        io(dir.display(), std::fs::create_dir_all(&dir))?;
         let id = format!("snapshot-{}", self.snapshots);
-        copy_tree(&self.workspace, &dir.join(&id))?;
+        let dir = self.root.join("snapshots").join(&id);
+        for (from, to) in [(&self.workspace, dir.join("ws")), (&self.home, dir.join("home"))] {
+            io(to.display(), std::fs::create_dir_all(&to))?;
+            for e in io(from.display(), std::fs::read_dir(from))? {
+                let e = io(from.display(), e)?;
+                if e.file_name() != ".git" {
+                    copy_tree(&e.path(), &to.join(e.file_name()))?;
+                }
+            }
+        }
         Ok(SnapshotId(id))
+    }
+
+    fn restore(&mut self, id: &SnapshotId) -> Result<()> {
+        if !id.0.starts_with("snapshot-") || id.0.contains('/') {
+            return Err(Error::Invalid(format!("unknown snapshot {}", id.0)));
+        }
+        let dir = self.root.join("snapshots").join(&id.0);
+        if !dir.is_dir() {
+            return Err(Error::Invalid(format!("unknown snapshot {}", id.0)));
+        }
+        self.sweep(None);
+        for (live, saved) in [
+            (self.workspace.clone(), dir.join("ws")),
+            (self.home.clone(), dir.join("home")),
+        ] {
+            for e in io(live.display(), std::fs::read_dir(&live))? {
+                let e = io(live.display(), e)?;
+                if e.file_name() == ".git" {
+                    continue;
+                }
+                let p = e.path();
+                let is_dir = std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir());
+                let r = if is_dir {
+                    make_writable(&p).and_then(|_| std::fs::remove_dir_all(&p))
+                } else {
+                    std::fs::remove_file(&p)
+                };
+                io(p.display(), r)?;
+            }
+            for e in io(saved.display(), std::fs::read_dir(&saved))? {
+                let e = io(saved.display(), e)?;
+                copy_tree(&e.path(), &live.join(e.file_name()))?;
+            }
+        }
+        if let Some(c) = self.canaries.as_mut() {
+            c.rearm();
+        }
+        Ok(())
     }
 
     fn destroy(self: Box<Self>) -> Result<()> {

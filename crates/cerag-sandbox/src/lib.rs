@@ -79,9 +79,10 @@ pub struct Limits {
     pub file_size_bytes: u64,
     /// Wall-clock time. The parent kills the command's process group when it passes.
     pub wall: Duration,
-    /// Output kept per stream, bytes: the head and the tail. Output past eight times this kills
-    /// the command.
+    /// Output kept per stream, bytes: the head and the tail.
     pub output_bytes: usize,
+    /// Output, across both streams, that kills the command.
+    pub output_kill_bytes: u64,
 }
 
 impl Default for Limits {
@@ -94,6 +95,7 @@ impl Default for Limits {
             file_size_bytes: 1 << 30,
             wall: Duration::from_secs(900),
             output_bytes: 256 << 10,
+            output_kill_bytes: 64 << 20,
         }
     }
 }
@@ -151,6 +153,10 @@ pub struct SandboxSpec {
     pub read_allow: Vec<PathBuf>,
     /// Unix sockets commands may connect to (the code-mode tool socket, SEC-086).
     pub unix_sockets: Vec<PathBuf>,
+    /// Let commands serve and connect on the loopback interface, for test suites that start local
+    /// servers. Off by default: on macOS the loopback interface is shared, so this also reaches
+    /// services the developer runs on localhost. Linux gives each sandbox its own loopback.
+    pub loopback: bool,
     /// Egress policy for [`Net::Proxied`] commands. Without allowed domains no proxy runs.
     pub egress: Egress,
     /// Default limits per command.
@@ -172,6 +178,7 @@ impl SandboxSpec {
             workspace: workspace.into(),
             read_allow: Vec::new(),
             unix_sockets: Vec::new(),
+            loopback: false,
             egress: Egress {
                 upload_cap_bytes: 1 << 20,
                 ..Egress::default()
@@ -240,7 +247,7 @@ pub enum Killed {
     Wall,
     /// Memory limit (the parent's watch).
     Memory,
-    /// Output past eight times the kept output.
+    /// Output past [`Limits::output_kill_bytes`].
     Output,
 }
 
@@ -309,8 +316,12 @@ pub trait Sandbox {
     /// Copies a workspace file or directory (`from`, relative) out to the host. Symbolic links
     /// are copied as links, never followed.
     fn copy_out(&mut self, from: &Path, to: &Path) -> Result<()>;
-    /// Copies the workspace aside and names the copy.
+    /// Copies the environment aside (the workspace without `.git`, and the sandbox's home) and
+    /// names the copy.
     fn snapshot(&mut self) -> Result<SnapshotId>;
+    /// Puts the environment back as it was at a snapshot, so a failed attempt leaves nothing behind
+    /// (ING-090). `.git` is not rolled back.
+    fn restore(&mut self, id: &SnapshotId) -> Result<()>;
     /// Stops anything still running and removes the sandbox's private directory.
     fn destroy(self: Box<Self>) -> Result<()>;
 }

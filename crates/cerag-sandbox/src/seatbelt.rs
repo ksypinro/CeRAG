@@ -5,6 +5,7 @@
 //!
 //! 1. **Network:** everything, except the egress proxy's loopback port for proxied commands and
 //!    the listed Unix sockets. DNS goes through `mDNSResponder`'s socket, so it is denied too.
+//!    With `loopback`, serving and connecting on localhost are allowed (shared with the host).
 //! 2. **Writes:** everywhere except the workspace, the sandbox's home and temporary directory, and a
 //!    few devices. Then the protected Git paths inside the workspace.
 //! 3. **Reads:** the developer's whole home directory (credentials, other repositories, browser
@@ -87,6 +88,8 @@ pub struct Inputs {
     pub proxy_port: Option<u16>,
     /// Unix sockets the command may connect to.
     pub unix_sockets: Vec<PathBuf>,
+    /// Serve and connect on the loopback interface.
+    pub loopback: bool,
 }
 
 /// A string literal in the profile language.
@@ -115,6 +118,9 @@ pub fn profile(i: &Inputs) -> String {
             "(allow network-outbound (remote unix-socket (path-literal {})))",
             lit(s)
         );
+    }
+    if i.loopback {
+        p.push_str("(allow network-bind (local ip \"localhost:*\"))\n(allow network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n");
     }
 
     p.push_str("\n; writes\n(deny file-write* (require-not (require-any\n");
@@ -193,6 +199,7 @@ mod tests {
             protect: vec!["/Users/dev/src/repo/.git/hooks".into()],
             proxy_port: Some(4321),
             unix_sockets: vec!["/private/tmp/c.sock".into()],
+            loopback: false,
         }
     }
 
@@ -223,6 +230,8 @@ mod tests {
         i.workspace = "/Users/dev/we\"ird".into();
         let p = profile(&i);
         assert!(!p.contains("network-outbound"));
+        i.loopback = true;
+        assert!(profile(&i).contains("(allow network-bind (local ip \"localhost:*\"))"));
         assert!(p.contains("(subpath \"/Users/dev/we\\\"ird\")"));
     }
 }

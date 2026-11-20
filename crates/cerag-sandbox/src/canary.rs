@@ -158,6 +158,17 @@ impl Canaries {
         self.files.iter().map(|p| p.rel.as_str()).collect()
     }
 
+    /// Re-arms every honey file, recording its current state (after the home is restored from a
+    /// snapshot, which rewrites them).
+    pub fn rearm(&mut self) {
+        for p in &mut self.files {
+            if let Ok((a, rest)) = arm(&p.path) {
+                p.atime = a;
+                p.rest = rest;
+            }
+        }
+    }
+
     /// Honey files read, changed or removed since planting or the last check; re-arms them.
     pub fn touched(&mut self) -> Vec<String> {
         let mut out = Vec::new();

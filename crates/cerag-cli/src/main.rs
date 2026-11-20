@@ -13,6 +13,7 @@
 //! `catalog restore` and `rollback --extractor`.
 
 mod admin_cmd;
+mod buildenv_cmd;
 mod chunk_cmd;
 mod codemode_cmd;
 mod config_cmd;
@@ -203,6 +204,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  that socket (TOOL-061, SEC-086)
   sandbox run --workspace DIR [--allow DOMAIN,...] [--timeout SECS] [--memory MB] -- COMMAND
   sandbox check
+  buildenv detect | validate [--offline] [--synthesize] [--snapshot] | status [--repo DIR]
+  buildenv faults --out FILE | eval --case NAME:LANGUAGE:KIND:DIR ... --out DIR
+                 Build recipes: detect from .cerag.yaml, CI, dev containers and conventions,
+                 validate in the sandbox, synthesise with rollback, snapshot, synthetic tasks
+                 and the environment-setup evaluation (BP-35)
                  Run a command in the local sandbox: no credentials, writes only to the
                  workspace, network only through the egress proxy's allowlist (BP-36)
   eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
@@ -338,6 +344,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["eval", rest @ ..] => eval_cmd::eval(rest),
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
         ["sandbox", rest @ ..] => sandbox_cmd::sandbox(rest),
+        ["buildenv", rest @ ..] => buildenv_cmd::buildenv(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),

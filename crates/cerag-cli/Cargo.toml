@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 blake3.workspace = true
+cerag-buildenv.workspace = true
 cerag-api.workspace = true
 cerag-context.workspace = true
 cerag-server.workspace = true

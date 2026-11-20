@@ -259,9 +259,50 @@ fn host_side_copies_do_not_follow_links_out_of_the_workspace() {
         sb.root()
             .join("snapshots")
             .join(&snap.0)
-            .join("README.md")
+            .join("ws/README.md")
             .is_file()
     );
+}
+
+#[test]
+fn a_restored_snapshot_leaves_nothing_of_a_failed_attempt() {
+    let dev = Dev::new();
+    let mut sb = dev.open(|_| {});
+    let snap = sb.snapshot().unwrap();
+    let r = sh(
+        &mut sb,
+        "echo broken > README.md && mkdir -p .venv/lib && chmod 500 .venv/lib && echo x > \"$HOME/.cache/junk\" && false",
+    );
+    assert!(!r.ok());
+    sb.restore(&snap).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dev.ws().join("README.md")).unwrap(),
+        "hello\n"
+    );
+    assert!(!dev.ws().join(".venv").exists());
+    let r = sh(&mut sb, "test ! -e \"$HOME/.cache/junk\" && ls ~/.aws >/dev/null");
+    assert!(r.ok(), "{r:?}");
+    assert!(
+        r.alerts.is_empty(),
+        "restoring the home is not a canary touch: {r:?}"
+    );
+    assert!(sb.restore(&cerag_sandbox::SnapshotId("../x".into())).is_err());
+}
+
+#[test]
+fn local_servers_need_the_loopback_opt_in_and_still_reach_nothing_else() {
+    let server = "import socket,threading,urllib.request,http.server\ns=http.server.HTTPServer(('127.0.0.1',0),http.server.SimpleHTTPRequestHandler)\nthreading.Thread(target=s.handle_request).start()\nprint(urllib.request.urlopen(f'http://127.0.0.1:{s.server_address[1]}/',timeout=5).status)\ntry:\n  socket.create_connection(('1.1.1.1',80),timeout=3); print('external open')\nexcept OSError:\n  print('external closed')\n";
+    let dev = Dev::new();
+    let mut closed = dev.open(|_| {});
+    let r = closed
+        .exec(&Command::new(["/usr/bin/python3", "-c", server]), &limits())
+        .unwrap();
+    assert!(!r.ok(), "binding needs the opt-in: {r:?}");
+    let mut open = dev.open(|s| s.loopback = true);
+    let r = open
+        .exec(&Command::new(["/usr/bin/python3", "-c", server]), &limits())
+        .unwrap();
+    assert!(r.ok() && r.stdout.text == "200\nexternal closed\n", "{r:?}");
 }
 
 #[test]
@@ -350,6 +391,28 @@ fn proxied_traffic_reaches_only_the_allowlist() {
         .unwrap();
     assert!(ok.ok() && ok.stdout.text == "mirror", "{ok:?}");
     assert!(seen.lock().unwrap()[0].starts_with("GET /pkg HTTP/1.1"));
+    // Through a CONNECT tunnel, as HTTPS clients use the proxy (`-p` tunnels plain HTTP too).
+    let tunnel = sb
+        .exec(
+            &Command::new([
+                "/usr/bin/curl",
+                "-sS",
+                "-m",
+                "10",
+                "-p",
+                &format!("http://mirror.test:{port}/tunnel"),
+            ])
+            .proxied(),
+            &limits(),
+        )
+        .unwrap();
+    assert!(tunnel.ok() && tunnel.stdout.text == "mirror", "{tunnel:?}");
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.starts_with("GET /tunnel HTTP/1.1"))
+    );
     for url in [
         "https://example.com/".to_string(),
         "http://169.254.169.254/latest/meta-data/".to_string(),
@@ -409,7 +472,7 @@ fn proxied_traffic_reaches_only_the_allowlist() {
         "{log}"
     );
     let counts = sb.egress_counts().unwrap();
-    assert_eq!(counts.allowed, 1, "{log}");
+    assert_eq!(counts.allowed, 2, "{log}");
 }
 
 #[test]
@@ -700,6 +763,7 @@ fn wall_cpu_memory_file_size_and_output_are_limited() {
             &Command::new(["/usr/bin/yes"]),
             &Limits {
                 output_bytes: 1000,
+                output_kill_bytes: 1 << 20,
                 ..base
             },
         )
@@ -772,9 +836,14 @@ fn two_phase_installation_closes_the_network_for_the_build() {
     assert!(out.fetch[0].ok(), "{:?}", out.fetch);
     assert!(!out.build[0].ok(), "the build phase had network: {:?}", out.build);
     assert!(seen.lock().unwrap().iter().all(|r| !r.contains("during-build")));
-    let r = sh(&mut sb, "cat ~/.npmrc; echo; echo $npm_config_ignore_scripts");
+    let r = sh(
+        &mut sb,
+        "cat ~/.npmrc ~/.config/pnpm/rc; echo; echo $npm_config_ignore_scripts",
+    );
     assert!(
-        r.stdout.text.contains("ignore-scripts=true") && r.stdout.text.contains("minimum-release-age="),
+        r.stdout.text.contains("ignore-scripts=true")
+            && r.stdout.text.contains("before=")
+            && r.stdout.text.contains("minimum-release-age="),
         "{r:?}"
     );
 }
