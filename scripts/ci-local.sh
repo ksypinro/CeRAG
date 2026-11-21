@@ -16,6 +16,8 @@
 #   reproducible    two clean release builds, compared                           (reproducible)
 #   install-smoke   offline install into an empty home, then a first search      (install-smoke)
 #   fuzz            each cargo-fuzz target for 60 seconds                        (fuzz.yml)
+#   self-verify     cerag verify --static on this branch's diff from main; a non-blocking
+#                   shadow check until the false-block rate is measured (SEC-046, REL-004)
 #
 # A job whose tools or images are not on this machine is SKIPPED, with the command that enables it;
 # nothing is downloaded. Logs go to target/ci-local/<commit>/. When every job that ran passed on a
@@ -26,7 +28,7 @@ cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 export CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
 
-all=(rust python supply-chain postgres nats eval-containers reproducible install-smoke fuzz)
+all=(rust python supply-chain postgres nats eval-containers reproducible install-smoke fuzz self-verify)
 jobs=("$@")
 [ ${#jobs[@]} -eq 0 ] && jobs=("${all[@]}")
 
@@ -78,6 +80,22 @@ job_fuzz() {
   rustup toolchain list | grep -q '^nightly' || { echo "skip: needs the nightly toolchain and cargo-fuzz (rustup toolchain install nightly --profile minimal; cargo +nightly install --locked cargo-fuzz)"; return 77; }
   command -v cargo-fuzz >/dev/null || { echo "skip: needs cargo-fuzz (cargo +nightly install --locked cargo-fuzz)"; return 77; }
   (cd fuzz && for t in $(cargo +nightly fuzz list); do cargo +nightly fuzz run "$t" -- -max_total_time=60 || exit 1; done)
+}
+
+# SEC-046: CERAG's own changes go through CERAG's verifier. Shadow mode: the verdict is reported in
+# the log and never fails the job; only an error running the verifier does.
+job_self_verify() {
+  base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main 2>/dev/null) || { echo "skip: no main branch to compare with"; return 77; }
+  [ "$base" = "$(git rev-parse HEAD)" ] && { echo "skip: HEAD is main; nothing to verify"; return 77; }
+  cargo build -q -p cerag-cli || return 1
+  git diff --binary --full-index "$base" HEAD >"$logs/self-verify.patch"
+  target/debug/cerag verify --static --repo . --base "$base" --patch "$logs/self-verify.patch" \
+    --out "$logs/self-verify" --task "$(git log -1 --format=%s)"
+  code=$?
+  case $code in
+    0|1|2) echo "self-verify (shadow): exit $code; report in $logs/self-verify/report.json"; return 0 ;;
+    *) return "$code" ;;
+  esac
 }
 
 results=()

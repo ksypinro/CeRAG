@@ -10,12 +10,13 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: cerag verify --patch FILE [--repo DIR] [--base REV] [--kind fix|feature|refactor]
                     [--justification TEXT] [--out DIR] [--registry live|offline] [--internal PREFIX,...]
-                    [--task TEXT] [--scope-functions F,...] [--review [--reviewer-score judges.json]]
+                    [--static] [--origin agent|human] [--task TEXT] [--scope-functions F,...] [--review [--reviewer-score judges.json]]
                     [--agent NAME] [--model ID] [--human NAME] [--agent-patch FILE | --all-agent]
                     [--run-id ID] [--generation ID] [--note-commit REV]
        cerag verify attest-verify --attestation FILE --patch FILE [--key PEM] [--report FILE]
        cerag verify judges --out DIR [--model ID | --no-model] [--cap USD] [--ledger FILE] [--only NAME]
        cerag verify refeval --out DIR
+       cerag verify replay --out DIR [--repo DIR] [--rev REV] [--last N] [--labels FILE] [--registry live|offline] [--from replay.json]
        cerag verify ci-event --run ID --round N --status passed|failed [--pr REF] [--log FILE] [--events FILE]
        cerag verify corpus --out DIR [--reruns N] [--only NAME] [--live]
        cerag verify deps --package ECOSYSTEM:NAME[@VERSION] ... [--internal PREFIX,...]
@@ -48,6 +49,7 @@ pub fn verify(args: &[&str]) -> ExitCode {
         ["judges", rest @ ..] => crate::verify_judges::run(rest),
         ["ci-event", rest @ ..] => crate::verify_attest::ci_event(rest),
         ["refeval", rest @ ..] => run_refeval(rest),
+        ["replay", rest @ ..] => run_replay(rest),
         _ => run(args),
     };
     match r {
@@ -82,6 +84,12 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         scope_functions: value(args, "--scope-functions")
             .map(|s| s.split(',').map(String::from).collect())
             .unwrap_or_default(),
+        now: None,
+        origin: if value(args, "--origin") == Some("human") {
+            cerag_verify::gates::Origin::Human
+        } else {
+            cerag_verify::gates::Origin::Agent
+        },
     };
     let live;
     let offline = cerag_verify::deps::Offline;
@@ -133,7 +141,16 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         reviewer_score,
     };
     let patch_text = input.patch.clone();
-    let report = cerag_verify::verify_full(&input, &mut runner()?, services)?;
+    // `--static`: no command runs; only the static gates decide (BP-41's shadow on CERAG itself).
+    let mut sandbox;
+    let mut static_runner = cerag_verify::runner::StaticRunner;
+    let r: &mut dyn cerag_verify::runner::Runner = if args.contains(&"--static") {
+        &mut static_runner
+    } else {
+        sandbox = runner()?;
+        &mut sandbox
+    };
+    let report = cerag_verify::verify_full(&input, r, services)?;
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let logs = out.join("logs");
     let _ = std::fs::remove_dir_all(&logs);
@@ -321,5 +338,97 @@ fn run_refeval(args: &[&str]) -> Result<ExitCode, String> {
     let md = cerag_verify::refeval::markdown(&rows, &s);
     write(&out.join("refeval.md"), &md)?;
     print!("{md}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `cerag verify replay`: the verifier over merged history, statically (BP-41: REL-004, SEC-046).
+/// Writes every change's blocks, the measures against the labels, and the blocks still to label.
+fn run_replay(args: &[&str]) -> Result<ExitCode, String> {
+    use cerag_verify::replay;
+    let out = PathBuf::from(value(args, "--out").ok_or(USAGE)?);
+    let repo = PathBuf::from(value(args, "--repo").unwrap_or("."));
+    let last: usize = value(args, "--last")
+        .unwrap_or("1000")
+        .parse()
+        .map_err(|_| "--last takes a number")?;
+    let labels = match value(args, "--labels") {
+        Some(f) if Path::new(f).exists() => {
+            replay::load_labels(&std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?)
+        }
+        _ => Vec::new(),
+    };
+    let live;
+    let offline = cerag_verify::deps::Offline;
+    let registry: &dyn cerag_verify::deps::Registry = match value(args, "--registry").unwrap_or("live") {
+        "live" => {
+            live = crate::registry_live::Live::new()?;
+            &live
+        }
+        "offline" => &offline,
+        r => return Err(format!("--registry {r}: live or offline")),
+    };
+    let work = scratch("replay");
+    let mut rows: Vec<replay::Replayed> = Vec::new();
+    // `--from replay.json`: score an earlier replay against the labels without running it again.
+    if let Some(f) = value(args, "--from") {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?)
+                .map_err(|e| e.to_string())?;
+        rows = serde_json::from_value(v["changes"].clone()).map_err(|e| format!("{f}: {e}"))?;
+    }
+    let changes = if rows.is_empty() {
+        replay::changes(&repo, value(args, "--rev").unwrap_or("HEAD"), last)?
+    } else {
+        Vec::new()
+    };
+    for (i, c) in changes.iter().enumerate() {
+        eprintln!(
+            "cerag verify replay: {}/{} {} {}",
+            i + 1,
+            changes.len(),
+            &c.commit[..9],
+            c.title
+        );
+        let services = cerag_verify::Services {
+            registry,
+            reviewer: None,
+            reviewer_model: None,
+            reviewer_score: None,
+        };
+        rows.push(replay::replay(
+            &repo,
+            c,
+            &work.join(i.to_string()),
+            &mut cerag_verify::runner::StaticRunner,
+            services,
+        )?);
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    let s = replay::summarise(&rows, &labels);
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    write(
+        &out.join("replay.json"),
+        &serde_json::to_string_pretty(&serde_json::json!({ "summary": s, "changes": rows }))
+            .map_err(|e| e.to_string())?,
+    )?;
+    let mut todo = String::new();
+    for r in &rows {
+        for b in &r.blocks {
+            if !labels.iter().any(|l| {
+                r.change.commit.starts_with(&l.commit)
+                    && l.rule == b.rule
+                    && l.path == b.path
+                    && b.message.starts_with(&l.message)
+            }) {
+                todo.push_str(&serde_json::json!({ "commit": &r.change.commit[..12], "rule": b.rule, "path": b.path, "label": "", "reason": "", "by": "", "message": b.message }).to_string());
+                todo.push('\n');
+            }
+        }
+    }
+    write(&out.join("to-label.jsonl"), &todo)?;
+    let md = replay::markdown(&rows, &labels, &s);
+    write(&out.join("replay.md"), &md)?;
+    print!("{}", md.lines().take(30).collect::<Vec<_>>().join("\n"));
+    println!();
     Ok(ExitCode::SUCCESS)
 }

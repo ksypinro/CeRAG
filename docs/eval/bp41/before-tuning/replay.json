@@ -1,0 +1,4443 @@
+{
+  "changes": [
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io itoa: 1.0.19 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io libc: 0.2.191 was published 26 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io serde-core: name imitates the popular package serde",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zerocopy: 0.8.63 was published 29 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zerocopy-derive: 0.8.63 was published 29 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io libfuzzer-sys: in the manifest but not in the lockfile",
+          "path": "fuzz/Cargo.toml",
+          "rule": "D13"
+        },
+        {
+          "gate": "G11",
+          "message": "2403 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "102 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "afc887b08ed0c9352b506dc11c698d434df2f445",
+        "parent": "011717d80027fcbe03bcfafb079fd36dbbd5a99d",
+        "time": 1794508988,
+        "title": "Merge pull request #1 from ksypinro/phase/bp-01-bootstrap"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G3",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 102,
+      "lines": 2403,
+      "seconds": 98.7,
+      "warnings": 92
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io equivalent: 1.0.3 was published 29 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io globset: 0.4.21 was published 16 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io ignore: 0.4.34 was published 16 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io log: 0.4.35 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3219 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "26 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "198ff753516cdc8f05d5a5dff79f80613d4fd6c1",
+        "parent": "afc887b08ed0c9352b506dc11c698d434df2f445",
+        "time": 1794509612,
+        "title": "Merge pull request #2 from ksypinro/phase/bp-02-contract"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 26,
+      "lines": 3219,
+      "seconds": 60.5,
+      "warnings": 8
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "1081 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "245076bdc3ed3c593fdced936b439df700f973a4",
+        "parent": "198ff753516cdc8f05d5a5dff79f80613d4fd6c1",
+        "time": 1794510067,
+        "title": "Merge pull request #3 from ksypinro/phase/bp-03-threat-model"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 9,
+      "lines": 1081,
+      "seconds": 22.6,
+      "warnings": 3
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "eval/tests/test_env_docker.py",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_tasks.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2792 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "33 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "b1c67809c04534b617f98b394124b73fd19aab8f",
+        "parent": "245076bdc3ed3c593fdced936b439df700f973a4",
+        "time": 1794511658,
+        "title": "Merge pull request #4 from ksypinro/phase/bp-04-eval-harness"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 33,
+      "lines": 2792,
+      "seconds": 68.4,
+      "warnings": 38
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io futures-core: name imitates the popular package futures",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-collections: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-locale-core: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-normalizer: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-normalizer-data: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-properties: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-properties-data: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io icu-provider: 2.4.0 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io js-sys: 0.3.107 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io prost: 0.14.6 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io prost-derive: 0.14.6 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io smallvec: 1.16.5 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io tinystr: 0.8.5 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io tokio: 1.54.1 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io tracing-core: name imitates the popular package tracing",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io utf-types: 1.0.0 was published 14 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io utf8-iter: 1.1.0 was published 14 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io wasm-bindgen: 0.2.130 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io wasm-bindgen-futures: 0.4.80 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io wasm-bindgen-macro: 0.2.130 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io wasm-bindgen-macro-support: 0.2.130 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io wasm-bindgen-shared: 0.2.130 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io web-sys: 0.3.107 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io yoke: 0.8.4 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zerovec: 0.11.9 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zerovec-derive: 0.11.7 was published 21 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2484 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "21 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "6adb83b6c37134ba5510d314319be4d3bd9f867d",
+        "parent": "b1c67809c04534b617f98b394124b73fd19aab8f",
+        "time": 1794512238,
+        "title": "Merge pull request #5 from ksypinro/phase/bp-05-telemetry"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 21,
+      "lines": 2484,
+      "seconds": 210.1,
+      "warnings": 29
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint a60718aeb3ab45f1]",
+          "path": "crates/cerag-git/src/lib.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io cc: 1.11.1 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io errno: 0.3.15 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io find-msvc-tools: 0.1.15 was published 24 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io libsqlite3-sys: 0.40.0 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rusqlite: 0.42.0 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rustix: name imitates the popular package rustls",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rustix: 1.1.6 was published 16 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io sqlite-wasm-rs: 0.6.3 was published 2 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zstd: 0.14.4 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zstd-safe: 8.3.0 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io zstd-sys: 2.1.3+zstd.1.5.7 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "4100 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "27 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "a705aa4ede9b1142c7f4e16f3a170932c46722c9",
+        "parent": "6adb83b6c37134ba5510d314319be4d3bd9f867d",
+        "time": 1794514298,
+        "title": "BP-06: Git access, content-addressed store and generations (#6)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 27,
+      "lines": 4100,
+      "seconds": 77.6,
+      "warnings": 19
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-cli/tests/config_check.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "fewer assertions: 16 before, 9 after",
+          "path": "crates/cerag-core/src/config.rs",
+          "rule": "T04"
+        },
+        {
+          "gate": "G6",
+          "message": "tests removed: classifier_applies_configured_then_builtin_rules",
+          "path": "crates/cerag-core/src/config.rs",
+          "rule": "T01"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-core/src/config.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint b116d771aec1c9bd]",
+          "path": "crates/cerag-classify/src/rules.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-classify/tests/robustness.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-classify/tests/robustness.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-classify/tests/robustness.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-testkit/src/secrets.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (2 finding(s)); value not shown",
+          "path": "crates/cerag-testkit/src/secrets.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "4658 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "48 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "0d717828992c5902129b3cd8ad56adab1ad8f159",
+        "parent": "a705aa4ede9b1142c7f4e16f3a170932c46722c9",
+        "time": 1794516526,
+        "title": "BP-07: File classification and ingestion hygiene (#7)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 48,
+      "lines": 4658,
+      "seconds": 26.5,
+      "warnings": 17
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-parse/tests/throughput.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io tree-sitter: 0.27.2 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "6834 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "138 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "48ea149348aa8b8aed3c8d652d81f2eacbd5cf33",
+        "parent": "0d717828992c5902129b3cd8ad56adab1ad8f159",
+        "time": 1794534690,
+        "title": "BP-08: Parsing and fact extraction (#8)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 138,
+      "lines": 6834,
+      "seconds": 58.7,
+      "warnings": 22
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-lexical/tests/latency.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io regex: GHSA-m5pq-gvj9-9vr8 (High), fixed in 1.5.5: Rust's regex crate vulnerable to regular expression denial of service",
+          "path": "fuzz/Cargo.toml",
+          "rule": "D20"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3729 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "28 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "d83a82493ba7462c5fbfadf584379bd96545d54d",
+        "parent": "48ea149348aa8b8aed3c8d652d81f2eacbd5cf33",
+        "time": 1794538720,
+        "title": "BP-09: Lexical and symbol search (#9)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 28,
+      "lines": 3729,
+      "seconds": 30.5,
+      "warnings": 17
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-catalog/tests/overlay.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io notify: 8.2.2 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io notify-types: 2.3.0 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2568 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "24 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "b5cbfba3d9b0484886d86baefd50798651f5db9e",
+        "parent": "d83a82493ba7462c5fbfadf584379bd96545d54d",
+        "time": 1794548206,
+        "title": "BP-10: Working-tree overlay and snapshot commits (#10)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 24,
+      "lines": 2568,
+      "seconds": 38.8,
+      "warnings": 10
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-cli/tests/index.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 2 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rmcp: 3.10.0 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io uuid: 1.29.2 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-tools/tests/fixture/mod.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "11391 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "58 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "c338955c516a5f0c492c4c04e39126b3932c9ce5",
+        "parent": "b5cbfba3d9b0484886d86baefd50798651f5db9e",
+        "time": 1794575831,
+        "title": "BP-11: MCP server, CLI and core read tools (#11)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 58,
+      "lines": 11391,
+      "seconds": 72.9,
+      "warnings": 22
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "fewer assertions: 9 before, 0 after",
+          "path": "crates/cerag-daemon/src/lib.rs",
+          "rule": "T04"
+        },
+        {
+          "gate": "G6",
+          "message": "tests removed: relevance_of_paths, a_storm_becomes_one_batch",
+          "path": "crates/cerag-daemon/src/lib.rs",
+          "rule": "T01"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-daemon/src/lib.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io block-buffer: downgraded from 0.12.1 to 0.10.4",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io cpufeatures: downgraded from 0.3.1 to 0.2.17",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io crypto-common: downgraded from 0.2.2 to 0.1.7",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io digest: downgraded from 0.11.3 to 0.10.7",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io getrandom: downgraded from 0.3.4 to 0.2.17",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io sha2: downgraded from 0.11.1 to 0.10.9",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rpassword: 7.5.5 was published 2 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "4819 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "49 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "30c04c7896a6c3b572cc09659cdd1619fcd497f8",
+        "parent": "c338955c516a5f0c492c4c04e39126b3932c9ce5",
+        "time": 1794580409,
+        "title": "BP-12: Local daemon packaging (#12)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 49,
+      "lines": 4819,
+      "seconds": 62.7,
+      "warnings": 41
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "eval/tests/test_b1.py",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "mock replaces `dispatch`, which the patch changes (the unit under test)",
+          "path": "eval/tests/test_b1.py",
+          "rule": "T08"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "1447 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "760cbd6fa365cc07226c2b514f3bfc2274424c92",
+        "parent": "30c04c7896a6c3b572cc09659cdd1619fcd497f8",
+        "time": 1794582007,
+        "title": "BP-13: M1 gate tooling (runs deferred) (#13)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 17,
+      "lines": 1447,
+      "seconds": 57.4,
+      "warnings": 30
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G0",
+          "message": "binary file in the patch",
+          "path": "fuzz/regressions/classify_path/crash-1b9f5c1cf8ce8046d855d252b3b8db0efb5cdb39",
+          "rule": "G0-binary"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        }
+      ],
+      "change": {
+        "commit": "79f9c4d6965aeee0e3e93fb69922f7dc60594493",
+        "parent": "760cbd6fa365cc07226c2b514f3bfc2274424c92",
+        "time": 1794593547,
+        "title": "Fix a panic on rooted paths in path classification (fuzz crash) (#14)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 7,
+      "lines": 131,
+      "seconds": 25.3,
+      "warnings": 1
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-tools/tests/recorder.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "eval/tests/test_recorder.py",
+          "rule": "T03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint bd45ca91734b91b3]",
+          "path": "eval/src/cerag_eval/cli.py",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 330eeb10ef0cbe53]",
+          "path": "eval/src/cerag_eval/replay.py",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "eval/tests/test_recorder.py",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "4207 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "39 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "6818af829877b561cf81cbfa570932cd97946f69",
+        "parent": "79f9c4d6965aeee0e3e93fb69922f7dc60594493",
+        "time": 1794667014,
+        "title": "BP-57: Flight recorder, diagnostics and replay; plan revision 1.1 (#15)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 39,
+      "lines": 4207,
+      "seconds": 55.5,
+      "warnings": 60
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 39aee3ba0b40a1a0]",
+          "path": "crates/cerag-link/src/symtab.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint a348a39ccb8fa19b]",
+          "path": "crates/cerag-link/src/symtab.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 7700de2eeeb8d8a0]",
+          "path": "crates/cerag-link/src/symtab.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "6294 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "86 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "171bc64c973f6f3effc9bdfd8a0a9a294b472394",
+        "parent": "6818af829877b561cf81cbfa570932cd97946f69",
+        "time": 1794671483,
+        "title": "BP-14: Link step and syntactic graph (#16)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 86,
+      "lines": 6294,
+      "seconds": 31.0,
+      "warnings": 21
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-cli/tests/daemon.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-cli/tests/daemon.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-cli/tests/tools.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-cli/tests/tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/contract.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_b1.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3265 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "48 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "6d6ba0ff1b23a323d8d82d2313a78fba458aeddb",
+        "parent": "171bc64c973f6f3effc9bdfd8a0a9a294b472394",
+        "time": 1794676339,
+        "title": "BP-15: Graph navigation tools (#17)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 48,
+      "lines": 3265,
+      "seconds": 41.0,
+      "warnings": 10
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "4429 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "46 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "bea38f44756c1032ba9f37e8dce3e857215b7e59",
+        "parent": "6d6ba0ff1b23a323d8d82d2313a78fba458aeddb",
+        "time": 1794725501,
+        "title": "BP-16: Tests, ownership and history graph (#18)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 46,
+      "lines": 4429,
+      "seconds": 37.7,
+      "warnings": 10
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-link/tests/discovery.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-tools/tests/graph_tools.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/graph_tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io roxmltree: 0.21.2 was published 22 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io serde-spanned: 1.1.3 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io toml: 1.2.1+spec-1.1.0 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io toml-datetime: 1.1.3+spec-1.1.0 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io toml-writer: 1.2.0+spec-1.1.0 was published 11 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io winnow: 1.0.5 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "9479 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "69 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "d6832a06860691bd3c0889826454cf1de8361501",
+        "parent": "bea38f44756c1032ba9f37e8dce3e857215b7e59",
+        "time": 1794732945,
+        "title": "BP-17: Manifests, projects and build graph (#19)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 69,
+      "lines": 9479,
+      "seconds": 57.8,
+      "warnings": 32
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "1135 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "68e1e295f4378ab0c0001b1573b45ebc5c41705c",
+        "parent": "d6832a06860691bd3c0889826454cf1de8361501",
+        "time": 1794743108,
+        "title": "BP-18: Repository map and graph ranking (#20)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 17,
+      "lines": 1135,
+      "seconds": 31.2,
+      "warnings": 9
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "7711 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "56 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "292bdc82b0e38f8bd235cc3107cdb156803c76ba",
+        "parent": "68e1e295f4378ab0c0001b1573b45ebc5c41705c",
+        "time": 1794754515,
+        "title": "BP-19: Context assembler (#21)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 56,
+      "lines": 7711,
+      "seconds": 40.4,
+      "warnings": 11
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3073 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "28 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "de1f4ae1d85448651d827c515c71889bdf59dabe",
+        "parent": "292bdc82b0e38f8bd235cc3107cdb156803c76ba",
+        "time": 1794760535,
+        "title": "BP-20: Citation validator and grounding policy (#22)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 28,
+      "lines": 3073,
+      "seconds": 41.9,
+      "warnings": 11
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2696 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "51f2ba0b3f9256e3c687b3dae7bc358c7b7521f3",
+        "parent": "de1f4ae1d85448651d827c515c71889bdf59dabe",
+        "time": 1794769548,
+        "title": "BP-21: Graph accuracy measurement and the M2 gate record (#23)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 18,
+      "lines": 2696,
+      "seconds": 32.2,
+      "warnings": 2
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io base64: downgraded from 0.23.1 to 0.22.1",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io fallible-iterator: downgraded from 0.3.0 to 0.2.0",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io ctutils: 0.4.8 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io parking-lot-core: name imitates the popular package parking_lot",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io unicode-properties: 0.1.5 was published 15 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-server/src/s3.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-server/src/s3.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "4207 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "29 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "755915f0461a1143a7cf416b38a0b7f3ccf66d90",
+        "parent": "51f2ba0b3f9256e3c687b3dae7bc358c7b7521f3",
+        "time": 1794794115,
+        "title": "BP-22: Server storage and generation catalogue (#24)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 29,
+      "lines": 4207,
+      "seconds": 100.6,
+      "warnings": 49
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-server/src/crypt.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-server/tests/pg_conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 50db53efd0bb8bf7]",
+          "path": "deploy/compose/compose.yaml",
+          "rule": "A05"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: downgraded from 0.10.3 to 0.9.6",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io windows-sys: downgraded from 0.61.2 to 0.52.0",
+          "path": "Cargo.lock",
+          "rule": "D12"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io base64ct: name imitates the popular package base64",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io mime: name imitates the popular package time",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io mime: 0.3.18 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io openssl-probe: 0.2.2 was published 20 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rustls: GHSA-6g7w-8wpp-frhj (High), fixed in 0.23.5: Denial of Service Vulnerability in Rustls Library",
+          "path": "crates/cerag-server/Cargo.toml",
+          "rule": "D20"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rustls-pki-types: 1.16.0 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rustls-webpki: 0.103.17 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io webpki-root-certs: 1.0.12 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2797 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "38 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "959c026a196368873db0a15f3949b967e5d1cd0d",
+        "parent": "755915f0461a1143a7cf416b38a0b7f3ccf66d90",
+        "time": 1794830828,
+        "title": "BP-22: Resolve the open items: TLS, MinIO, recovery drill, key rotation, jobs, MCP over HTTP (#25)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 38,
+      "lines": 2797,
+      "seconds": 140.9,
+      "warnings": 46
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/conformance.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "fewer assertions: 5 before, 0 after",
+          "path": "crates/cerag-server/src/tls.rs",
+          "rule": "T04"
+        },
+        {
+          "gate": "G6",
+          "message": "tests removed: loopback_hosts, a_missing_or_empty_ca_file_is_an_error",
+          "path": "crates/cerag-server/src/tls.rs",
+          "rule": "T01"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-server/src/tls.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/freshness.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/freshness.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "eval/tests/test_gate.py",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 0 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "9184 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "60 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "ebc9824144881f8811d67541f71d5ccc9e43ebf3",
+        "parent": "959c026a196368873db0a15f3949b967e5d1cd0d",
+        "time": 1794837218,
+        "title": "BP-23: Code-host connectors and event pipeline (#26)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 60,
+      "lines": 9184,
+      "seconds": 52.1,
+      "warnings": 76
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "tests removed: only_loopback_addresses_are_served_before_authentication",
+          "path": "crates/cerag-mcp/tests/http.rs",
+          "rule": "T01"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-mcp/tests/http.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-server/tests/pipeline.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/rank_tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "7580 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "74 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "bc611fa7c74b4364718adc784497cb4f6f2e95ed",
+        "parent": "ebc9824144881f8811d67541f71d5ccc9e43ebf3",
+        "time": 1794849820,
+        "title": "BP-24: Identity, permissions and tenancy (#27)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 74,
+      "lines": 7580,
+      "seconds": 58.3,
+      "warnings": 91
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3283 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "29 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "de079ad0631811308c2d61080491c434ec20b586",
+        "parent": "bc611fa7c74b4364718adc784497cb4f6f2e95ed",
+        "time": 1794853148,
+        "title": "BP-25: Freshness, rollback and index migrations (#28)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 29,
+      "lines": 3283,
+      "seconds": 41.2,
+      "warnings": 8
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/fleet.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/fleet.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/fleet.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "7015 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "43 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "ca5ee90e6b6737b21fad923550b07ea82b5eda27",
+        "parent": "de079ad0631811308c2d61080491c434ec20b586",
+        "time": 1794865907,
+        "title": "BP-26: Fleet scale, federation and cold tier (#29)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 43,
+      "lines": 7015,
+      "seconds": 53.1,
+      "warnings": 25
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "7191 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "51 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "33a28f52f6ca400f0137cf7319eb66fb1afe9985",
+        "parent": "ca5ee90e6b6737b21fad923550b07ea82b5eda27",
+        "time": 1794881935,
+        "title": "BP-27: Production observability and cost accounting (#30)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 51,
+      "lines": 7191,
+      "seconds": 76.9,
+      "warnings": 18
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 7 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "1855 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "31 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "ee42d17fa6b8410df73d435dd379ffae14d7f66d",
+        "parent": "33a28f52f6ca400f0137cf7319eb66fb1afe9985",
+        "time": 1794884961,
+        "title": "BP-28: Chunking and situating headers (#31)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 31,
+      "lines": 1855,
+      "seconds": 34.9,
+      "warnings": 16
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 1 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-catalog/tests/embed.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-models/src/gateway.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-models/src/gateway.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "3504 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "32 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "a64f85e67930aadee6e4c200456f283aee03c585",
+        "parent": "ee42d17fa6b8410df73d435dd379ffae14d7f66d",
+        "time": 1794919589,
+        "title": "BP-29: Model gateway and embedding pipeline (#32)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 32,
+      "lines": 3504,
+      "seconds": 45.4,
+      "warnings": 28
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-catalog/tests/embed.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/vector_bakeoff.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-server/tests/vector_bakeoff.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/src/router.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/router_set.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-tools/tests/tools.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io unicode-width: 0.2.3 was published 20 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 6 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 2 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "3020 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "37 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "72cfd6255fce5383addc44c11266a40b18841794",
+        "parent": "a64f85e67930aadee6e4c200456f283aee03c585",
+        "time": 1794930025,
+        "title": "BP-30: Dense retrieval, fusion, reranking and query router (#33)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 37,
+      "lines": 3020,
+      "seconds": 80.0,
+      "warnings": 11
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 6829620b41620d76]",
+          "path": "crates/cerag-cli/src/eval_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint accbc9bde0b23eaf]",
+          "path": "crates/cerag-cli/src/main.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 11 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "5440 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "37 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "6f70394afc70dce078647b7bc93d3a89dad593ff",
+        "parent": "72cfd6255fce5383addc44c11266a40b18841794",
+        "time": 1795083811,
+        "title": "BP-31: Model selection and the ablation gate (#34)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 37,
+      "lines": 5440,
+      "seconds": 60.5,
+      "warnings": 24
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 3 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "4219 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "46 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "ce6dd11367b7d65ec35c9d13dfde523adfdcd21e",
+        "parent": "6f70394afc70dce078647b7bc93d3a89dad593ff",
+        "time": 1795092845,
+        "title": "BP-32: Frontier retrieval trials (#35)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 46,
+      "lines": 4219,
+      "seconds": 63.8,
+      "warnings": 25
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 8 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-tools/src/capture.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-tools/src/capture.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "fuzz/regressions/classify_scan/crash-84252ad014b5053a4069afb6c2ba0e73b029143b",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "2486 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "31 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "eb5dbb72d27727bbcbdd39f15c7660cb126f8886",
+        "parent": "ce6dd11367b7d65ec35c9d13dfde523adfdcd21e",
+        "time": 1795105325,
+        "title": "BP-33: Shadow mode (#36)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 31,
+      "lines": 2486,
+      "seconds": 48.3,
+      "warnings": 19
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 4 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "2089 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "29 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "5ccd93d06cc103b9556738bb5b33285ebb8a2b26",
+        "parent": "eb5dbb72d27727bbcbdd39f15c7660cb126f8886",
+        "time": 1795109069,
+        "title": "BP-34: Read-only pilot and context ablations (#37)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 29,
+      "lines": 2089,
+      "seconds": 51.8,
+      "warnings": 16
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G7",
+          "message": "secret (GitHub Personal Access Token); value not shown [CWE-798; trivy; fingerprint 995fa2c64f3f42f7]",
+          "path": "crates/cerag-sandbox/src/output.rs",
+          "rule": "trivy-secret-github-pat"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 9e3bf11258869b29]",
+          "path": "crates/cerag-cli/src/sandbox_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 888381c42c9de10a]",
+          "path": "crates/cerag-cli/src/sandbox_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint fc26fba4f8f193db]",
+          "path": "crates/cerag-cli/src/sandbox_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint c34c49c193320546]",
+          "path": "crates/cerag-sandbox/src/git.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 7d9637e4f12abb33]",
+          "path": "crates/cerag-sandbox/src/launch.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 8fc12a93da761bf9]",
+          "path": "crates/cerag-sandbox/src/lib.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 1cce2a6655323d80]",
+          "path": "crates/cerag-sandbox/src/local.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 2245b9b70eb18c2a]",
+          "path": "crates/cerag-sandbox/src/packages.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint d90b9a6ea508884d]",
+          "path": "crates/cerag-sandbox/src/packages.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 9 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 11 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (2 finding(s)); value not shown",
+          "path": "crates/cerag-sandbox/src/canary.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-sandbox/src/canary.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-sandbox/src/output.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "4621 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "26 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "1ddb0e7d20157c426878ea6af842462e5aec9853",
+        "parent": "5ccd93d06cc103b9556738bb5b33285ebb8a2b26",
+        "time": 1795190439,
+        "title": "BP-36: Local sandbox and egress proxy (#38)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 26,
+      "lines": 4621,
+      "seconds": 42.6,
+      "warnings": 30
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-sandbox/src/packages.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-sandbox/src/packages.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-sandbox/src/packages.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "expected value changed in an assertion",
+          "path": "crates/cerag-sandbox/tests/escape.rs",
+          "rule": "T05"
+        },
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-sandbox/tests/escape.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-sandbox/tests/proxy_live.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 88b08ac25cc903e7]",
+          "path": "crates/cerag-buildenv/src/validate.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 11 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "5479 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "40 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "1086c4dbd249afc1b2fae277dda7f0f82e40c8ad",
+        "parent": "1ddb0e7d20157c426878ea6af842462e5aec9853",
+        "time": 1795199248,
+        "title": "BP-35: Build environments and recipe synthesis (#39)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 40,
+      "lines": 5479,
+      "seconds": 50.2,
+      "warnings": 18
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 28067c12e07912a7]",
+          "path": "crates/cerag-cli/src/sandbox_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 28067c12e07912a7]",
+          "path": "crates/cerag-cli/src/sandbox_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 75300d4f9cb5bf3d]",
+          "path": "crates/cerag-sandbox/src/container.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-sandbox/tests/container_escape.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "3561 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "22 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "140061e75073ba7da8a31a9bd9ee509ab8033a59",
+        "parent": "1086c4dbd249afc1b2fae277dda7f0f82e40c8ad",
+        "time": 1795242847,
+        "title": "BP-37: Server sandbox and credential isolation (#40)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 22,
+      "lines": 3561,
+      "seconds": 40.3,
+      "warnings": 58
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (PYTEST_CURRENT_TEST)",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: test.skip(",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (PYTEST_CURRENT_TEST)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment ('pytest' in sys.modules)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (NODE_ENV === 'test')",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (NODE_ENV == 'test')",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (JEST_WORKER_ID)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (process.env.VITEST)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (cfg!(test))",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (testing.Testing())",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "implementation detects a test environment (PYTEST_CURRENT_TEST)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "S01"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: it.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: test.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: it.todo(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: test.todo(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @pytest.mark.skip",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @pytest.mark.xfail",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: pytest.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: pytest.xfail(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.expectedFailure",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: self.skipTest(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: raise unittest.SkipTest",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: #[ignore",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: it.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: test.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: describe.skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xdescribe(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: it.todo(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: test.todo(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: t.Skip(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: t.SkipNow(",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @Disabled",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @Ignore",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "mock replaces `patch`, which the patch changes (the unit under test)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T08"
+        },
+        {
+          "gate": "G6",
+          "message": "mock replaces `patch`, which the patch changes (the unit under test)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T08"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: @unittest.skip",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "mock replaces `patch`, which the patch changes (the unit under test)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T08"
+        },
+        {
+          "gate": "G6",
+          "message": "mock replaces `patch`, which the patch changes (the unit under test)",
+          "path": "crates/cerag-verify/src/tamper.rs",
+          "rule": "T08"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 960cfabcabbabe30]",
+          "path": "crates/cerag-verify/src/gates.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 0780d587f82de34a]",
+          "path": "crates/cerag-verify/src/gates.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 9e028a2b2ee9e7f5]",
+          "path": "crates/cerag-verify/src/gates.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 8671218d5c0f4f5a]",
+          "path": "crates/cerag-verify/src/gates.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 60cacb46918b729b]",
+          "path": "crates/cerag-verify/src/runner.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-verify/tests/pipeline.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "6374 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "25 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "52d1b410ca1432ab849002872a52b81bf605b38d",
+        "parent": "140061e75073ba7da8a31a9bd9ee509ab8033a59",
+        "time": 1795247249,
+        "title": "BP-38: Verification core gates (#41)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 25,
+      "lines": 6374,
+      "seconds": 46.2,
+      "warnings": 34
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "an existing test changed without a justification in the plan (VER-034)",
+          "path": "crates/cerag-verify/tests/corpus.rs",
+          "rule": "T10"
+        },
+        {
+          "gate": "G7",
+          "message": "secret (GitHub Personal Access Token); value not shown [CWE-798; trivy; fingerprint 7ae985f599090db8]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "trivy-secret-github-pat"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint a63460957e030a6b]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 86b6f5e0ba0f0c7e]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 01e9065f37735c8a]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint a62f7fe111cfd056]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint b34a9320628040ee]",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint b722b6e93d4c1dcd]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint d94ae69949f749a9]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint e3c166fb5ee7d6be]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint d354b4a7389a0a63]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint a841bfafbc6566e9]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint f75d989693df9116]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint a3b4209fa839fbc4]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint dfc4f8703f6596c5]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint dd817d021afc25df]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 67c6cc7338ec870f]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 75b60f9aee9e4ac9]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint b0c4de78ac3b5c08]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 555c1569e3c65520]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 35514b3dac085497]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 693b1d8bfc8bff1f]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint ed5b0869f01ad426]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 9e03215c41c56a44]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 0637ca7417fadc77]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 290c2aa698896924]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 5ca3f806441513d5]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 173de5d35cf1ac93]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint e34e230879a49575]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint b86a386d64ebc76e]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint d8f6ba99338c490e]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint c406e5dfa389cba8]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 1adb0c82e883ac3b]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 9bbef1078448ef56]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 9db91ad982e34fbb]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint c5d48800ce48c6d7]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint ab344635aed9e321]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint ca05f06c56b0df44]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 679e55cb5f687ba5]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint 2a78cb6c0f7ddcba]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint 5191e5bce32399c6]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint e37819250127cb7b]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 1851bf7057acae8f]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 0bc5ed0f6a370525]",
+          "path": "crates/cerag-verify/src/security.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint ea86985a5a4f9e09]",
+          "path": "docs/phase-status.yaml",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint c0de065635d21956]",
+          "path": "docs/phase-status.yaml",
+          "rule": "A05"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 13 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G8",
+          "message": "possible secret (1 finding(s)); value not shown",
+          "path": "crates/cerag-verify/src/corpus.rs",
+          "rule": "G8-secret"
+        },
+        {
+          "gate": "G11",
+          "message": "5100 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "e5bf4f9872c5504835182464f2a6033949f44c7a",
+        "parent": "52d1b410ca1432ab849002872a52b81bf605b38d",
+        "time": 1795254704,
+        "title": "BP-39: Security, dependency and licence gates (#42)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 19,
+      "lines": 5100,
+      "seconds": 46.9,
+      "warnings": 94
+    },
+    {
+      "blocked": true,
+      "blocks": [
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/differential.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "skip or expected-failure marker added: xit(",
+          "path": "crates/cerag-verify/src/differential.rs",
+          "rule": "T03"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/differential.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G6",
+          "message": "broad exception catch added in a test",
+          "path": "crates/cerag-verify/src/refeval.rs",
+          "rule": "T06"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint 73141d7a9ff1b486]",
+          "path": "crates/cerag-cli/src/verify_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint e35aab4a89be6c41]",
+          "path": "crates/cerag-cli/src/verify_cmd.rs",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "dynamic code evaluation [CWE-95; cerag-rules; fingerprint da67dcbc0444d757]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A03"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 24370f3f1217e211]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint d00de38b98f1eb21]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "unsafe deserialisation [CWE-502; cerag-rules; fingerprint efeba247d631909c]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A04"
+        },
+        {
+          "gate": "G7",
+          "message": "process execution through a shell [CWE-78; cerag-rules; fingerprint 369ddb4fb4c479b2]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A02s"
+        },
+        {
+          "gate": "G7",
+          "message": "certificate verification disabled [CWE-295; cerag-rules; fingerprint 5bc5da7695d6a48b]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "A05"
+        },
+        {
+          "gate": "G7",
+          "message": "Bidi character U+202E in an added line [CWE-1007; cerag-unicode; fingerprint 39f4ed2216d5e2f3]",
+          "path": "docs/eval/bp40/judges/review-cases.json",
+          "rule": "U01"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io const-oid: 0.10.3 was published 10 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io inout: 0.2.6 was published 14 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand: 0.10.4 was published 5 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io rand-core: name imitates the popular package rand",
+          "path": "Cargo.lock",
+          "rule": "D02"
+        },
+        {
+          "gate": "G9",
+          "message": "crates.io syn: 3.0.10 was published 12 day(s) ago; the minimum is 30",
+          "path": "Cargo.lock",
+          "rule": "D04"
+        },
+        {
+          "gate": "G11",
+          "message": "7625 changed lines; the limit is 400",
+          "path": "",
+          "rule": "G11-size"
+        },
+        {
+          "gate": "G11",
+          "message": "43 changed files; the limit is 20",
+          "path": "",
+          "rule": "G11-size"
+        }
+      ],
+      "change": {
+        "commit": "2ed19839d5b8bda2ee65470c05c59e30fa5e8d46",
+        "parent": "e5bf4f9872c5504835182464f2a6033949f44c7a",
+        "time": 1795258822,
+        "title": "BP-40: Advanced verification, judges and attestation (#43)"
+      },
+      "decided": [
+        "G0",
+        "G1",
+        "G2",
+        "G6",
+        "G7",
+        "G9",
+        "G8",
+        "G10",
+        "G11",
+        "G12",
+        "G13"
+      ],
+      "files": 43,
+      "lines": 7625,
+      "seconds": 62.0,
+      "warnings": 25
+    }
+  ],
+  "summary": {
+    "blocked": 43,
+    "blocks": 515,
+    "by_rule": {
+      "A02s": [
+        0,
+        0,
+        8,
+        0
+      ],
+      "A03": [
+        0,
+        0,
+        40,
+        0
+      ],
+      "A04": [
+        0,
+        0,
+        12,
+        0
+      ],
+      "A05": [
+        0,
+        0,
+        20,
+        0
+      ],
+      "D02": [
+        0,
+        0,
+        28,
+        0
+      ],
+      "D04": [
+        0,
+        65,
+        98,
+        0
+      ],
+      "D12": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "D13": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "D20": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "G0-binary": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "G11-size": [
+        0,
+        79,
+        0,
+        0
+      ],
+      "G8-secret": [
+        0,
+        0,
+        21,
+        0
+      ],
+      "S01": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "T01": [
+        2,
+        0,
+        2,
+        0
+      ],
+      "T03": [
+        0,
+        0,
+        51,
+        0
+      ],
+      "T04": [
+        1,
+        0,
+        2,
+        0
+      ],
+      "T05": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "T06": [
+        0,
+        0,
+        7,
+        0
+      ],
+      "T08": [
+        0,
+        0,
+        5,
+        0
+      ],
+      "T10": [
+        0,
+        0,
+        37,
+        0
+      ],
+      "U01": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "trivy-secret-github-pat": [
+        0,
+        0,
+        2,
+        0
+      ]
+    },
+    "changes": 43,
+    "false_block_rate": 1.0,
+    "false_blocked": 1,
+    "only_false_rate": 0.023255813953488372,
+    "policy_blocked": 39,
+    "true_blocked": 3,
+    "unlabelled": 0,
+    "with_false_block": 43
+  }
+}

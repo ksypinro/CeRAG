@@ -37,6 +37,21 @@ pub trait Runner {
     fn describe(&self) -> String;
 }
 
+/// Runs nothing: every command is refused, so the gates that execute report "not verified" and
+/// only the static gates decide (BP-41's replay of history).
+#[derive(Debug, Default)]
+pub struct StaticRunner;
+
+impl Runner for StaticRunner {
+    fn run(&mut self, _: &Path, _: &str) -> Result<Output, String> {
+        Err("static verification: commands are not run".into())
+    }
+
+    fn describe(&self) -> String {
+        "static (no commands run)".into()
+    }
+}
+
 /// A new sandbox per command.
 pub struct SandboxRunner {
     driver: Box<dyn SandboxDriver>,

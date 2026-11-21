@@ -33,6 +33,7 @@ pub mod judges;
 pub mod mutation;
 pub mod patch;
 pub mod refeval;
+pub mod replay;
 pub mod report;
 pub mod runner;
 pub mod scope;

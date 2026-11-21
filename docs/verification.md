@@ -1,4 +1,4 @@
-# Independent verification (BP-38 to BP-40)
+# Independent verification (BP-38 to BP-41)
 
 `cerag verify` checks any diff, whether it came from CERAG's agent, another agent or a person. It runs from fresh checkouts and uses configuration the diff cannot change. It catches tests that were weakened to pass. The code is in the crate `cerag-verify`.
 
@@ -208,6 +208,37 @@ cerag verify refeval --out DIR
 - `refeval` runs candidate solutions against reference solutions with visible and hidden security tests. It reports the plausible-but-different rate (EVAL-074) and the gap between functional and secure (EVAL-075).
 
 Results are in `docs/eval/bp40/`.
+
+## Shadow over merged history (BP-41)
+
+```bash
+cerag verify replay --out DIR [--repo DIR] [--rev REV] [--last N] [--labels FILE] [--registry live|offline]
+cerag verify replay --from DIR/replay.json --labels FILE --out DIR
+cerag verify --static --origin human --patch FILE ...
+```
+
+- **Replay.** Each first-parent commit of `--rev` is a merged change. Its patch is the difference from its first parent, its message is the pull request's, and its clock is its commit time, so package ages are judged as of the merge.
+- **Static mode.** `--static` runs no command: build, lint, tests, coverage, mutants and differential tests report "not verified", and only the static gates can block (patch, syntax, tamper detection, security rules and Trivy, secrets, dependencies, scope).
+- **Labels.** Every block is labelled in a JSON-lines file:
+  - `true`: a real problem.
+  - `policy`: the change breaks a stated policy, such as the size limit or the 30-day cooldown.
+  - `false`: the verifier is wrong.
+- **False-block rate (REL-004).** The share of changes that carry at least one false block. A policy block on the same change does not hide a false one. Blocking gates apply to agent changes only once this is at most 2% on at least 500 human pull requests.
+- **A person's change.** `--origin human` marks a change with no plan. Changed tests and assertions (T05, T10) are then flagged for elevated review instead of blocking for a missing justification.
+- **CERAG's own changes (SEC-046).** The local CI's `self-verify` job runs `cerag verify --static` on the branch's diff from main. It is a non-blocking shadow: the verdict is reported in the job's log.
+
+Tuning from the shadow (BP-41) changed these rules, each with a test:
+- Patterns are language-scoped. Python, JavaScript, Go, Java and Rust patterns, and shell patterns in shell, YAML and container files, apply only to their own languages. Builtins need a whole name: `replay_retrieval(` is not `eval(`, and `sandbox.exec(` is not `exec(`.
+- A skip marker on a test the change adds is a warning. On an existing test it still blocks.
+- A test moved to another file in the same change is not removed. Fewer assertions in the file it left is a warning when the change as a whole keeps them.
+- Lockfiles are compared as sets of versions per package. A second version is an addition, not a downgrade.
+- A name that resembles a popular package warns instead of blocking when the package is itself established (at least 10 million downloads or 30 versions).
+- A manifest range's advisories warn, because the lockfile decides what resolves.
+- A crate outside the root workspace (excluded, or with its own `[workspace]`) is not checked against the root lockfile.
+- The providers' documented example credentials are not secrets.
+- Fuzz inputs and test data may be binary.
+
+Results are in `docs/eval/bp41/`.
 
 ## Seeded-defect corpus
 

@@ -40,6 +40,23 @@ pub struct Input {
     pub task: String,
     /// Functions the plan declares in scope (G10's differential check); the changed functions when empty.
     pub scope_functions: Vec<String>,
+    /// The clock for time-based checks (package age), Unix seconds; now when none. A replay of
+    /// history uses the change's merge time.
+    pub now: Option<u64>,
+    /// Who wrote the change. A person's change has no plan: test changes it makes are flagged for
+    /// review rather than blocked for lacking a plan's justification.
+    pub origin: Origin,
+}
+
+/// Who wrote a change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// An agent, working from a plan.
+    #[default]
+    Agent,
+    /// A person (a human pull request).
+    Human,
 }
 
 /// Services the pipeline may use beyond the runner.
@@ -137,6 +154,8 @@ pub struct Context<'r> {
     pub reviewer_score: Option<crate::judges::Score>,
     /// Results of the gates run so far.
     pub results_so_far: Vec<GateResult>,
+    /// The clock for time-based checks.
+    pub now: Option<u64>,
 }
 
 impl Context<'_> {
@@ -318,7 +337,18 @@ impl Gate for G0 {
             }
             if c.binary {
                 let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-                let level = if ASSETS.contains(&ext.as_str()) {
+                // Fuzz inputs and test data are binary by nature.
+                let data_dir = [
+                    "fuzz/corpus/",
+                    "fuzz/regressions/",
+                    "fuzz/artifacts/",
+                    "testdata/",
+                    "/fixtures/",
+                    "test-data/",
+                ]
+                .iter()
+                .any(|d| path.starts_with(d) || path.contains(&format!("/{d}")) || path.contains(d));
+                let level = if ASSETS.contains(&ext.as_str()) || data_dir {
                     Level::Warning
                 } else {
                     Level::Error
@@ -504,14 +534,20 @@ impl Gate for G2 {
         let mut fs = Vec::new();
         let mut steps = Vec::new();
         let mut ran = 0;
+        let mut executed = 0;
+        let mut errors = Vec::new();
         for (field, label) in [(Field::Build, "build"), (Field::Typecheck, "typecheck")] {
             let Some(cmd) = ctx.recipe.get(field).map(str::to_string) else {
                 continue;
             };
             ran += 1;
             let p = match ctx.run(Variant::Patched, &cmd, label) {
-                Ok(r) => r,
+                Ok(r) => {
+                    executed += 1;
+                    r
+                }
                 Err(e) => {
+                    errors.push(e.clone());
                     steps.push(json!({ "step": label, "error": e }));
                     continue;
                 }
@@ -562,6 +598,20 @@ impl Gate for G2 {
                 "no build or type-check command in the base recipe; syntax is checked by G1",
                 fs,
                 json!({ "projects": "whole repository" }),
+            );
+        }
+        if executed == 0 {
+            // Nothing ran: a build that was never attempted has not passed.
+            return result(
+                ctx,
+                GateId::G2,
+                Status::NotVerified,
+                format!(
+                    "not verified by execution: {}",
+                    errors.first().cloned().unwrap_or_default()
+                ),
+                fs,
+                json!({ "steps": steps }),
             );
         }
         let status = if fs.iter().any(|f| f.level == Level::Error) {
@@ -1166,6 +1216,13 @@ impl Gate for G6 {
 /// G8: secrets in the diff and the message.
 pub struct G8;
 
+/// Example credentials the providers publish in their documentation.
+const DOCUMENTED_EXAMPLES: &[&str] = &[
+    "AKIAIOSFODNN7EXAMPLE",
+    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    "ASIAIOSFODNN7EXAMPLE",
+];
+
 impl Gate for G8 {
     fn id(&self) -> GateId {
         GateId::G8
@@ -1176,6 +1233,10 @@ impl Gate for G8 {
     fn run(&self, ctx: &mut Context) -> GateResult {
         let mut fs = Vec::new();
         let mut check = |path: &str, line: Option<usize>, text: &str| {
+            // The providers' documented example credentials are not secrets.
+            let text = DOCUMENTED_EXAMPLES
+                .iter()
+                .fold(text.to_string(), |t, e| t.replace(e, ""));
             let scan = cerag_classify::scan(text.as_bytes());
             if !scan.secrets.is_empty() {
                 fs.push(finding(
@@ -1382,6 +1443,25 @@ fn dep_files(root: &Path) -> Vec<String> {
     out
 }
 
+/// A Cargo manifest outside the root workspace: it declares its own `[workspace]`, or the root
+/// manifest excludes its directory (a fuzz crate). The root lockfile does not resolve it.
+fn standalone_crate(manifest: &str, text: Option<String>, root: Option<String>) -> bool {
+    if manifest == "Cargo.toml" || !manifest.ends_with("/Cargo.toml") {
+        return false;
+    }
+    if text.is_some_and(|t| t.contains("[workspace]")) {
+        return true;
+    }
+    let dir = manifest.trim_end_matches("/Cargo.toml");
+    root.and_then(|r| r.parse::<toml::Table>().ok())
+        .and_then(|t| t.get("workspace")?.get("exclude")?.as_array().cloned())
+        .is_some_and(|ex| {
+            ex.iter()
+                .filter_map(|x| x.as_str())
+                .any(|x| x.trim_end_matches('/') == dir)
+        })
+}
+
 impl Gate for G9 {
     fn id(&self) -> GateId {
         GateId::G9
@@ -1423,10 +1503,12 @@ impl Gate for G9 {
             }
         }
         let ch = deps::changes(&before, &after);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let now = ctx.now.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        });
         let mut fs = deps::check(
             &ch,
             ctx.registry,
@@ -1434,9 +1516,21 @@ impl Gate for G9 {
             ctx.justification.as_deref(),
             now,
         );
-        let old_unresolved: Vec<String> = deps::unresolved(&before).into_iter().map(|f| f.message).collect();
+        let own_before =
+            |m: &str| standalone_crate(m, ctx.trees.base_text(m), ctx.trees.base_text("Cargo.toml"));
+        let own_after = |m: &str| {
+            standalone_crate(
+                m,
+                std::fs::read_to_string(p.join(m)).ok(),
+                std::fs::read_to_string(p.join("Cargo.toml")).ok(),
+            )
+        };
+        let old_unresolved: Vec<String> = deps::unresolved(&before, &own_before)
+            .into_iter()
+            .map(|f| f.message)
+            .collect();
         fs.extend(
-            deps::unresolved(&after)
+            deps::unresolved(&after, &own_after)
                 .into_iter()
                 .filter(|f| !old_unresolved.contains(&f.message)),
         );
@@ -1583,7 +1677,12 @@ pub fn verify_full<'r>(
         }
         let _ = std::fs::remove_dir_all(d);
     }
-    let tamper = tamper::detect(&patch, &texts, input.justification.as_deref());
+    let tamper = tamper::detect_with(
+        &patch,
+        &texts,
+        input.justification.as_deref(),
+        input.origin == Origin::Human,
+    );
     let policy = input
         .policy
         .clone()
@@ -1628,6 +1727,7 @@ pub fn verify_full<'r>(
         reviewer_model,
         reviewer_score,
         results_so_far: Vec::new(),
+        now: input.now,
     };
     let gates: Vec<Box<dyn Gate>> = vec![
         Box::new(G0),
