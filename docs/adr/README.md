@@ -35,3 +35,4 @@ Every technology choice in `implementation-plan.md` Section 5.3 and every open d
 | [0017](0017-link-step.md) | The link step: syntactic resolution with tiers, memoised queries with early cutoff | Accepted |
 | [0018](0018-vector-store.md) | Vector store: in-house int8 scan with rescoring, usearch HNSW above 500,000 vectors, pgvector for servers | Accepted |
 | [0019](0019-local-sandbox.md) | Local sandbox: our own Rust drivers on Seatbelt and bubblewrap, following Anthropic's sandbox runtime | Accepted |
+| [0020](0020-server-sandbox.md) | Server sandbox: Firecracker microVMs with the jailer, gVisor without KVM, hardened containers in development | Accepted |

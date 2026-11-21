@@ -361,6 +361,7 @@ dependencies = [
  "cerag-vector",
  "ignore",
  "regex",
+ "reqwest",
  "rustix",
  "serde",
  "serde_json",
@@ -588,6 +589,7 @@ name = "cerag-sandbox"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cerag-authz",
  "cerag-classify",
  "cerag-core",
  "rustix",

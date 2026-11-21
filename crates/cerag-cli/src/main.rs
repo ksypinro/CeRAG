@@ -203,7 +203,7 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  tools to scripts over a local socket, or run a script in the sandbox with only
                  that socket (TOOL-061, SEC-086)
   sandbox run --workspace DIR [--allow DOMAIN,...] [--timeout SECS] [--memory MB] -- COMMAND
-  sandbox check
+  sandbox check | mirror --cache DIR | image build|scan | warm-start --image IMAGE
   buildenv detect | validate [--offline] [--synthesize] [--snapshot] | status [--repo DIR]
   buildenv faults --out FILE | eval --case NAME:LANGUAGE:KIND:DIR ... --out DIR
                  Build recipes: detect from .cerag.yaml, CI, dev containers and conventions,
