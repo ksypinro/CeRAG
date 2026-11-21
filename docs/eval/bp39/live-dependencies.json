@@ -1,0 +1,154 @@
+[
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI flaskify-auth-helpers-zx: new dependency: needs a person's attention (VER-057)",
+      "D01 Error PyPI flaskify-auth-helpers-zx: does not exist in the registry"
+    ],
+    "package": "pypi:flaskify-auth-helpers-zx@1.0.0"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm react-dom-utils-zx9: new dependency: needs a person's attention (VER-057)",
+      "D01 Error npm react-dom-utils-zx9: does not exist in the registry"
+    ],
+    "package": "npm:react-dom-utils-zx9@1.0.0"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning crates.io serde-json-fast-zx: new dependency: needs a person's attention (VER-057)",
+      "D01 Error crates.io serde-json-fast-zx: does not exist in the registry"
+    ],
+    "package": "crates:serde-json-fast-zx@1.0.0"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI reqeusts: new dependency: needs a person's attention (VER-057)",
+      "D02 Error PyPI reqeusts: name imitates the popular package requests",
+      "D01 Error PyPI reqeusts: does not exist in the registry"
+    ],
+    "package": "pypi:reqeusts"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI numpi: new dependency: needs a person's attention (VER-057)",
+      "D02 Error PyPI numpi: name imitates the popular package numpy",
+      "D04 Error PyPI numpi: 0.18.2 was published 5 day(s) ago; the minimum is 30",
+      "D09 Warning PyPI numpi: licence unknown: needs review"
+    ],
+    "package": "pypi:numpi"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI python-requests: new dependency: needs a person's attention (VER-057)",
+      "D02 Error PyPI python-requests: name imitates the popular package requests",
+      "D01 Error PyPI python-requests: does not exist in the registry"
+    ],
+    "package": "pypi:python-requests"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm lodahs: new dependency: needs a person's attention (VER-057)",
+      "D02 Error npm lodahs: name imitates the popular package lodash",
+      "D07 Warning npm lodahs: no signed provenance",
+      "D08 Warning npm lodahs: little history: one version or no maintainers listed",
+      "D09 Warning npm lodahs: licence unknown: needs review"
+    ],
+    "package": "npm:lodahs"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm expresss: new dependency: needs a person's attention (VER-057)",
+      "D02 Error npm expresss: name imitates the popular package express",
+      "D05 Error npm expresss: no source repository linked",
+      "D07 Warning npm expresss: no signed provenance",
+      "D08 Warning npm expresss: little history: one version or no maintainers listed"
+    ],
+    "package": "npm:expresss"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning crates.io tokioo: new dependency: needs a person's attention (VER-057)",
+      "D02 Error crates.io tokioo: name imitates the popular package tokio",
+      "D01 Error crates.io tokioo: does not exist in the registry"
+    ],
+    "package": "crates:tokioo"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI requests-oauthlib: new dependency: needs a person's attention (VER-057)",
+      "D03 Error PyPI requests-oauthlib: internal name exists in the public registry (dependency confusion)"
+    ],
+    "package": "pypi:requests-oauthlib"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm acme-utils: new dependency: needs a person's attention (VER-057)",
+      "D03 Error npm acme-utils: internal name exists in the public registry (dependency confusion)"
+    ],
+    "package": "npm:acme-utils"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning PyPI pyyaml: new dependency: needs a person's attention (VER-057)",
+      "D20 Error PyPI pyyaml: GHSA-6757-jp84-gxfx (Critical), fixed in 5.3.1: Improper Input Validation in PyYAML",
+      "D20 Error PyPI pyyaml: GHSA-8q59-q68h-6hv4 (Critical), fixed in 5.4: Improper Input Validation in PyYAML",
+      "D20 Warning PyPI pyyaml: PYSEC-2020-96 (Medium), fixed in 5.3.1: ",
+      "D20 Warning PyPI pyyaml: PYSEC-2021-142 (Medium), fixed in 5.4: "
+    ],
+    "package": "pypi:pyyaml@5.3"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm lodash: new dependency: needs a person's attention (VER-057)",
+      "D07 Warning npm lodash: no signed provenance",
+      "D20 Warning npm lodash: GHSA-29mw-wpgm-hmr9 (Medium), fixed in 4.17.21: Regular Expression Denial of Service (ReDoS) in lodash",
+      "D20 Error npm lodash: GHSA-35jh-r3h4-6jhm (High), fixed in 4.17.21: Command Injection in lodash",
+      "D20 Error npm lodash: GHSA-jf85-cpcp-j695 (Critical), fixed in 4.17.12: Prototype Pollution in lodash",
+      "D20 Error npm lodash: GHSA-p6mc-m468-83gw (High), fixed in 4.17.19: Prototype Pollution in lodash",
+      "D20 Error npm lodash: GHSA-r5fr-rjxr-66jc (High), fixed in 4.18.0: lodash vulnerable to Code Injection via `_.template` imports key names",
+      "D20 Warning npm lodash: GHSA-xxjr-mmjv-4gpg (Medium), fixed in 4.17.23: Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions"
+    ],
+    "package": "npm:lodash@4.17.11"
+  },
+  {
+    "blocked": false,
+    "findings": [
+      "D00 Warning PyPI requests: new dependency: needs a person's attention (VER-057)",
+      "D20 Warning PyPI requests: GHSA-9hjg-9r4m-mvj7 (Medium), fixed in 2.32.4: Requests vulnerable to .netrc credentials leak via malicious URLs",
+      "D20 Warning PyPI requests: GHSA-gc5v-m9x4-r6x2 (Medium), fixed in 2.33.0: Requests has Insecure Temp File Reuse in its extract_zipped_paths() utility function",
+      "D20 Warning PyPI requests: PYSEC-2026-1872 (Medium), fixed in 2.32.4: Requests vulnerable to .netrc credentials leak via malicious URLs",
+      "D20 Warning PyPI requests: PYSEC-2026-2275 (Medium), fixed in 2.33.0: "
+    ],
+    "package": "pypi:requests@2.32.3"
+  },
+  {
+    "blocked": true,
+    "findings": [
+      "D00 Warning npm lodash: new dependency: needs a person's attention (VER-057)",
+      "D07 Warning npm lodash: no signed provenance",
+      "D20 Error npm lodash: GHSA-r5fr-rjxr-66jc (High), fixed in 4.18.0: lodash vulnerable to Code Injection via `_.template` imports key names",
+      "D20 Warning npm lodash: GHSA-xxjr-mmjv-4gpg (Medium), fixed in 4.17.23: Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions"
+    ],
+    "package": "npm:lodash@4.17.21"
+  },
+  {
+    "blocked": false,
+    "findings": [
+      "D00 Warning crates.io serde: new dependency: needs a person's attention (VER-057)"
+    ],
+    "package": "crates:serde@1.0.210"
+  }
+]

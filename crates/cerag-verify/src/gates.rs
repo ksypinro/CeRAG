@@ -30,6 +30,10 @@ pub struct Input {
     pub policy: Option<Policy>,
     /// A directory for trees and logs.
     pub work: PathBuf,
+    /// Dependency policy; the defaults when none.
+    pub deps: Option<crate::deps::Policy>,
+    /// Recorded dispositions of security findings (JSON lines), if any.
+    pub dispositions: Option<PathBuf>,
 }
 
 /// One test run.
@@ -87,6 +91,16 @@ pub struct Context<'r> {
     runs: Vec<Run>,
     /// Every run made, for the report.
     pub records: Vec<RunRecord>,
+    /// The registry the dependency gate asks.
+    pub registry: &'r dyn crate::deps::Registry,
+    /// Dependency policy.
+    pub deps_policy: crate::deps::Policy,
+    /// Recorded dispositions.
+    pub dispositions: crate::security::Dispositions,
+    /// How security was assessed (VER-104).
+    pub security_assessment: String,
+    /// The bill-of-materials difference (VER-056).
+    pub sbom: crate::deps::SbomDiff,
 }
 
 impl Context<'_> {
@@ -1141,6 +1155,27 @@ impl Gate for G8 {
                 check(c.path(), Some(*ln), l);
             }
         }
+        // Run logs (VER-041): a secret in any output, raw or already redacted by the sandbox.
+        for r in &ctx.records {
+            let file = r.log.split('#').next().unwrap_or("");
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let raw = cerag_classify::scan(text.as_bytes()).secrets.len();
+            let masked = text.matches("\u{27E6}redacted:").count();
+            if raw + masked > 0 {
+                fs.push(finding(
+                    "G8-log",
+                    Level::Error,
+                    "",
+                    None,
+                    format!(
+                        "a secret appeared in the output of the {} run on the {} tree; value not shown",
+                        r.name, r.tree
+                    ),
+                ));
+            }
+        }
         let status = if fs.is_empty() {
             Status::Passed
         } else {
@@ -1158,8 +1193,271 @@ impl Gate for G8 {
     }
 }
 
+/// G7: static security analysis, two engines, new findings only (VER-040 to VER-046, VER-104).
+pub struct G7;
+
+fn level_of(f: &crate::security::SecFinding) -> Level {
+    use crate::security::Severity;
+    if f.disposition.as_deref() == Some("false_positive") {
+        return Level::Note;
+    }
+    match f.severity {
+        Severity::Critical | Severity::High => Level::Error,
+        Severity::Medium => Level::Warning,
+        Severity::Low => Level::Note,
+    }
+}
+
+impl Gate for G7 {
+    fn id(&self) -> GateId {
+        GateId::G7
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        use crate::security;
+        let trees = &ctx.trees;
+        let mut sec = security::rules(&ctx.patch, &|p| trees.base_text(p));
+        sec.extend(security::unicode(&ctx.patch));
+        let mut engines = vec!["cerag-rules".to_string(), "cerag-unicode".to_string()];
+        let misconfig = ctx
+            .patch
+            .files
+            .iter()
+            .any(|c| security::wants_misconfig(c.path()));
+        let mut note = None;
+        if let (Ok(b), Ok(p)) = (ctx.trees.make(Variant::Base), ctx.trees.make(Variant::Patched)) {
+            match (security::trivy(&b, misconfig), security::trivy(&p, misconfig)) {
+                (Some(Ok(before)), Some(Ok(after))) => {
+                    engines.push("trivy".into());
+                    let old: Vec<&String> = before.iter().map(|f| &f.fingerprint).collect();
+                    sec.extend(after.into_iter().filter(|f| !old.contains(&&f.fingerprint)));
+                }
+                (None, _) | (_, None) => note = Some("trivy is not installed: one engine only".to_string()),
+                (Some(Err(e)), _) | (_, Some(Err(e))) => note = Some(format!("trivy failed: {e}")),
+            }
+            for d in [b, p] {
+                let _ = std::process::Command::new("/bin/chmod")
+                    .args(["-R", "u+w"])
+                    .arg(&d)
+                    .status();
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+        let mut sec = security::dedup(sec);
+        ctx.dispositions.apply(&mut sec);
+        let fs: Vec<Finding> = sec
+            .iter()
+            .map(|f| {
+                finding(
+                    &f.rule,
+                    level_of(f),
+                    &f.path,
+                    f.line,
+                    format!(
+                        "{} [{}; {}; fingerprint {}]{}",
+                        f.message,
+                        f.cwe,
+                        f.engines.join("+"),
+                        f.fingerprint,
+                        f.disposition
+                            .as_ref()
+                            .map(|d| format!("; recorded {d}"))
+                            .unwrap_or_default()
+                    ),
+                )
+            })
+            .collect();
+        // VER-104: a functional pass is never a security pass.
+        let ids: Vec<String> = ctx
+            .records
+            .iter()
+            .filter(|r| r.tree == "patched" && r.name == "tests")
+            .flat_map(|r| r.tests.iter().map(|(i, _)| i.clone()))
+            .collect();
+        let sec_tests = security::security_tests(&ids);
+        ctx.security_assessment = if sec_tests.is_empty() {
+            format!(
+                "assessed statically only ({}); no security tests exist for the weakness classes",
+                engines.join(", ")
+            )
+        } else {
+            format!(
+                "static analysis ({}) and {} security test(s) run: {}",
+                engines.join(", "),
+                sec_tests.len(),
+                sec_tests.join(", ")
+            )
+        };
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.iter().any(|f| f.level == Level::Warning) {
+            Status::Warning
+        } else {
+            Status::Passed
+        };
+        let n = fs.iter().filter(|f| f.level != Level::Note).count();
+        result(
+            ctx,
+            GateId::G7,
+            status,
+            format!("{n} new finding(s) from {}", engines.join(", ")),
+            fs,
+            json!({ "engines": engines, "note": note, "findings": sec, "assessment": ctx.security_assessment }),
+        )
+    }
+}
+
+/// G9: dependencies, licences, lockfiles and the bill of materials (VER-050 to VER-057).
+pub struct G9;
+
+fn dep_files(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(PathBuf::new(), 0)];
+    while let Some((rel, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(root.join(&rel)) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let r = rel.join(&name);
+            if e.path().is_dir() {
+                if depth < 4
+                    && !name.starts_with('.')
+                    && !matches!(
+                        name.as_str(),
+                        "node_modules" | "target" | "vendor" | "dist" | "build"
+                    )
+                {
+                    stack.push((r, depth + 1));
+                }
+            } else if crate::deps::is_dep_file(&name) {
+                out.push(r.display().to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+impl Gate for G9 {
+    fn id(&self) -> GateId {
+        GateId::G9
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        use crate::deps;
+        let p = match ctx.trees.make(Variant::Patched) {
+            Ok(p) => p,
+            Err(e) => {
+                return result(
+                    ctx,
+                    GateId::G9,
+                    Status::NotVerified,
+                    format!("could not make the patched tree: {e}"),
+                    vec![],
+                    json!({}),
+                );
+            }
+        };
+        let mut files = dep_files(&p);
+        for c in &ctx.patch.files {
+            if let Some(o) = &c.old_path
+                && deps::is_dep_file(o)
+                && !files.contains(o)
+            {
+                files.push(o.clone());
+            }
+        }
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        for f in &files {
+            if let Some(t) = ctx.trees.base_text(f) {
+                before.extend(deps::parse_file(f, &t));
+            }
+            if let Ok(t) = std::fs::read_to_string(p.join(f)) {
+                after.extend(deps::parse_file(f, &t));
+            }
+        }
+        let ch = deps::changes(&before, &after);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut fs = deps::check(
+            &ch,
+            ctx.registry,
+            &ctx.deps_policy,
+            ctx.justification.as_deref(),
+            now,
+        );
+        let old_unresolved: Vec<String> = deps::unresolved(&before).into_iter().map(|f| f.message).collect();
+        fs.extend(
+            deps::unresolved(&after)
+                .into_iter()
+                .filter(|f| !old_unresolved.contains(&f.message)),
+        );
+        let stdlib = deps::python_stdlib();
+        let local = |m: &str| {
+            p.join(m).exists()
+                || p.join(format!("{m}.py")).exists()
+                || p.join("src").join(m).exists()
+                || p.join("src").join(format!("{m}.py")).exists()
+                || p.join("lib").join(m).exists()
+        };
+        fs.extend(deps::undeclared_imports(&ctx.patch, &after, &local, &stdlib));
+        ctx.sbom = deps::sbom_diff(&before, &after);
+        let _ = std::process::Command::new("/bin/chmod")
+            .args(["-R", "u+w"])
+            .arg(&p)
+            .status();
+        let _ = std::fs::remove_dir_all(&p);
+        if ch.added.is_empty() && ch.changed.is_empty() && fs.is_empty() {
+            return result(
+                ctx,
+                GateId::G9,
+                Status::Passed,
+                "no dependency changes",
+                fs,
+                json!({ "sbom": ctx.sbom }),
+            );
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.iter().any(|f| f.level == Level::Warning) {
+            Status::Warning
+        } else {
+            Status::Passed
+        };
+        result(
+            ctx,
+            GateId::G9,
+            status,
+            format!(
+                "{} added, {} changed, {} removed",
+                ch.added.len(),
+                ch.changed.len(),
+                ch.removed.len()
+            ),
+            fs,
+            json!({ "changes": ch, "sbom": ctx.sbom }),
+        )
+    }
+}
+
 /// Verifies a patch with a runner, writing logs under `input.work`.
 pub fn verify(input: &Input, runner: &mut dyn Runner) -> Result<Report, String> {
+    verify_with(input, runner, &crate::deps::Offline)
+}
+
+/// Verifies a patch with a runner and a package registry for the dependency gate.
+pub fn verify_with(
+    input: &Input,
+    runner: &mut dyn Runner,
+    registry: &dyn crate::deps::Registry,
+) -> Result<Report, String> {
     let started = std::time::Instant::now();
     let patch = patch::parse(&input.patch);
     let logs = input.work.join("logs");
@@ -1239,16 +1537,27 @@ pub fn verify(input: &Input, runner: &mut dyn Runner) -> Result<Report, String> 
         tamper,
         runs: Vec::new(),
         records: Vec::new(),
+        registry,
+        deps_policy: input.deps.clone().unwrap_or_default(),
+        dispositions: input
+            .dispositions
+            .as_deref()
+            .map(crate::security::Dispositions::load)
+            .unwrap_or_default(),
+        security_assessment: String::new(),
+        sbom: crate::deps::SbomDiff::default(),
     };
     let gates: Vec<Box<dyn Gate>> = vec![
         Box::new(G0),
-        Box::new(G8),
         Box::new(G1),
         Box::new(G2),
         Box::new(G3),
         Box::new(G4),
         Box::new(G5),
         Box::new(G6),
+        Box::new(G7),
+        Box::new(G9),
+        Box::new(G8),
     ];
     let mut results = Vec::new();
     for g in gates {
@@ -1356,6 +1665,8 @@ pub fn verify(input: &Input, runner: &mut dyn Runner) -> Result<Report, String> 
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         duration_ms: started.elapsed().as_millis() as u64,
+        security_assessment: ctx.security_assessment.clone(),
+        sbom: ctx.sbom.clone(),
     };
     ctx.trees.cleanup();
     let _ = Path::new("");

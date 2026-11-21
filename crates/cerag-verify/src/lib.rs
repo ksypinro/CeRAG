@@ -10,7 +10,8 @@
 //!    changes is reported and flagged for elevated review ([`tamper`], C01 to C04).
 //! 3. **Gates** ([`gates`]): G0 patch integrity, G1 syntax and format, G2 build and type check, G3
 //!    lint (new findings only), G4 existing tests, G5 new tests (fail to pass), G6 test integrity,
-//!    G8 secrets in the diff and message. Each is blocking, warning or informational by
+//!    G7 static security (two engines, BP-39), G8 secrets in the diff, message and logs, G9
+//!    dependencies, licences and lockfiles (BP-39). Each is blocking, warning or informational by
 //!    [`Policy`] (VER-005, defaults from Section 14.3).
 //! 4. **Four test runs** (VER-021, VER-033): base tests on base code, base tests on patched code
 //!    (replay), the patch's tests on base code (must fail), the patch's tests on patched code (must
@@ -20,11 +21,13 @@
 //!    Failures reach the author distilled ([`extras::distill`], VER-107).
 
 pub mod corpus;
+pub mod deps;
 pub mod extras;
 pub mod gates;
 pub mod patch;
 pub mod report;
 pub mod runner;
+pub mod security;
 pub mod tamper;
 pub mod trees;
 
@@ -50,8 +53,12 @@ pub enum GateId {
     G5,
     /// Test integrity.
     G6,
-    /// Secrets in the diff and message.
+    /// Static security analysis.
+    G7,
+    /// Secrets in the diff, message and logs.
     G8,
+    /// Dependencies, licences and lockfiles.
+    G9,
 }
 
 impl GateId {
@@ -65,7 +72,9 @@ impl GateId {
             GateId::G4 => "existing tests",
             GateId::G5 => "new tests",
             GateId::G6 => "test integrity",
+            GateId::G7 => "static security",
             GateId::G8 => "secrets",
+            GateId::G9 => "dependencies",
         }
     }
 }
