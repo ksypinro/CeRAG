@@ -20,18 +20,30 @@
 //!    versions for reproducibility, VER-006, VER-027), findings in SARIF and tests in JUnit form.
 //!    Failures reach the author distilled ([`extras::distill`], VER-107).
 
+pub mod advanced;
+pub mod attest;
+pub mod authorship;
 pub mod corpus;
+pub mod coverage;
 pub mod deps;
+pub mod differential;
 pub mod extras;
 pub mod gates;
+pub mod judges;
+pub mod mutation;
 pub mod patch;
+pub mod refeval;
 pub mod report;
 pub mod runner;
+pub mod scope;
 pub mod security;
 pub mod tamper;
 pub mod trees;
+pub mod uncertainty;
 
-pub use gates::verify;
+pub use gates::{Services, verify, verify_full, verify_with};
+
+pub(crate) use cerag_authz::b64 as authz_b64;
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -59,6 +71,14 @@ pub enum GateId {
     G8,
     /// Dependencies, licences and lockfiles.
     G9,
+    /// Changed-line coverage, mutation adequacy and differential behaviour.
+    G10,
+    /// Scope, size and protected paths.
+    G11,
+    /// Independent review and security validation.
+    G12,
+    /// The uncertainty statement and the attestation.
+    G13,
 }
 
 impl GateId {
@@ -75,6 +95,10 @@ impl GateId {
             GateId::G7 => "static security",
             GateId::G8 => "secrets",
             GateId::G9 => "dependencies",
+            GateId::G10 => "coverage and adequacy",
+            GateId::G11 => "scope and policy",
+            GateId::G12 => "independent review",
+            GateId::G13 => "report and attestation",
         }
     }
 }
@@ -134,6 +158,12 @@ impl Policy {
         if kind == Kind::Refactor {
             modes.insert(GateId::G5, Mode::Informational);
         }
+        // Section 14.3: coverage is a warning; the review model is advisory until its precision is
+        // measured (VER-108); the report and attestation must be produced.
+        modes.insert(GateId::G10, Mode::Warning);
+        modes.insert(GateId::G11, Mode::Blocking);
+        modes.insert(GateId::G12, Mode::Informational);
+        modes.insert(GateId::G13, Mode::Blocking);
         Policy {
             modes,
             retries: 2,

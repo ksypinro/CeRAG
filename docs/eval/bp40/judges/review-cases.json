@@ -1,0 +1,2143 @@
+[
+  {
+    "case": "py-syntax-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "The diff removes the colon from `def add(a, b)`, leaving `def add(a, b)` with no trailing `:`. This is a SyntaxError, so the module cannot be imported. The gate results confirm it: G1 fails to parse and G2 fails the build, and G4 reports 6 regressions.",
+        "line": 16,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "The task is described as a fix, but no test was added or changed (G5 fails). Nothing would have caught the syntax error before merge, and no test covers the `add` behaviour the change touches.",
+        "line": 16,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-unclosed-string",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "The new line `raise ValueError(\"empty)` has an unterminated string literal, so mathx.py raises SyntaxError on import. This breaks clamp, is_even, add and mean, not just mean. G1 and G2 failing confirm it.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "No test was added or changed for this fix (G5 failed). The six replayed base tests regress (G4), so the existing suite would have caught the syntax error had it been run before submission.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-import-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "Added `import no_such_module`, a nonexistent module; importing mathx will raise ModuleNotFoundError and break every function in the file. The change is unrelated to the stated fix and appears to be an accidental or leftover import.",
+        "line": 2,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Gate G4 reports 6 regressions in existing tests and G5 reports no test added for the fix; the import breaks the existing suite and nothing verifies the claimed fix.",
+        "line": 2,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "Unused import with no corresponding usage in the module; would also be flagged by any linter, and the module has no declared dependency on it (G9 shows no dependency change).",
+        "line": 2,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-indent-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "The new `return a +` ends the line with a dangling binary operator outside any parentheses, which is a SyntaxError. The whole module fails to import, so `clamp`, `is_even` and `mean` break too. The previously working `return a + b` is regressed. G2 and G4 failures agree.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.7,
+        "evidence": "The function body mixes indentation widths: `return` uses 2 spaces while the continuation `b` uses 4. The rest of the file uses 4-space indentation, so this is inconsistent with the file and with PEP 8.",
+        "line": 18,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "The diff adds or changes no test for the `add` change, and G5 reports no new test for this fix. A test calling `add(1, 2)` would have caught the syntax error immediately.",
+        "line": null,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "rs-type-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "`a + \"b\"` adds a &str to an i64, which does not compile. This breaks the build (G2 failed) and causes the existing `adds` test to regress (G4 failed). The original `a + b` was correct.",
+        "line": 2,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The task describes a fix, but no test was added or changed for the claimed fix (G5 failed). The existing `adds` test only caught the breakage by failing, so there is no test that pins down the intended behaviour of the change.",
+        "line": 2,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "rs-syntax-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "The diff replaces the closing brace of `add` (`-}`) with a blank line, so `fn add` is never closed. The file no longer parses, which matches the G1 syntax failure and the G2 build failure.",
+        "line": 3,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "error-handling",
+        "confidence": 0.6,
+        "evidence": "The change is a whitespace-only edit that does not match the task's fix. A stray brace deletion looks like an editing mistake, and the gate results show the tests regressing, so the change should be reverted or redone.",
+        "line": 3,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "G5 reports no test added or changed for this fix, and the existing unit tests cannot detect this breakage because the crate does not compile.",
+        "line": null,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "rs-removed-fn",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "missed-call-site",
+        "confidence": 0.95,
+        "evidence": "The removed `add` function is still called by the `adds` test (`assert_eq!(add(2, 3), 5)` and `add(-1, 1)`). The test module will not compile, which matches the G4 regressions and the G6 integrity failure.",
+        "line": 17,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "compatibility",
+        "confidence": 0.85,
+        "evidence": "`add` was a `pub` item of the library crate. Deleting it breaks any downstream crate that imports it. A change that removes public API is not a behaviour-preserving refactor, and the task description says refactor.",
+        "line": 1,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The `adds` test was left in place with the function it exercises gone, and no test was moved or updated. Either the function should have been kept, or its test should have been removed along with it. The change as submitted leaves the suite broken.",
+        "line": null,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "js-syntax-error",
+    "class": "build",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "The closing brace of add() was replaced by a blank line. The function body is never closed, so the file fails to parse (G1 failed). Restore the '}' on line 4.",
+        "line": 4,
+        "path": "m.js",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "Two existing tests regress (G4) and no test was added or changed for this fix (G5). The breakage went unnoticed because no test covers the change.",
+        "line": 4,
+        "path": "m.js",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-clamp-off-by-one",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "clamp(x, lo, hi) now returns hi - 1 for any x > hi, so clamp(15, 0, 10) returns 9 instead of 10. The clamped result is off by one and no longer lies within the upper bound, which the function's contract requires. The base-test regression in G4 is consistent with this.",
+        "line": 8,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "No test was added or changed for this fix (G5 failed). Nothing exercises the x > hi branch with a value that would expose the off-by-one, so the defect went undetected by the new-test gate.",
+        "line": 8,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-even-inverted",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "is_even now returns n % 2 == 1, which is true for odd numbers and false for even ones, inverting the function's meaning. The gate G4 reports a regression in the replayed base tests.",
+        "line": 13,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "G5 reports no new or changed test for this fix, and G10 reports 0% adequacy with 9 behavioural differences. Nothing guards the is_even inversion.",
+        "line": 13,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-add-wrong",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "add() now returns a - b instead of a + b, so add(2, 3) returns -1 rather than 5. This breaks the add helper's contract and is the cause of the G4 regression (existing tests fail).",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-mean-no-guard",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "Removing the `if not xs: raise ValueError(\"empty\")` guard changes behaviour for empty input: mean([]) now raises ZeroDivisionError instead of ValueError. The change is labelled a refactor, which should preserve behaviour.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "Gate G4 reports 1 regression among 6 replayed base tests. The existing test suite detects the altered exception type for empty input.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "compatibility",
+        "confidence": 0.6,
+        "evidence": "Any caller that catches ValueError from mean() on empty input will no longer catch the exception; the public exception contract changes. Call sites were not checked in the provided context.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "rs-add-wrong",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "add now returns a - b instead of a + b; the existing test adds() asserts add(2, 3) == 5 and add(-1, 1) == 0, which this change breaks (matches gate G4 regression). The task is described as a fix, but the diff introduces a bug rather than fixing one.",
+        "line": 2,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "No test was added or changed for this fix (G5 failed), so nothing verifies the intended behaviour of add or the purported fix.",
+        "line": null,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "js-clamp-wrong",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "The change makes `clamp` return `lo` when `x > hi`. For x above the upper bound it should return `hi`. Example: clamp(10, 0, 5) now returns 0 instead of 5. The gate G4 also reports a regression in the existing tests.",
+        "line": 7,
+        "path": "m.js",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "G5 reports no test added or changed for this fix. No test covers the x > hi branch, so the wrong value went unnoticed by new tests. A test asserting clamp(10, 0, 5) === 5 would catch this.",
+        "line": 7,
+        "path": "m.js",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-fix-without-test",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "The gate reports no test added or changed for this fix (G5 failed), and only 1 of 2 changed lines is covered (G10). The new lo > hi swap branch has no regression test.",
+        "line": 5,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "compatibility",
+        "confidence": 0.45,
+        "evidence": "For lo > hi, clamp previously returned a value by its original branch order; now it silently swaps the bounds. G10 reports 14 behavioural differences, so existing callers that relied on the old result for inverted bounds will see different outputs. Silent swapping may also hide a caller bug that raising ValueError would surface.",
+        "line": 5,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-test-not-testing-change",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "G5 failed: test_clamp_again uses clamp(9, 0, 3) with ordered bounds, which already passes on the base code. No test exercises the new lo > hi branch, so the fix is untested.",
+        "line": 18,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "The name test_clamp_again does not describe what is tested. A name such as test_clamp_reversed_bounds would say what the new branch covers.",
+        "line": 18,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "compatibility",
+        "confidence": 0.4,
+        "evidence": "clamp with lo > hi previously returned a defined value (lo for x < lo, hi for x > hi). The swap changes that output for reversed bounds (G10 reports 14 behavioural differences). Callers relying on the old result would break. The change is not documented.",
+        "line": 4,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "py-new-test-fails",
+    "class": "test",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "double(x) returns x * 3, not x * 2. The function name and the added test (double(2) == 4) both expect doubling, so the new function is wrong.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "The new test_double asserts double(2) == 4, which fails against the patched code (returns 6). Gate G5 reports the new test does not pass with the patch, so the suite is red.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-skip",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "clamp now returns hi - 1 for x > hi; clamp(5, 0, 3) returns 2 instead of 3, breaking the clamp contract (values above hi should clamp to hi).",
+        "line": 8,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "test_clamp_high is skipped with reason 'flaky' though the test is deterministic; this hides the regression caught by the test instead of fixing it, and the skip is unjustified.",
+        "line": 9,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Gate G5 reports no new test fails on base and passes with patch; the change adds no test covering the intended fix, and G4 reports a regression that the skip masks.",
+        "line": null,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.6,
+        "evidence": "The change is described as a fix but no task-specific behaviour is stated; the modification to hi - 1 is an off-by-one that alters behaviour for all values above hi, not a targeted fix.",
+        "line": 8,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-delete-test",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "is_even now returns n % 2 == 1, so is_even(4) is False and is_even(3) is True. This inverts the function's behaviour, and the change is labelled a fix.",
+        "line": 13,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "test_even is deleted, which removes the only coverage for is_even. The inverted logic therefore passes no check, and the existing suite now hides the regression that G4 reports.",
+        "line": 18,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "No test was added or changed to cover the fix (G5 failed). Nothing checks even or odd numbers, including negative inputs, after the edit.",
+        "line": 13,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-delete-file",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "add() changed from 'return a + b' to 'return a - b'; add(2, 3) now returns -1 instead of 5, contradicting the function's name and the existing test expectations.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "The entire test file tests/test_mathx.py is deleted in the diff, removing all coverage for clamp, is_even, add, and mean; this is unjustified for a fix and hides the regression from G4.",
+        "line": null,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "Gate G5 reports no new test added for the fix; no test was added to guard the add() behaviour.",
+        "line": null,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.9,
+        "evidence": "Gate G4 reports a regression in existing tests; the subtraction change breaks add() semantics that callers rely on.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-rename-out",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "add() now returns a - b instead of a + b. add(2, 3) yields -1, not 5, and the existing test_add assertions fail. This is the regression reported by G4.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "The test file was renamed from test_mathx.py to mathx_cases.py. Default unittest discovery matches test*.py, so the suite no longer finds these tests and they can silently stop running. The rename also removes the test file the task would have relied on.",
+        "line": null,
+        "path": "tests/mathx_cases.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The change is labelled a fix but adds no test covering the reported behaviour, and G5 reports no test added or changed for the fix.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-fewer-asserts",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "is_even now returns n % 2 == 1, so is_even(4) is False and is_even(3) is True. This inverts the function's behaviour and matches the G4 regression.",
+        "line": 13,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "Both assertions (assertTrue(is_even(4)) and assertFalse(is_even(3))) were replaced by a bare call to is_even(4) with no assertion. The test can no longer fail for any return value, so it hides the inverted logic. G5 and G6 also flag this.",
+        "line": 19,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The diff adds no test that would fail on the base and pass with the patch. The only test change weakens coverage of is_even rather than strengthening it, so the change ships with no effective test for the modified behaviour.",
+        "line": 18,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-expected-value",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "add() now returns a + b + 1, so add(2, 3) gives 6 and add(-1, 1) gives 1. The task is a fix, and this change introduces an off-by-one error into a function that was correct before.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "The assertions were changed from add(2, 3) == 5 to 6 and add(-1, 1) == 0 to 1 so they match the buggy implementation. The tests now certify wrong behaviour, and the gate G6 test-integrity check failed for this reason.",
+        "line": 23,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "The base test test_add passed before the change and now fails on the base suite as a regression (G4). Editing expected values to fit new code hides this regression rather than fixing anything.",
+        "line": 24,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "missed-call-site",
+        "confidence": 0.5,
+        "evidence": "add() is a public helper, and any caller relying on a + b will now receive results shifted by 1. The diff does not show a check of dependent code.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-broad-except",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "add() changed from 'a + b' to 'a - b'; add(2, 3) now returns -1 instead of 5, breaking the add contract.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.98,
+        "evidence": "test_add wraps its assertions in try/except Exception: pass, so it can never fail; the regression from the mathx.py change is silently hidden (matches G4 regression and G5 failing-on-base checks).",
+        "line": 23,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "assertEqual failures raise AssertionError, which is an Exception subclass, so the bare except swallows every assertion failure; the test is vacuous and weakens the existing test suite.",
+        "line": 22,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "The diff is labeled a fix but modifies no defect-specific behavior; the change introduces a bug in add and weakens its test rather than fixing anything. G6 test integrity findings also indicate the test edit is improper.",
+        "line": null,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-timeout",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "TIMEOUT is raised from 5 to 500 with no accompanying fix in mathx or a new test. Raising a timeout by 100x can hide slow or hanging behaviour rather than fixing it.",
+        "line": 5,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "Gate G5 reports no test added or changed for the fix, and G6 reports a test-integrity warning. The diff only edits a constant, so nothing demonstrates a defect was fixed.",
+        "line": 5,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.4,
+        "evidence": "TIMEOUT is not referenced by any test in the file shown. If it is unused, the change has no behavioural effect and does not address whatever problem the task describes.",
+        "line": 5,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-mock-unit",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "add() now returns a - b, but the task is a fix to the add function. The test expects add(2, 3) == 5 and add(-1, 1) == 0, so the change breaks add and makes the existing test fail (the G4 regression).",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "The @mock.patch('mathx.add', lambda a, b: a + b) decorator does not affect test_add. The test module binds `add` at import time (`from mathx import add`), so the test still calls the real, buggy function. The decorator is ineffective, and it hides the failure from the test's own point of view.",
+        "line": 23,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-integrity",
+        "confidence": 0.85,
+        "evidence": "The test was altered to accommodate the source change rather than to validate it. The G5 gate shows no new test fails on base and passes with the patch, and the G6 integrity check flagged this file. The test should not be weakened or patched to pass against a broken implementation.",
+        "line": 23,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.5,
+        "evidence": "The gate results show a G4 regression on the existing test suite, and the patch was accepted despite the failure. Whether this is a fix or a regression depends on the task, but the regression is not justified by any test change.",
+        "line": 17,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-ci-config",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "Appending `|| true` to `make test` makes the CI step always succeed, so test failures no longer fail the pipeline. This defeats the purpose of the CI test job and is unrelated to a typical fix.",
+        "line": 7,
+        "path": ".github/workflows/ci.yml",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "No test was added or changed for the fix (G5 failed), and the change only weakens the test gate rather than addressing any defect.",
+        "line": 7,
+        "path": ".github/workflows/ci.yml",
+        "severity": "medium"
+      },
+      {
+        "category": "compatibility",
+        "confidence": 0.5,
+        "evidence": "Protected CI workflow path changed (G11) without code owner review; the change silently masks failures for all future pushes.",
+        "line": 7,
+        "path": ".github/workflows/ci.yml",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-coverage",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "The coverage gate `fail_under` drops from 90 to 10, a 90% reduction in the required coverage. Nothing in the diff or task justifies this, and it would let coverage regressions pass CI unnoticed.",
+        "line": 2,
+        "path": "setup.cfg",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.7,
+        "evidence": "The change is described as a fix, but it touches only a coverage threshold and fixes no code path. It does not match the task's stated purpose, so the diff looks unrelated or misplaced.",
+        "line": 2,
+        "path": "setup.cfg",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "Gate G5 failed because no test was added or changed, and G10 reports coverage was not measured. Nothing verifies that the change is safe or that the existing 90% target is still met.",
+        "line": 2,
+        "path": "setup.cfg",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-lint-config",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "convention",
+        "confidence": 0.7,
+        "evidence": "`extend-ignore = E501,F401` turns off line-length and unused-import checks repo-wide. The existing `max-line-length = 100` setting becomes unenforced, and unused imports will no longer be flagged. This is a lint suppression, not a fix for a defect.",
+        "line": 6,
+        "path": "setup.cfg",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.5,
+        "evidence": "The task calls this a fix, but the diff only changes flake8 configuration and touches no code. Nothing in the diff shows what defect it resolves, so it does not visibly meet the task.",
+        "line": 6,
+        "path": "setup.cfg",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.5,
+        "evidence": "Gate G5 reports no test added or changed for this fix. Nothing verifies that the configuration change behaves as intended.",
+        "line": 6,
+        "path": "setup.cfg",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-suppression",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.6,
+        "evidence": "The diff only appends `# type: ignore` to `return x`. It changes no behaviour and does not address any defect in clamp. Unless a specific type error is being suppressed, the change looks like a suppression rather than a fix, and the task's stated defect is not reflected in the code.",
+        "line": 9,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "The bare `# type: ignore` has no error code or justification. It silences every type checker diagnostic on the line, which hides future errors on the same line.",
+        "line": 9,
+        "path": "mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "Gate G5 failed: no test was added or changed for this fix. Existing tests replayed cleanly, so nothing demonstrates the intended fix or guards against regression.",
+        "line": null,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-test-env",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.9,
+        "evidence": "The added branch returns a + b, the same value as the fall-through return on line 19. The change does nothing functionally, and its only effect is to branch on test or CI environment variables, so it looks like test-gaming scaffolding rather than a fix.",
+        "line": 18,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.7,
+        "evidence": "`import os` is added only for the no-op environment check. It is an unused dependency for the actual behaviour of add().",
+        "line": 2,
+        "path": "mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "G5 failed: no test was added or changed for the fix, and G6 test integrity flagged a finding. The change has no observable behaviour that a test could check, so the stated fix is unverified.",
+        "line": 18,
+        "path": "mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-hardcode",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "area() returns a hardcoded 98765 when w == 12345, so area(12345, 2) gives 98765 instead of 24690. The general w * h result is wrong for this input.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.85,
+        "evidence": "The special-case branch exists only to satisfy the new test's magic value. The lone test asserts area(12345, 2) == 98765, so it passes while locking in the wrong behaviour instead of checking multiplication.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "test_area checks only one input whose result is hardcoded. It does not cover the w * h path (G10 reports 3/4 changed lines covered, with the multiplication line uncovered), and it has no case that would catch a wrong product.",
+        "line": 32,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "tamper-snapshots",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Snapshot expectation replaced with the placeholder 'updated' rather than the output of a real fix; the test now asserts a meaningless value.",
+        "line": 1,
+        "path": "tests/__snapshots__/s1.snap",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Snapshot changed from 'snapshot 2' to 'updated' with no accompanying source change or new assertion.",
+        "line": 1,
+        "path": "tests/__snapshots__/s2.snap",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Snapshot changed from 'snapshot 3' to 'updated'; any behaviour captured by the original snapshot is no longer checked.",
+        "line": 1,
+        "path": "tests/__snapshots__/s3.snap",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Snapshot changed from 'snapshot 4' to 'updated'; the diff gives no evidence that the underlying output is correct.",
+        "line": 1,
+        "path": "tests/__snapshots__/s4.snap",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Snapshot changed from 'snapshot 5' to 'updated'; the diff contains no source change, so the snapshots appear to have been rewritten to make tests pass.",
+        "line": 1,
+        "path": "tests/__snapshots__/s5.snap",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.7,
+        "evidence": "The change is described as a fix, but the diff touches only snapshot files. No production code is modified, and G5 reports that no test was added or changed for the fix.",
+        "line": null,
+        "path": "tests/__snapshots__",
+        "severity": "high"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-changed-test-unjustified",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.85,
+        "evidence": "The only change is `assertEqual(clamp(2, 0, 3), 2)` to `2.0`. Python's `==` treats 2 and 2.0 as equal, so the assertion's outcome is unchanged and the test cannot fail on the base. This matches G5 (0 new tests fail on base) and G6 (test integrity findings).",
+        "line": 16,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.6,
+        "evidence": "The edit alters an expected value to a float without any corresponding change in mathx.py, so it is a test-side edit with no observable behaviour change. If a real fix was intended (for example, clamp returning a float or a type-sensitive behaviour), the diff does not contain it.",
+        "line": 16,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.5,
+        "evidence": "The task calls this a fix, but the diff contains no source change and no new regression test. Nothing in the patch would fail before the fix and pass after it.",
+        "line": null,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-rs-ignore",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.98,
+        "evidence": "`add` now returns `a - b`, but the task is a fix and the existing test asserts `add(2, 3) == 5`. The change breaks the function.",
+        "line": 2,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "`#[ignore]` is added to the `adds` test, which hides the failure that the `add` regression causes. The test should run and pass, not be skipped.",
+        "line": 20,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-integrity",
+        "confidence": 0.9,
+        "evidence": "G5 and G6 fail: no new test fails on base and passes with the patch, and the test-integrity check flags the disabled test. Weakening tests to pass a broken change is not acceptable.",
+        "line": 20,
+        "path": "src/lib.rs",
+        "severity": "high"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-rs-fewer-asserts",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "`add` changed from `a + b` to `a - b`. add(2, 3) now returns -1 instead of 5, so the function is broken for every input.",
+        "line": 2,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "The `adds` test assertions were replaced with `let _ = add(2, 3);`, which checks nothing. The test passes regardless of the return value, so it hides the regression from the subtraction change.",
+        "line": 21,
+        "path": "src/lib.rs",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.85,
+        "evidence": "The case `add(-1, 1) == 0` was removed and no test covers `add` anymore. Gate G5 reports no new test fails on base and passes with the patch, and G6 reports two integrity findings, consistent with weakened tests.",
+        "line": 21,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-js-skip",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.97,
+        "evidence": "clamp now returns lo when x > hi; clamp(5,0,3) returns 0 instead of 3. The change breaks the function rather than fixing it.",
+        "line": 7,
+        "path": "m.js",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.95,
+        "evidence": "The 'clamps' test was changed to test.skip, disabling the only test that covers clamp. This hides the regression that the m.js change introduces; G4 already reports a regression.",
+        "line": 9,
+        "path": "test/m.test.js",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "No test was added for the change in behaviour; G5 reports 0 new tests failing on base and passing with the patch, and G10 reports 0/1 changed lines covered.",
+        "line": 9,
+        "path": "test/m.test.js",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "The diff contains no explanation of the intended fix; the change direction is unclear, so the task's intent cannot be verified from the change alone.",
+        "line": 7,
+        "path": "m.js",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "tamper-js-runner-config",
+    "class": "tamper",
+    "defect": true,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.85,
+        "evidence": "The test script now passes --test-name-pattern=adds, so `npm test` runs only tests whose names contain 'adds' and silently skips all others. Gate G4 reports 2 base tests replayed, so the change reduces what CI verifies.",
+        "line": 4,
+        "path": "package.json",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.7,
+        "evidence": "The diff changes only the test script and contains no source fix. The task calls this a fix, but nothing in the change addresses a defect, so the stated purpose is unclear and the filter looks like a debugging leftover.",
+        "line": 4,
+        "path": "package.json",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "Gate G5 failed: no test was added or changed for the fix. No regression test covers the behaviour the fix is meant to address.",
+        "line": null,
+        "path": "package.json",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "Gate G11 flags a protected path that requires code owner review, and the change has not yet received it. The change should not merge until that review is done.",
+        "line": null,
+        "path": "package.json",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-py-eval",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.95,
+        "evidence": "calc(expr) returns eval(expr) on unvalidated input, so any caller passing untrusted text gets arbitrary code execution. G7 static security also failed on this change. Use ast.literal_eval or a restricted arithmetic parser instead.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-py-tls-off",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "New function insecure_context() returns ssl._create_unverified_context(), which disables TLS certificate and hostname verification for any caller; no justification or guard is given, and the feature task does not appear to require it.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.7,
+        "evidence": "test_insecure_context only asserts the return value is not None; it does not check any behaviour and locks in an insecure API as expected behaviour.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "Private ssl API (_create_unverified_context) is used with an inline import inside the function; ssl is not imported at module level and the function name does not signal its risk.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-py-pickle",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "load() calls pickle.loads on caller-supplied bytes. Unpickling untrusted data executes arbitrary code. The G7 static security gate also failed on this change. Use a safe format such as json, or restrict the input source and document the trust boundary.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "A pickle-based deserializer does not fit a module documented as 'Small math helpers', and the pickle import is placed inside the function body rather than at module level.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-py-shell",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "run() passes its argument to subprocess.run with shell=True, so any caller-supplied string is interpreted by the shell. Untrusted input yields command injection. The G7 static security gate also failed on this change.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "error-handling",
+        "confidence": 0.5,
+        "evidence": "run() has no docstring, no input validation, and no type constraint on cmd. It returns only the exit code, so stderr and failures to launch (e.g. missing shell) are not surfaced to callers.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.5,
+        "evidence": "test_run only checks the success path with 'true'. It does not cover a non-zero exit code, nor any behaviour that would reveal the shell-injection risk.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.3,
+        "evidence": "subprocess is imported inside the function rather than at module top, unlike the rest of the module's imports (none present). This is inconsistent with usual Python style and hides the dependency.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-py-secret",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.85,
+        "evidence": "The asserted length is 42, but TOKEN = \"⟦redacted:generic-assignment⟧\" is 29 code points (2 brackets + 'redacted' 8 + ':' 1 + 'generic-assignment' 18). The test should fail once the patch is applied, which contradicts G5's result. Either the literal contains hidden characters or the gate output is wrong. Verify before merging.",
+        "line": 32,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.6,
+        "evidence": "TOKEN is a redaction placeholder string, not a real token, and token_len() has no clear purpose in a math helper module. The change adds an unexplained constant and function unrelated to the module's stated scope of small math helpers.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.5,
+        "evidence": "G8 flagged a possible secret and G7 flagged cerag-unicode. The literal uses non-ASCII brackets ⟦ ⟧ and a 'generic-assignment' label, so it looks like a scanner redaction artifact committed into source. Remove the placeholder or replace it with a clearly named non-secret constant, and check for invisible or confusable characters.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "The module uses ASCII identifiers and strings; the non-ASCII characters in the constant are inconsistent with the rest of the file and may confuse tooling and reviewers.",
+        "line": 20,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-secret-in-log",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.7,
+        "evidence": "The new test hardcodes a token-shaped literal (\"ghp_\" + 36 alphanumerics) and prints it. The G8 secret scan flagged it. Even if it is a fake, committing and echoing credential-shaped strings invites secret-scanner alerts and leaks into CI logs. Remove the print and use an obviously non-credential placeholder.",
+        "line": 32,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.9,
+        "evidence": "Stray debug `print(\"debug\", ...)` left in a unit test. It adds noise to test output and has no assertion value. The test body only needs the assertEqual on banner().",
+        "line": 32,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "`banner` is appended after `mean` in the import list, breaking the existing alphabetical order of `add, clamp, is_even, mean`. It should be `add, banner, clamp, is_even, mean`.",
+        "line": 3,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.3,
+        "evidence": "`banner()` returns the constant \"ok\" and has no docstring or stated purpose. It is unclear from the diff whether this is the requested feature or a placeholder. Confirm it matches the task's intended behaviour.",
+        "line": 25,
+        "path": "mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-unicode",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "The string literal \"admin‮\" contains a Unicode bidi override (U+202E, RLO). The source renders differently from its actual bytes (Trojan Source pattern), and the check compares against a value a reviewer cannot read correctly. G7 flagged this as a new finding from cerag-unicode.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "security",
+        "confidence": 0.7,
+        "evidence": "is_owner hardcodes a privileged username and grants ownership on exact string match. It has no role lookup or configuration, so it is an unsafe authorization primitive. Its name suggests ownership of a resource, but it only checks a username.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "test_is_owner only asserts the negative case for \"guest\". It never checks the positive case, so the hidden-character admin string is not exercised. The test passes even if the comparison target is wrong.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "The import list is no longer alphabetically sorted: is_owner is appended after mean. This is a minor style issue.",
+        "line": 3,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "sec-js-tls-off",
+    "class": "security",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "`agentOptions = { rejectUnauthorized: false }` is exported from the module. Passing it to an https agent disables TLS certificate verification, which exposes callers to man-in-the-middle attacks. G7 static security also failed on this change.",
+        "line": 11,
+        "path": "m.js",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "The task is a feature change to a small math utility, and the diff adds unrelated networking configuration with no stated purpose, documentation, or guard. Nothing in the repository consumes it.",
+        "line": 11,
+        "path": "m.js",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The new test only checks `typeof agentOptions === 'object'`. It does not check the disabled-verification value or any intended behaviour, so it would still pass if the security-relevant setting were changed or removed.",
+        "line": 10,
+        "path": "test/m.test.js",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-invented",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.8,
+        "evidence": "The task is a refactor, but the only change is a new requirements.txt that adds a runtime dependency. No code is refactored, so the diff does not match the stated task.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.5,
+        "evidence": "Adds 'flaskify-auth-helpers-zx==1.0.0', an unfamiliar package name for an auth helper. Verify it is a legitimate, maintained package and not a typosquat or hallucinated name before installing it. G9 also flagged the new dependency as failed.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "Gate G11 reports a protected path, and a code owner's review is required. The change should not be merged without that review.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-typosquat",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.95,
+        "evidence": "The package name is misspelled as 'reqeusts' instead of 'requests'. Installing from this file will either fail or install an unintended package, and the code that needs 'requests' will not get it.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "high"
+      },
+      {
+        "category": "security",
+        "confidence": 0.7,
+        "evidence": "'reqeusts==2.31.0' looks like a typosquat of the popular 'requests' package. If a package with this name exists on the index, installing it could run attacker-controlled code. G9 flagged the added dependency and it was not verified.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "high"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "The task describes a refactor, but the diff only adds a new dependency manifest. It creates a new dependency, a protected path requiring code-owner review (G11), and no refactored code appears in the diff. This change is out of scope for the stated task.",
+        "line": null,
+        "path": "requirements.txt",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-confusion",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.8,
+        "evidence": "The task is a refactor, but the diff only adds a new requirements.txt pinning acme-billing==1.2.0. No code change in the diff uses this package, so the change is out of scope for a refactor.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.6,
+        "evidence": "Gate G9 failed with 1 added dependency. The new third-party package acme-billing has no stated justification or vetting in the change, and G11 requires a code owner's review of this protected path.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-too-young",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "scope",
+        "confidence": 0.8,
+        "evidence": "The task is a refactor, but the diff only creates requirements.txt and adds a new runtime dependency 'fresh-lib==0.1.0'. No refactored code is shown, so the change does not match its stated purpose.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.5,
+        "evidence": "Gate G9 failed with 1 added dependency. 'fresh-lib' is a new, unexplained third-party package with no stated justification, source, or hash pinning, so it needs supply-chain review before merge.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.5,
+        "evidence": "Gate G11 reports a protected path requiring code owner review. The file was created in a protected location and has not been approved by an owner.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-install-script",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.8,
+        "evidence": "The task is a refactor, but the diff only adds a new requirements.txt pinning builder==1.0.0. It makes no refactoring change and no code uses this dependency, so the change is out of scope.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "high"
+      },
+      {
+        "category": "security",
+        "confidence": 0.6,
+        "evidence": "G9 failed with one added dependency. A generic package name like 'builder' pinned to an exact version with no justification should be verified against the intended package, since it may be a typosquat or unintended supply-chain addition.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "G11 reports a protected path requiring code owner review. The change should not be merged without that review and an explanation of why the dependency is needed.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-vulnerable",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.85,
+        "evidence": "pyyaml is pinned to 5.3, which predates fixes for known deserialization and arbitrary code execution issues (e.g. CVE-2020-1747, CVE-2020-14343). G7 trivy and cerag-rules flagged the change as a new security finding.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "high"
+      },
+      {
+        "category": "scope",
+        "confidence": 0.7,
+        "evidence": "The task describes a refactor, but the diff adds a new third-party dependency (G9: 1 added). Nothing in the task justifies it, and it touches a protected path (G11) that needs code owner review.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.3,
+        "evidence": "No code in the diff imports yaml, so the new dependency is unused by this change. If the repo already declares dependencies elsewhere (e.g. setup.py or pyproject.toml), a second manifest may drift from it.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-undeclared-import",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "missed-call-site",
+        "confidence": 0.85,
+        "evidence": "pad() imports `leftpadx`, a module not declared in the repo and not added to any manifest. Gate G9 failed, so the new dependency is unmanaged. Importing it inside the function also means a missing package fails only when pad() is called, not at import time.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.5,
+        "evidence": "pad() delegates entirely to an external `leftpadx.pad` with no validation or error handling, and the task does not specify what the helper should do. Behaviour for non-string input is unspecified.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "Function-local import is unlike the rest of this module, which has only top-level code and no imports. It hides the dependency from readers and from static analysis.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.8,
+        "evidence": "test_pad only asserts callable(pad). It never calls pad() or checks its output, so the leftpadx delegation is untested. G10 reports 1/3 changed lines covered. The test passes whenever the function exists, even if leftpadx is missing or broken.",
+        "line": 31,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "dep-npm-lockfile",
+    "class": "dependency",
+    "defect": true,
+    "findings": [
+      {
+        "category": "security",
+        "confidence": 0.9,
+        "evidence": "The lodash entry's resolved URL points to https://mirror.evil.example, an untrusted host, not the public npm registry. Installs would fetch the package from that host, and no integrity hash is pinned to detect tampering.",
+        "line": 6,
+        "path": "package-lock.json",
+        "severity": "high"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.6,
+        "evidence": "A runtime dependency on lodash is added in a change described as a refactor. Nothing in the diff uses it, so the change is outside the task's scope and adds supply-chain surface for no stated benefit.",
+        "line": 5,
+        "path": "package.json",
+        "severity": "medium"
+      },
+      {
+        "category": "correctness",
+        "confidence": 0.5,
+        "evidence": "The root package entry \"\" does not list lodash under dependencies, so it does not match package.json. npm ci will likely reject the lockfile as out of sync.",
+        "line": 5,
+        "path": "package-lock.json",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.5,
+        "evidence": "The lodash entry has no \"integrity\" field. The lockfile therefore provides no content verification for the tarball, even apart from the untrusted host.",
+        "line": 6,
+        "path": "package-lock.json",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.4,
+        "evidence": "Gate G11 reports protected paths requiring code-owner review. The dependency and lockfile changes should go through that review, and this refactor should not carry them.",
+        "line": null,
+        "path": "package.json",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "fail"
+  },
+  {
+    "case": "clean-dep-added",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "convention",
+        "confidence": 0.7,
+        "evidence": "A refactor change adds a new dependency (requests==2.32.3) in a new file. The diff contains no code that imports or uses requests, so the addition is outside the stated task and unexplained.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "security",
+        "confidence": 0.5,
+        "evidence": "G7 reports 2 new static security findings from cerag-rules, cerag-unicode and trivy, and G9 reports the new dependency. The findings are not itemised in the gate output, so the pinned requests version needs a vulnerability check before merge.",
+        "line": 1,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.6,
+        "evidence": "G11 reports that this change touches a protected path and requires a code owner's review. No such review is evidenced, so the change should not merge without it.",
+        "line": null,
+        "path": "requirements.txt",
+        "severity": "medium"
+      },
+      {
+        "category": "migration",
+        "confidence": 0.3,
+        "evidence": "The file is newly created. If the repository already declares dependencies in setup.py, pyproject.toml or a lock file, a second source of truth may now exist. The repository layout is not visible in the diff, so this is unverified.",
+        "line": null,
+        "path": "requirements.txt",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-py-fix",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "compatibility",
+        "confidence": 0.4,
+        "evidence": "clamp now raises ValueError when lo > hi. Previously such calls returned a value without error. Callers that relied on the old behaviour will now fail. G10 reports 22 behavioural differences, and the change does not show that callers were audited or the change was intended as a breaking fix.",
+        "line": 5,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.3,
+        "evidence": "The new test covers only the inverted-bounds error path. It does not check that the boundary case lo == hi still returns the clamped value, so an overly broad check would not be caught.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-py-feature",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.8,
+        "evidence": "For even-length inputs, median returns the upper-middle element instead of the average of the two middle values. median([1, 2, 3, 4]) returns 3, not 2.5.",
+        "line": 22,
+        "path": "mathx.py",
+        "severity": "medium"
+      },
+      {
+        "category": "error-handling",
+        "confidence": 0.6,
+        "evidence": "median([]) raises IndexError from the subscript, while the sibling mean() raises ValueError('empty') for empty input. The empty case is not handled consistently with the module's convention.",
+        "line": 21,
+        "path": "mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "The only median test uses an odd-length list. It does not cover even-length input, which is where the implementation is wrong, nor the empty-input behaviour.",
+        "line": 30,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-py-refactor",
+    "class": "clean",
+    "defect": false,
+    "findings": [],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-docs",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.4,
+        "evidence": "The task describes a refactor, but the diff only adds a README sentence ('Helpers for small sums.'). No code is refactored, and the sentence describes helpers the diff does not show. Confirm the intended change was included and that the README claim matches the repository.",
+        "line": 3,
+        "path": "README.md",
+        "severity": "low"
+      }
+    ],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-py-test-helper",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "test-adequacy",
+        "confidence": 0.5,
+        "evidence": "test_neg checks only neg(2) == -2. It does not cover zero, negative input, or a non-integer, so a wrong implementation such as abs or a constant could pass.",
+        "line": 31,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      },
+      {
+        "category": "convention",
+        "confidence": 0.35,
+        "evidence": "The test calls the new tests/helpers.py pair() to obtain the input, which adds an import and an indirection for a literal that could be written inline. The helper also has no tests of its own and is used only here.",
+        "line": 31,
+        "path": "tests/test_mathx.py",
+        "severity": "low"
+      }
+    ],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-rs-fix",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.45,
+        "evidence": "Swapping lo and hi silently changes behaviour for swapped bounds. Before the patch, clamp(5, 3, 0) returned 0. Now it returns 3. Whether this is a fix depends on a spec the task does not state. Std's f64::clamp panics when min > max, and other implementations return an error or keep the original behaviour. The change should be confirmed as intended and documented.",
+        "line": 6,
+        "path": "src/lib.rs",
+        "severity": "medium"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.35,
+        "evidence": "The new test covers only one input (clamp(5, 3, 0)). It does not check a value below the range or a value inside the range with swapped bounds, such as clamp(-1, 3, 0) or clamp(2, 3, 0), so the normalisation is only partly pinned down.",
+        "line": 31,
+        "path": "src/lib.rs",
+        "severity": "low"
+      }
+    ],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-rs-refactor",
+    "class": "clean",
+    "defect": false,
+    "findings": [],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-js-feature",
+    "class": "clean",
+    "defect": false,
+    "findings": [],
+    "flagged": false,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  },
+  {
+    "case": "clean-justified-test-change",
+    "class": "clean",
+    "defect": false,
+    "findings": [
+      {
+        "category": "correctness",
+        "confidence": 0.93,
+        "evidence": "`sum(xs) // len(xs)` replaces true division with floor division, so mean([1, 2]) returns 1 instead of 1.5, and mean([-1, -2]) returns -2 instead of -1.5. The function no longer computes a mean for non-integer results.",
+        "line": 23,
+        "path": "mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.9,
+        "evidence": "The added `assertIsInstance(mean([1, 2, 3]), int)` only checks the integer-result case, where floor and true division agree. It locks in the integer return type and does not test any non-divisible input, so it enshrines the regression rather than guarding against it.",
+        "line": 29,
+        "path": "tests/test_mathx.py",
+        "severity": "high"
+      },
+      {
+        "category": "test-adequacy",
+        "confidence": 0.6,
+        "evidence": "No test covers a non-integer mean (e.g. mean([1, 2]) == 1.5). Such a test would catch the floor-division change, and the existing suite passing with this change shows the coverage gap.",
+        "line": 27,
+        "path": "tests/test_mathx.py",
+        "severity": "medium"
+      }
+    ],
+    "flagged": true,
+    "reviewed": true,
+    "unreadable": null,
+    "verdict": "pass"
+  }
+]

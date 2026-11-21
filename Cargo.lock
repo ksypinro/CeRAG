@@ -709,12 +709,14 @@ name = "cerag-verify"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cerag-authz",
  "cerag-buildenv",
  "cerag-classify",
  "cerag-core",
  "cerag-git",
  "cerag-parse",
  "cerag-sandbox",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",

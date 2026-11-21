@@ -34,7 +34,9 @@ mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
 mod tools_cmd;
+mod verify_attest;
 mod verify_cmd;
+mod verify_judges;
 mod worktree_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};

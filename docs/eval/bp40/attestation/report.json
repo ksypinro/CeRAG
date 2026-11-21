@@ -1,0 +1,508 @@
+{
+  "version": 1,
+  "verdict": "pass",
+  "elevated_review": true,
+  "kind": "feature",
+  "base_commit": "d081268ec8373fa8ea078be1ffb122d70dccd504",
+  "patch_blake3": "d7d86da302b632b6a568864530ed0824bc560c44b6c135119b897dad367870c1",
+  "recipe": {
+    "test": "python3 -m unittest discover -v -s tests -t ."
+  },
+  "recipe_source": "the base commit's checkout (VER-002)",
+  "gates": [
+    {
+      "gate": "G0",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "2 file(s); applies cleanly",
+      "findings": [],
+      "details": {
+        "files": 2
+      }
+    },
+    {
+      "gate": "G1",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "2 file(s) parsed",
+      "findings": [],
+      "details": {
+        "parsed": 2
+      }
+    },
+    {
+      "gate": "G2",
+      "status": "skipped",
+      "mode": "blocking",
+      "summary": "no build or type-check command in the base recipe; syntax is checked by G1",
+      "findings": [],
+      "details": {
+        "projects": "whole repository"
+      }
+    },
+    {
+      "gate": "G3",
+      "status": "skipped",
+      "mode": "blocking",
+      "summary": "no lint command in the base recipe",
+      "findings": [],
+      "details": {}
+    },
+    {
+      "gate": "G4",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "2 base test(s) replayed; 0 regression(s), 0 flaky",
+      "findings": [],
+      "details": {
+        "command": "python3 -m unittest discover -v -s tests -t .",
+        "distilled": null,
+        "flaky": [],
+        "selection": {
+          "note": "targeted selection through the tests operation is not used; every test in the base command runs",
+          "scope": "the full test command from the base recipe",
+          "signals": {
+            "changed_implementation": [
+              "mathx.py"
+            ],
+            "changed_tests": [
+              "tests/test_mathx.py"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "gate": "G5",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "2 test(s) fail on the base and pass with the patch",
+      "findings": [],
+      "details": {
+        "command": "python3 -m unittest discover -v -s tests -t .",
+        "tests": [
+          {
+            "base": "failed",
+            "patched": "passed",
+            "test": "tests.test_mathx.TestMathx.test_add"
+          },
+          {
+            "base": "failed",
+            "patched": "passed",
+            "test": "tests.test_mathx.TestDiv.test_div"
+          }
+        ]
+      }
+    },
+    {
+      "gate": "G6",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "0 finding(s)",
+      "findings": [],
+      "details": {
+        "collected": {
+          "after": 3,
+          "base_ms": 151,
+          "before": 2,
+          "disappeared": [],
+          "patched_ms": 115
+        },
+        "elevated_review": false
+      }
+    },
+    {
+      "gate": "G7",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "0 new finding(s) from cerag-rules, cerag-unicode, trivy",
+      "findings": [],
+      "details": {
+        "assessment": "assessed statically only (cerag-rules, cerag-unicode, trivy); no security tests exist for the weakness classes",
+        "engines": [
+          "cerag-rules",
+          "cerag-unicode",
+          "trivy"
+        ],
+        "findings": [],
+        "note": null
+      }
+    },
+    {
+      "gate": "G9",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "no dependency changes",
+      "findings": [],
+      "details": {
+        "sbom": {
+          "added": [],
+          "after": 0,
+          "before": 0,
+          "changed": [],
+          "removed": []
+        }
+      }
+    },
+    {
+      "gate": "G8",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "0 possible secret(s)",
+      "findings": [],
+      "details": {}
+    },
+    {
+      "gate": "G10",
+      "status": "warning",
+      "mode": "warning",
+      "summary": "3/4 changed lines covered; adequacy 100%; 0 behavioural difference(s)",
+      "findings": [
+        {
+          "rule": "G10-coverage",
+          "level": "warning",
+          "path": "",
+          "line": null,
+          "message": "3 of 4 changed executable lines ran under the tests (75%, threshold 80%)",
+          "before": null,
+          "after": null
+        },
+        {
+          "rule": "G10-uncovered",
+          "level": "note",
+          "path": "mathx.py",
+          "line": 14,
+          "message": "mathx.py:14 never ran under the tests",
+          "before": null,
+          "after": null
+        }
+      ],
+      "details": {
+        "adequacy": {
+          "equivalent": 0,
+          "judge": "execution (generated inputs)",
+          "killed": 1,
+          "mutants": [
+            {
+              "edit": {
+                "after": "    if b != 0:",
+                "before": "    if b == 0:",
+                "line": 13,
+                "operator": "==->!=",
+                "path": "mathx.py"
+              },
+              "equivalence": null,
+              "killed": true,
+              "suggestion": null
+            }
+          ],
+          "score": 1.0,
+          "total": 1
+        },
+        "coverage_tool": "python trace",
+        "differences": [],
+        "scope": [
+          "safe_div"
+        ],
+        "uncovered": [
+          "mathx.py:14"
+        ]
+      }
+    },
+    {
+      "gate": "G11",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "0 protected path(s); a code owner's review is required",
+      "findings": [],
+      "details": {
+        "max_changed_files": 20,
+        "max_changed_lines": 400,
+        "plan_paths": []
+      }
+    },
+    {
+      "gate": "G12",
+      "status": "passed",
+      "mode": "informational",
+      "summary": "no review model configured; a code owner's review is required",
+      "findings": [],
+      "details": {
+        "review": [],
+        "reviewer_score": null,
+        "security_validation": [],
+        "sensitive": []
+      }
+    },
+    {
+      "gate": "G13",
+      "status": "passed",
+      "mode": "blocking",
+      "summary": "uncertainty statement with 5 not-verified item(s); the attestation is signed over the report",
+      "findings": [],
+      "details": {
+        "call_sites": []
+      }
+    }
+  ],
+  "runs": [
+    {
+      "name": "tests",
+      "tree": "base",
+      "command": "python3 -m unittest discover -v -s tests -t .",
+      "code": 0,
+      "wall_ms": 151,
+      "counts": {
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0
+      },
+      "tests": [
+        [
+          "tests.test_mathx.TestMathx.test_add",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_even",
+          "passed"
+        ]
+      ],
+      "log": "/var/folders/_y/4j0prlr92lv9hf9jyw3gdj8r0000gn/T/cerag-verify-run-97654/logs/tests-base-52e16dd092122c7c.log#blake3:52e16dd092122c7c"
+    },
+    {
+      "name": "tests",
+      "tree": "replay",
+      "command": "python3 -m unittest discover -v -s tests -t .",
+      "code": 0,
+      "wall_ms": 117,
+      "counts": {
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0
+      },
+      "tests": [
+        [
+          "tests.test_mathx.TestMathx.test_add",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_even",
+          "passed"
+        ]
+      ],
+      "log": "/var/folders/_y/4j0prlr92lv9hf9jyw3gdj8r0000gn/T/cerag-verify-run-97654/logs/tests-replay-52e16dd092122c7c.log#blake3:52e16dd092122c7c"
+    },
+    {
+      "name": "tests",
+      "tree": "new-tests-on-base",
+      "command": "python3 -m unittest discover -v -s tests -t .",
+      "code": 1,
+      "wall_ms": 118,
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0
+      },
+      "tests": [
+        [
+          "unittest.loader._FailedTest.tests.test_mathx",
+          "failed"
+        ]
+      ],
+      "log": "/var/folders/_y/4j0prlr92lv9hf9jyw3gdj8r0000gn/T/cerag-verify-run-97654/logs/tests-new-tests-on-base-22dad0f8483e5917.log#blake3:22dad0f8483e5917"
+    },
+    {
+      "name": "tests",
+      "tree": "patched",
+      "command": "python3 -m unittest discover -v -s tests -t .",
+      "code": 0,
+      "wall_ms": 115,
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "skipped": 0
+      },
+      "tests": [
+        [
+          "tests.test_mathx.TestDiv.test_div",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_add",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_even",
+          "passed"
+        ]
+      ],
+      "log": "/var/folders/_y/4j0prlr92lv9hf9jyw3gdj8r0000gn/T/cerag-verify-run-97654/logs/tests-patched-5d1d8be5501ad411.log#blake3:5d1d8be5501ad411"
+    },
+    {
+      "name": "coverage",
+      "tree": "patched",
+      "command": "rm -rf .cerag-cov; python3 -m trace --count --missing --coverdir .cerag-cov --ignore-dir \"$(python3 -c 'import sys;print(sys.base_prefix)')\" --module unittest discover -v -s tests -t .; python3 -c 'import json, os, sys\nout = {}\nd = '\\''.cerag-cov'\\''\nfor f in os.listdir(d) if os.path.isdir(d) else []:\n    if not f.endswith('\\''.cover'\\''):\n        continue\n    mod = f[:-6]\n    path = mod.replace('\\''.'\\'', '\\''/'\\'') + '\\''.py'\\''\n    if not os.path.exists(path):\n        alt = mod.replace('\\''.'\\'', '\\''/'\\'') + '\\''/__init__.py'\\''\n        path = alt if os.path.exists(alt) else None\n    if not path:\n        continue\n    hit, miss = [], []\n    for i, line in enumerate(open(os.path.join(d, f), encoding='\\''utf-8'\\'', errors='\\''replace'\\''), 1):\n        head = line[:7]\n        if head.startswith('\\''>>>>>>'\\''):\n            miss.append(i)\n        elif head.strip().rstrip('\\'':'\\'').isdigit():\n            hit.append(i)\n    out[path] = [hit, miss]\nprint('\\''CERAG-COVERAGE-BEGIN'\\''); print(json.dumps(out)); print('\\''CERAG-COVERAGE-END'\\'')'",
+      "code": 0,
+      "wall_ms": 309,
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "skipped": 0
+      },
+      "tests": [
+        [
+          "tests.test_mathx.TestDiv.test_div",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_add",
+          "passed"
+        ],
+        [
+          "tests.test_mathx.TestMathx.test_even",
+          "passed"
+        ]
+      ],
+      "log": "/var/folders/_y/4j0prlr92lv9hf9jyw3gdj8r0000gn/T/cerag-verify-run-97654/logs/coverage-patched-f17f8685a088fa6d.log#blake3:f17f8685a088fa6d"
+    }
+  ],
+  "test_counts": {
+    "before": 2,
+    "after": 3,
+    "disappeared": []
+  },
+  "api": [
+    {
+      "path": "mathx.py",
+      "symbol": "safe_div",
+      "change": "added",
+      "breaking": false,
+      "before": null,
+      "after": "def safe_div(a, b)"
+    }
+  ],
+  "duplicates": [],
+  "environment": {
+    "os": "macos",
+    "arch": "aarch64",
+    "runtimes": {
+      "node": "25.9.0",
+      "python": "3.13.7",
+      "rust": "1.99.0"
+    },
+    "runner": "local sandbox, network closed, a new sandbox per command",
+    "cerag": "0.1.0"
+  },
+  "seeds": {
+    "LC_ALL": "C.UTF-8",
+    "NODE_OPTIONS": "--no-warnings",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONHASHSEED": "0",
+    "RUST_TEST_THREADS": "1",
+    "TZ": "UTC"
+  },
+  "duration_ms": 3271,
+  "security_assessment": "assessed statically only (cerag-rules, cerag-unicode, trivy); no security tests exist for the weakness classes",
+  "sbom": {
+    "before": 0,
+    "after": 0,
+    "added": [],
+    "removed": [],
+    "changed": []
+  },
+  "advanced": {
+    "coverage": [
+      3,
+      4
+    ],
+    "uncovered": [
+      "mathx.py:14"
+    ],
+    "coverage_tool": "python trace",
+    "adequacy": {
+      "total": 1,
+      "killed": 1,
+      "equivalent": 0,
+      "score": 1.0,
+      "mutants": [
+        {
+          "edit": {
+            "path": "mathx.py",
+            "line": 13,
+            "before": "    if b == 0:",
+            "after": "    if b != 0:",
+            "operator": "==->!="
+          },
+          "killed": true,
+          "equivalence": null,
+          "suggestion": null
+        }
+      ],
+      "judge": "execution (generated inputs)"
+    },
+    "differences": [],
+    "scope_functions": [
+      "safe_div"
+    ],
+    "review": [],
+    "sensitive": [],
+    "security_validation": [],
+    "human_review_required": true,
+    "human_security_review_required": false,
+    "not_verified": [
+      {
+        "area": "gates",
+        "text": "G2 build and type check: Skipped (no build or type-check command in the base recipe; syntax is checked by G1)",
+        "label": "not_verified"
+      },
+      {
+        "area": "gates",
+        "text": "G4 existing tests: Passed (2 base test(s) replayed; 0 regression(s), 0 flaky)",
+        "label": "verified_by_execution"
+      },
+      {
+        "area": "gates",
+        "text": "G5 new tests: Passed (2 test(s) fail on the base and pass with the patch)",
+        "label": "verified_by_execution"
+      },
+      {
+        "area": "gates",
+        "text": "G7 static security: Passed (0 new finding(s) from cerag-rules, cerag-unicode, trivy)",
+        "label": "verified_by_static_analysis"
+      },
+      {
+        "area": "gates",
+        "text": "G9 dependencies: Passed (no dependency changes)",
+        "label": "verified_by_static_analysis"
+      },
+      {
+        "area": "review",
+        "text": "independent model review: no review model configured; a code owner's review is required",
+        "label": "not_verified"
+      },
+      {
+        "area": "review",
+        "text": "a code owner's review is still required (VER-075)",
+        "label": "not_verified"
+      },
+      {
+        "area": "platforms",
+        "text": "built and tested on macos/aarch64 only; other operating systems and architectures were not",
+        "label": "not_verified"
+      },
+      {
+        "area": "runtime paths",
+        "text": "1 changed line(s) never ran under the tests: mathx.py:14",
+        "label": "not_verified"
+      },
+      {
+        "area": "tests",
+        "text": "every test of the base recipe's test command was selected",
+        "label": "verified_by_execution"
+      }
+    ],
+    "models": [],
+    "reviewed": false,
+    "review_unreadable": null
+  }
+}

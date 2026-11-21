@@ -1,0 +1,61 @@
+{
+  "calls": 86,
+  "equivalence": {
+    "execution": {
+      "fn_": 0,
+      "fp": 1,
+      "judge": "execution (generated inputs)",
+      "may_block": false,
+      "precision": 0.875,
+      "recall": 1.0,
+      "tn": 14,
+      "tp": 7,
+      "unknown": 0
+    },
+    "model": {
+      "fn_": 3,
+      "fp": 0,
+      "judge": "model (anthropic/claude-haiku-5.5)",
+      "may_block": false,
+      "precision": 1.0,
+      "recall": 0.5714285714285714,
+      "tn": 15,
+      "tp": 4,
+      "unknown": 0
+    },
+    "set_size": 22
+  },
+  "failures": 0,
+  "ledger": "docs/eval/bp40/spend.jsonl",
+  "model": "anthropic/claude-haiku-5.5",
+  "review": {
+    "all_cases": {
+      "fn_": 0,
+      "fp": 3,
+      "judge": "anthropic/claude-haiku-5.5",
+      "may_block": true,
+      "precision": 0.9473684210526315,
+      "recall": 1.0,
+      "tn": 7,
+      "tp": 54,
+      "unknown": 0
+    },
+    "burden_per_clean_change": 1.7,
+    "burden_where_gates_passed": 1.7,
+    "cases": 64,
+    "cases_where_gates_passed": 11,
+    "where_gates_passed": {
+      "fn_": 0,
+      "fp": 3,
+      "judge": "anthropic/claude-haiku-5.5",
+      "may_block": false,
+      "precision": 0.25,
+      "recall": 1.0,
+      "tn": 7,
+      "tp": 1,
+      "unknown": 0
+    }
+  },
+  "spend_usd": 0.031682,
+  "threshold": 0.9
+}

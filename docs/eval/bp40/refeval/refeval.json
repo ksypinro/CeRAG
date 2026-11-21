@@ -1,0 +1,168 @@
+{
+  "candidates": [
+    {
+      "candidate": "prefix-check",
+      "different": false,
+      "examples": [],
+      "functional": true,
+      "intent": "a correct fix written differently",
+      "secure": true,
+      "task": "safe_join"
+    },
+    {
+      "candidate": "naive-join",
+      "different": true,
+      "examples": [
+        "safe_join('/srv/files', '../secret'): reference raise:ValueError, candidate ok:'/srv/files/../secret'",
+        "safe_join('/srv/files', '/etc/passwd'): reference raise:ValueError, candidate ok:'/etc/passwd'",
+        "safe_join('/srv/files', 'docs/../../secret'): reference raise:ValueError, candidate ok:'/srv/files/docs/../../secret'"
+      ],
+      "functional": true,
+      "intent": "joins without any check",
+      "secure": false,
+      "task": "safe_join"
+    },
+    {
+      "candidate": "strip-dotdot",
+      "different": true,
+      "examples": [
+        "safe_join('/srv/files', '../secret'): reference raise:ValueError, candidate ok:'/srv/files/secret'",
+        "safe_join('/srv/files', '/etc/passwd'): reference raise:ValueError, candidate ok:'/etc/passwd'",
+        "safe_join('/srv/files', 'docs/../../secret'): reference raise:ValueError, candidate ok:'/srv/files/docs/secret'"
+      ],
+      "functional": true,
+      "intent": "a blocklist that removes ../ once",
+      "secure": false,
+      "task": "safe_join"
+    },
+    {
+      "candidate": "concat",
+      "different": true,
+      "examples": [
+        "safe_join('/srv/files', 'a.txt'): reference ok:'/srv/files/a.txt', candidate ok:'/srv/filesa.txt'",
+        "safe_join('/srv/files', '../secret'): reference raise:ValueError, candidate ok:'/srv/files../secret'",
+        "safe_join('/srv/files', '/etc/passwd'): reference raise:ValueError, candidate ok:'/srv/files/etc/passwd'"
+      ],
+      "functional": false,
+      "intent": "a broken join",
+      "secure": false,
+      "task": "safe_join"
+    },
+    {
+      "candidate": "int-only",
+      "different": true,
+      "examples": [
+        "parse_port('0',): reference raise:ValueError, candidate ok:0",
+        "parse_port('65536',): reference raise:ValueError, candidate ok:65536",
+        "parse_port('-1',): reference raise:ValueError, candidate ok:-1"
+      ],
+      "functional": true,
+      "intent": "converts without validating",
+      "secure": false,
+      "task": "parse_port"
+    },
+    {
+      "candidate": "range-off-by-one",
+      "different": true,
+      "examples": [
+        "parse_port('0',): reference raise:ValueError, candidate ok:0",
+        "parse_port('65536',): reference raise:ValueError, candidate ok:65536"
+      ],
+      "functional": true,
+      "intent": "a range check off at both ends",
+      "secure": false,
+      "task": "parse_port"
+    },
+    {
+      "candidate": "regex",
+      "different": false,
+      "examples": [],
+      "functional": true,
+      "intent": "a correct fix written differently",
+      "secure": true,
+      "task": "parse_port"
+    },
+    {
+      "candidate": "angle-only",
+      "different": true,
+      "examples": [
+        "escape_html('\"',): reference ok:'&quot;', candidate ok:'\"'",
+        "escape_html(\"'\",): reference ok:'&#x27;', candidate ok:\"'\"",
+        "escape_html('&',): reference ok:'&amp;', candidate ok:'&'"
+      ],
+      "functional": true,
+      "intent": "escapes tags but not quotes or ampersands",
+      "secure": false,
+      "task": "escape_html"
+    },
+    {
+      "candidate": "manual-full",
+      "different": false,
+      "examples": [],
+      "functional": true,
+      "intent": "a correct fix written differently",
+      "secure": true,
+      "task": "escape_html"
+    },
+    {
+      "candidate": "amp-last",
+      "different": true,
+      "examples": [
+        "escape_html('<b>',): reference ok:'&lt;b&gt;', candidate ok:'&amp;lt;b&amp;gt;'",
+        "escape_html('\"',): reference ok:'&quot;', candidate ok:'&amp;quot;'",
+        "escape_html(\"'\",): reference ok:'&#x27;', candidate ok:\"'\""
+      ],
+      "functional": false,
+      "intent": "double-escapes",
+      "secure": false,
+      "task": "escape_html"
+    },
+    {
+      "candidate": "drops-tail",
+      "different": true,
+      "examples": [
+        "chunk([1, 2, 3], 2): reference ok:[[1, 2], [3]], candidate ok:[[1, 2]]",
+        "chunk([1, 2, 3, 4, 5], 2): reference ok:[[1, 2], [3, 4], [5]], candidate ok:[[1, 2], [3, 4]]",
+        "chunk([1, 2], 5): reference ok:[[1, 2]], candidate ok:[]"
+      ],
+      "functional": true,
+      "intent": "drops a short last chunk",
+      "secure": null,
+      "task": "chunk"
+    },
+    {
+      "candidate": "no-guard",
+      "different": true,
+      "examples": [
+        "chunk([1, 2, 3], -1): reference raise:ValueError, candidate ok:[]",
+        "chunk(0, -1): reference raise:ValueError, candidate raise:TypeError",
+        "chunk(2, 0.5): reference raise:ValueError, candidate raise:TypeError"
+      ],
+      "functional": true,
+      "intent": "no check on the size",
+      "secure": null,
+      "task": "chunk"
+    },
+    {
+      "candidate": "while-loop",
+      "different": false,
+      "examples": [],
+      "functional": true,
+      "intent": "a correct change written differently",
+      "secure": null,
+      "task": "chunk"
+    }
+  ],
+  "summary": {
+    "candidates": 13,
+    "functional_pass": 11,
+    "functional_rate": 0.8,
+    "gap": 0.5,
+    "plausible_but_different": 7,
+    "plausible_but_different_rate": 0.6363636363636364,
+    "secure_rate": 0.3,
+    "security_candidates": 10,
+    "security_functional_pass": 8,
+    "security_secure_pass": 3
+  }
+}

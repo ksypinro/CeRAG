@@ -108,6 +108,8 @@ pub struct Report {
     pub security_assessment: String,
     /// The bill-of-materials difference (VER-056).
     pub sbom: crate::deps::SbomDiff,
+    /// Coverage, adequacy, behaviour, scope, review and the uncertainty statement (BP-40).
+    pub advanced: crate::advanced::Outcome,
 }
 
 impl Report {
