@@ -308,19 +308,57 @@ pub struct Changes {
 
 /// Compares dependency sets.
 pub fn changes(before: &[Dep], after: &[Dep]) -> Changes {
+    // A lockfile can hold several versions of one package: compare the sets of versions per name,
+    // so a second version added next to an existing one is an addition, not a downgrade.
     let key = |d: &Dep| (d.eco, d.name.clone(), d.locked);
+    let mut keys: Vec<(Eco, String, bool)> = before.iter().chain(after).map(key).collect();
+    keys.sort();
+    keys.dedup();
     let mut c = Changes::default();
-    for a in after {
-        match before.iter().find(|b| key(b) == key(a)) {
-            None => c.added.push(a.clone()),
-            Some(b) if b.version != a.version => c.changed.push((b.clone(), a.clone())),
-            _ => {}
+    let by_version = |a: &&Dep, b: &&Dep| {
+        let (x, y) = (
+            a.version.as_deref().unwrap_or(""),
+            b.version.as_deref().unwrap_or(""),
+        );
+        if version_lt(x, y) {
+            std::cmp::Ordering::Less
+        } else if version_lt(y, x) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
         }
-    }
-    for b in before {
-        if !after.iter().any(|a| key(a) == key(b)) {
-            c.removed.push(b.clone());
+    };
+    for k in keys {
+        let bs: Vec<&Dep> = before.iter().filter(|d| key(d) == k).collect();
+        let as_: Vec<&Dep> = after.iter().filter(|d| key(d) == k).collect();
+        let mut new: Vec<&Dep> = as_
+            .iter()
+            .copied()
+            .filter(|a| !bs.iter().any(|b| b.version == a.version))
+            .collect();
+        let mut gone: Vec<&Dep> = bs
+            .iter()
+            .copied()
+            .filter(|b| !as_.iter().any(|a| a.version == b.version))
+            .collect();
+        new.sort_by(by_version);
+        gone.sort_by(by_version);
+        if bs.is_empty() {
+            c.added.extend(new.into_iter().cloned());
+            continue;
         }
+        let paired = new.len().min(gone.len());
+        // Pair the highest new with the highest gone version: an upgrade or a real downgrade.
+        for i in 0..paired {
+            c.changed.push((
+                gone[gone.len() - paired + i].clone(),
+                new[new.len() - paired + i].clone(),
+            ));
+        }
+        c.added
+            .extend(new[..new.len() - paired].iter().map(|d| (*d).clone()));
+        c.removed
+            .extend(gone[..gone.len() - paired].iter().map(|d| (*d).clone()));
     }
     c.added.sort();
     c.added.dedup();
@@ -411,6 +449,17 @@ pub struct PackageInfo {
     pub licence: Option<String>,
     /// Versions published.
     pub versions: Option<usize>,
+    /// Downloads, where the registry reports them (crates.io).
+    #[serde(default)]
+    pub downloads: Option<u64>,
+}
+
+impl PackageInfo {
+    /// Widely used: at least 10 million downloads or 30 versions. A name that resembles a popular
+    /// package but is itself established is a family member (`serde_core`), not a typosquat.
+    pub fn established(&self) -> bool {
+        self.downloads.is_some_and(|d| d >= 10_000_000) || self.versions.is_some_and(|v| v >= 30)
+    }
 }
 
 /// A known vulnerability.
@@ -839,19 +888,25 @@ pub fn check(
             ));
         }
         let allow = policy.allow.iter().any(|x| normalise(d.eco, x) == d.name);
-        if !allow && let Some(p) = imitates(d.eco, &d.name) {
-            out.push(f(
-                "D02",
-                Level::Error,
-                d,
-                format!("name imitates the popular package {p}"),
-            ));
-        }
         let internal = policy
             .internal_prefixes
             .iter()
             .any(|p| d.name.starts_with(p.as_str()));
-        match reg.package(d.eco, &d.name, d.version.as_deref()) {
+        let pkg = reg.package(d.eco, &d.name, d.version.as_deref());
+        if !allow && let Some(p) = imitates(d.eco, &d.name) {
+            let established = pkg.as_ref().is_ok_and(|i| i.exists && i.established());
+            out.push(f(
+                "D02",
+                if established { Level::Warning } else { Level::Error },
+                d,
+                if established {
+                    format!("name resembles the popular package {p}, but is itself widely used")
+                } else {
+                    format!("name imitates the popular package {p}")
+                },
+            ));
+        }
+        match pkg {
             Ok(info) => {
                 if internal {
                     if info.exists {
@@ -934,8 +989,15 @@ pub fn check(
         {
             match reg.vulns(d.eco, &d.name, v) {
                 Ok(vs) => {
+                    // A manifest range (`regex = "1"`) is not what resolves: the lockfile decides.
+                    let range = !d.locked
+                        && match d.eco {
+                            Eco::Crates => !v.starts_with('='),
+                            Eco::Npm => v.contains(['^', '~', '>', '<', '*', ' ', 'x']),
+                            _ => false,
+                        };
                     for x in vs {
-                        let level = if x.severity >= Severity::High && x.fixed.is_some() {
+                        let level = if !range && x.severity >= Severity::High && x.fixed.is_some() {
                             Level::Error
                         } else {
                             Level::Warning
@@ -968,16 +1030,23 @@ pub fn check(
     out
 }
 
-/// Manifest entries with no lockfile entry, when the ecosystem's lockfile exists.
-pub fn unresolved(after: &[Dep]) -> Vec<Finding> {
+/// Manifest entries with no entry in a lockfile that governs them: one in the manifest's
+/// directory or an ancestor's, unless the manifest is a workspace of its own (`own_workspace`),
+/// such as a fuzz crate excluded from the main workspace.
+pub fn unresolved(after: &[Dep], own_workspace: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut out = Vec::new();
+    let dir = |f: &str| f.rsplit_once('/').map(|x| x.0.to_string()).unwrap_or_default();
     for m in after.iter().filter(|d| !d.locked) {
-        let has_lock = after.iter().any(|d| d.locked && d.eco == m.eco);
-        if has_lock
-            && !after
-                .iter()
-                .any(|d| d.locked && d.eco == m.eco && d.name == m.name)
-        {
+        let md = dir(&m.file);
+        let standalone = own_workspace(&m.file);
+        let governs = |l: &Dep| {
+            let ld = dir(&l.file);
+            l.locked
+                && l.eco == m.eco
+                && (ld == md || (!standalone && (ld.is_empty() || md.starts_with(&format!("{ld}/")))))
+        };
+        let has_lock = after.iter().any(governs);
+        if has_lock && !after.iter().any(|d| governs(d) && d.name == m.name) {
             out.push(f(
                 "D13",
                 Level::Error,
@@ -1191,6 +1260,113 @@ impl Registry for Recorded {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replay_tuning_versions_families_ranges_and_workspaces() {
+        let dep = |name: &str, v: &str, locked: bool, file: &str| Dep {
+            eco: Eco::Crates,
+            name: name.into(),
+            version: Some(v.into()),
+            locked,
+            file: file.into(),
+            integrity: None,
+            source: None,
+            install_script: None,
+        };
+        // A second version next to an existing one is an addition, not a downgrade.
+        let before = [dep("sha2", "0.11.1", true, "Cargo.lock")];
+        let after = [
+            dep("sha2", "0.11.1", true, "Cargo.lock"),
+            dep("sha2", "0.10.9", true, "Cargo.lock"),
+        ];
+        let ch = changes(&before, &after);
+        assert!(ch.changed.is_empty() && ch.added.len() == 1, "{ch:?}");
+        let ch = changes(&before, &[dep("sha2", "0.10.9", true, "Cargo.lock")]);
+        assert_eq!(ch.changed.len(), 1, "a real downgrade is still a change");
+        // A name like a popular one but itself established warns; an unknown one blocks.
+        let mut reg = Recorded::default();
+        reg.packages.insert(
+            (Eco::Crates, "serde-core".into()),
+            PackageInfo {
+                exists: true,
+                versions: Some(45),
+                downloads: Some(400_000_000),
+                repository: Some("r".into()),
+                licence: Some("MIT".into()),
+                ..PackageInfo::default()
+            },
+        );
+        reg.packages.insert(
+            (Eco::Crates, "serdee".into()),
+            PackageInfo {
+                exists: true,
+                versions: Some(1),
+                repository: Some("r".into()),
+                licence: Some("MIT".into()),
+                ..PackageInfo::default()
+            },
+        );
+        let lvl = |name: &str| {
+            let ch = Changes {
+                added: vec![dep(name, "1.0.0", true, "Cargo.lock")],
+                ..Changes::default()
+            };
+            check(&ch, &reg, &Policy::default(), None, 0)
+                .into_iter()
+                .find(|f| f.rule == "D02")
+                .map(|f| f.level)
+        };
+        assert_eq!(lvl("serde-core"), Some(Level::Warning));
+        assert_eq!(lvl("serdee"), Some(Level::Error));
+        // A manifest range's lowest version is not what resolves: its advisories warn.
+        reg.packages.insert(
+            (Eco::Crates, "regex".into()),
+            PackageInfo {
+                exists: true,
+                versions: Some(100),
+                repository: Some("r".into()),
+                licence: Some("MIT".into()),
+                ..PackageInfo::default()
+            },
+        );
+        let v = Vuln {
+            id: "GHSA-x".into(),
+            severity: Severity::High,
+            fixed: Some("1.5.5".into()),
+            summary: "redos".into(),
+        };
+        reg.vulns
+            .insert((Eco::Crates, "regex".into(), "1".into()), vec![v.clone()]);
+        reg.vulns
+            .insert((Eco::Crates, "regex".into(), "1.5.0".into()), vec![v]);
+        let d20 = |d: Dep| {
+            check(
+                &Changes {
+                    added: vec![d],
+                    ..Changes::default()
+                },
+                &reg,
+                &Policy::default(),
+                None,
+                0,
+            )
+            .into_iter()
+            .find(|f| f.rule == "D20")
+            .map(|f| f.level)
+        };
+        assert_eq!(
+            d20(dep("regex", "1", false, "fuzz/Cargo.toml")),
+            Some(Level::Warning)
+        );
+        assert_eq!(d20(dep("regex", "1.5.0", true, "Cargo.lock")), Some(Level::Error));
+        // A crate outside the root workspace is not resolved by the root lockfile.
+        let all = [
+            dep("libfuzzer-sys", "0.4", false, "fuzz/Cargo.toml"),
+            dep("serde", "1.0.0", true, "Cargo.lock"),
+        ];
+        assert_eq!(unresolved(&all, &|_| false).len(), 1);
+        assert!(unresolved(&all, &|m| m == "fuzz/Cargo.toml").is_empty());
+    }
+
     use super::*;
 
     const DAY: u64 = 86_400;
@@ -1207,6 +1383,7 @@ mod tests {
             provenance: Some(true),
             licence: Some("Apache-2.0".into()),
             versions: Some(150),
+            downloads: None,
         }
     }
 
@@ -1406,7 +1583,7 @@ mod tests {
         let mut all = manifest.clone();
         all.extend(after.clone());
         assert_eq!(
-            unresolved(&all)
+            unresolved(&all, &|_| false)
                 .iter()
                 .map(|f| f.message.as_str())
                 .collect::<Vec<_>>(),

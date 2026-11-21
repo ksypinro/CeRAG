@@ -152,6 +152,8 @@ impl Gate for G10 {
                 json!({}),
             );
         };
+        // Whether anything ran at all: with nothing executed, the gate has not verified anything.
+        let mut executed = false;
         // Coverage (VER-060 to VER-063).
         let changed: Vec<(String, Vec<usize>)> = ctx
             .patch
@@ -180,6 +182,7 @@ impl Gate for G10 {
                 }
                 .into();
                 if let Ok(r) = ctx.run(Variant::Patched, &cmd, "coverage") {
+                    executed = true;
                     let lines = crate::coverage::parse(&r.output.text, None);
                     let (covered, exec, missing) = crate::coverage::changed(&lines, &changed);
                     if exec > 0 {
@@ -217,6 +220,7 @@ impl Gate for G10 {
         if !edits.is_empty() {
             let mut judge = ExecutionJudge;
             if let Ok(a) = mutation::run(&mut ctx.trees, &mut *ctx.runner, &test, edits, &mut judge) {
+                executed |= a.total > 0;
                 if let Some(score) = a.score
                     && score < ADEQUACY_THRESHOLD
                 {
@@ -276,6 +280,7 @@ impl Gate for G10 {
                 let _ = std::fs::remove_dir_all(d);
             }
             if let (Ok(rb), Ok(rp)) = (rb, rp) {
+                executed = true;
                 let diffs = differential::compare(&module, &rb, &rp);
                 let mut reported: Vec<String> = Vec::new();
                 for d in &diffs {
@@ -288,6 +293,16 @@ impl Gate for G10 {
             }
         }
         ctx.advanced.scope_functions = scope;
+        if !executed {
+            return result(
+                ctx,
+                GateId::G10,
+                Status::NotVerified,
+                "not verified by execution: coverage, mutants and differential tests could not run",
+                fs,
+                json!({ "coverage_tool": ctx.advanced.coverage_tool }),
+            );
+        }
         let status = status_of(&fs);
         let cov = ctx
             .advanced

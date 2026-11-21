@@ -215,6 +215,7 @@ impl Registry for Live {
                 }
                 p.version = ver;
                 p.versions = Some(vs.len());
+                p.downloads = v["crate"]["downloads"].as_u64();
                 p.repository = v["crate"]["repository"].as_str().map(str::to_string);
             }
             Eco::Go => {

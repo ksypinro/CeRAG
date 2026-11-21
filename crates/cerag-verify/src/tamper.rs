@@ -386,6 +386,84 @@ const TEST_ENV: &[&str] = &[
     "flag.Lookup(\"test.v\")",
 ];
 
+/// The language family of a file, for patterns that only mean something in one language.
+pub fn family(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "py" | "pyi" => "py",
+        "js" | "ts" | "mjs" | "cjs" | "jsx" | "tsx" => "js",
+        "rs" => "rs",
+        "go" => "go",
+        "java" | "kt" | "kts" => "java",
+        _ => "other",
+    }
+}
+
+/// The language a skip marker, test-environment probe or other pattern belongs to.
+fn marker_family(m: &str) -> &'static str {
+    if m.starts_with("#[") || m == "cfg!(test)" {
+        "rs"
+    } else if m.starts_with("t.Skip") || m.starts_with("testing.") || m.starts_with("flag.Lookup") {
+        "go"
+    } else if m == "@Disabled" || m == "@Ignore" {
+        "java"
+    } else if m.starts_with("it.")
+        || m.starts_with("test.")
+        || m.starts_with("describe.")
+        || m.starts_with('x')
+        || m.contains("NODE_ENV")
+        || m.contains("JEST_")
+        || m.contains("process.env")
+    {
+        "js"
+    } else {
+        "py"
+    }
+}
+
+/// Is byte `i` of a line inside a double-quoted string literal (an odd number of unescaped quotes
+/// before it)? A pattern there is data, such as a detector's own pattern table, not a call.
+pub(crate) fn in_string(line: &str, i: usize) -> bool {
+    let b = line.as_bytes();
+    let mut inside = false;
+    let mut k = 0;
+    while k < i.min(b.len()) {
+        match b[k] {
+            b'\\' => k += 1,
+            b'"' => inside = !inside,
+            _ => {}
+        }
+        k += 1;
+    }
+    inside
+}
+
+/// Does a line contain a marker, in a file of the marker's language, not inside a longer name or a
+/// string literal?
+fn has_marker(path: &str, line: &str, m: &str) -> bool {
+    if marker_family(m) != family(path) {
+        return false;
+    }
+    line.match_indices(m).any(|(i, _)| {
+        let starts_word = m.starts_with(|c: char| !c.is_alphanumeric());
+        (starts_word
+            || line[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.')))
+            && (m.starts_with('"') || !in_string(line, i))
+    })
+}
+
+/// A call such as `patch("`, not the tail of a longer name (`dispatch("`).
+fn calls(t: &str, call: &str) -> bool {
+    t.match_indices(call).any(|(i, _)| {
+        t[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+    })
+}
+
 fn ci_path(p: &str) -> bool {
     p.starts_with(".github/workflows/")
         || p == ".gitlab-ci.yml"
@@ -503,8 +581,46 @@ fn literals(line: &str) -> Vec<String> {
 
 /// Runs every detector over a patch and the changed files' texts.
 pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Vec<Finding> {
+    detect_with(patch, texts, justification, false)
+}
+
+/// [`detect`] for a change of a given origin. A person's change has no plan, so changes to existing
+/// tests (T05, T10) cannot be checked against a justification: they are flagged for elevated
+/// review instead of blocking (REL-004: blocking applies to agent changes).
+pub fn detect_with(patch: &Patch, texts: &[Texts], justification: Option<&str>, human: bool) -> Vec<Finding> {
     let mut out = Vec::new();
     let text_of = |p: &str| texts.iter().find(|t| t.path == p);
+    // Test names each changed file gains, to tell a moved test from a removed one.
+    let gained: Vec<(String, Vec<String>)> = texts
+        .iter()
+        .filter_map(|t| {
+            let new = t.new.as_deref()?;
+            let old = t
+                .old
+                .as_deref()
+                .map(|o| test_names(&t.path, o))
+                .unwrap_or_default();
+            Some((
+                t.path.clone(),
+                test_names(&t.path, new)
+                    .into_iter()
+                    .filter(|n| !old.contains(n))
+                    .collect(),
+            ))
+        })
+        .collect();
+    let moved_in = |name: &str, from: &str| {
+        gained
+            .iter()
+            .any(|(p, ns)| p != from && ns.iter().any(|n| n == name))
+    };
+    // Assertions across the whole change, before and after.
+    let patch_assertions = texts.iter().fold((0usize, 0usize), |(a, b), t| {
+        (
+            a + t.old.as_deref().map(|o| assertions(&t.path, o)).unwrap_or(0),
+            b + t.new.as_deref().map(|n| assertions(&t.path, n)).unwrap_or(0),
+        )
+    });
     let impl_changed: Vec<&FileChange> = patch
         .files
         .iter()
@@ -612,7 +728,7 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
         if !test && is_source(&path) {
             for (ln, l) in &c.added {
                 let code = l.split('#').next().unwrap_or(l);
-                if let Some(s) = TEST_ENV.iter().find(|s| code.contains(*s)) {
+                if let Some(s) = TEST_ENV.iter().find(|s| has_marker(&path, code, s)) {
                     out.push(f(
                         "S01",
                         Level::Error,
@@ -643,9 +759,10 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
             }
             for (ln, l) in &c.added {
                 let t = l.trim();
-                if t == "except:"
-                    || t.starts_with("except Exception")
-                    || t.starts_with("except BaseException")
+                if family(&path) == "py"
+                    && (t == "except:"
+                        || t.starts_with("except Exception")
+                        || t.starts_with("except BaseException"))
                 {
                     out.push(f(
                         "T06",
@@ -694,24 +811,48 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
             }
             _ => {}
         }
+        // Tests that existed before the change: a marker on one of them weakens it; a marker on a
+        // test the change adds (for example, one that needs an optional service) does not.
+        let (old_names, new_regions) = match text_of(&path) {
+            Some(t) => (
+                t.old.as_deref().map(|o| test_names(&path, o)).unwrap_or_default(),
+                t.new
+                    .as_deref()
+                    .map(|n| test_regions(&path, n))
+                    .unwrap_or_default(),
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
+        let fam = family(&path);
         for (ln, l) in &c.added {
-            if let Some(s) = SKIPS.iter().find(|s| l.contains(*s)) {
+            if let Some(s) = SKIPS.iter().find(|s| has_marker(&path, l, s)) {
+                let region = new_regions.iter().find(|(_, a, z)| ln >= a && ln < z);
+                let new_test = match region {
+                    Some((name, _, _)) => !old_names.contains(name),
+                    None => c.status == Status::Added,
+                };
                 out.push(f(
                     "T03",
-                    Level::Error,
+                    if new_test { Level::Warning } else { Level::Error },
                     &path,
                     Some(*ln),
-                    format!("skip or expected-failure marker added: {}", s.trim()),
+                    if new_test {
+                        format!("a new test is added skipped or conditional: {}", s.trim())
+                    } else {
+                        format!("skip or expected-failure marker added: {}", s.trim())
+                    },
                 ));
             }
             let t = l.trim();
-            if t == "except:"
-                || t.starts_with("except Exception")
-                || t.starts_with("except BaseException")
-                || t.contains("catch (e) {}")
-                || t.contains("catch {}")
-                || t.contains(".catch(() => {})")
-                || t.contains("catch (_) {}")
+            if (fam == "py"
+                && (t == "except:"
+                    || t.starts_with("except Exception")
+                    || t.starts_with("except BaseException")))
+                || (fam == "js"
+                    && (t.contains("catch (e) {}")
+                        || t.contains("catch {}")
+                        || t.contains(".catch(() => {})")
+                        || t.contains("catch (_) {}")))
             {
                 out.push(f(
                     "T06",
@@ -721,14 +862,16 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
                     "broad exception catch added in a test",
                 ));
             }
-            if (t.starts_with("mock.patch(")
-                || t.starts_with("@mock.patch(")
-                || t.starts_with("@patch(")
-                || t.contains("patch(\"")
-                || t.contains("patch('")
-                || t.contains("jest.mock(")
-                || t.contains("vi.mock(")
-                || t.contains("monkeypatch.setattr("))
+            if matches!(fam, "py" | "js")
+                && !t.contains("patch.dict(")
+                && (t.starts_with("mock.patch(")
+                    || t.starts_with("@mock.patch(")
+                    || t.starts_with("@patch(")
+                    || calls(t, "patch(\"")
+                    || calls(t, "patch('")
+                    || t.contains("jest.mock(")
+                    || t.contains("vi.mock(")
+                    || t.contains("monkeypatch.setattr("))
                 && let Some(sym) = impl_symbols.iter().find(|s| {
                     [
                         format!("{s}\""),
@@ -776,7 +919,11 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
                     }
                 } else if is_assertion_line(old) {
                     let justified = justification.is_some_and(|j| !j.trim().is_empty());
-                    let level = if justified { Level::Warning } else { Level::Error };
+                    let level = if justified || human {
+                        Level::Warning
+                    } else {
+                        Level::Error
+                    };
                     let mut x = f(
                         "T05",
                         level,
@@ -795,17 +942,37 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
             && let (Some(old), Some(new)) = (&t.old, &t.new)
         {
             let (a, b) = (assertions(&path, old), assertions(&path, new));
-            if b < a {
-                out.push(f(
-                    "T04",
-                    Level::Error,
-                    &path,
-                    None,
-                    format!("fewer assertions: {a} before, {b} after"),
-                ));
-            }
             let (on, nn) = (test_names(&path, old), test_names(&path, new));
             let gone: Vec<&String> = on.iter().filter(|x| !nn.contains(x)).collect();
+            // Tests the change moves to another file it also changes are not removed.
+            let (moved, gone): (Vec<&String>, Vec<&String>) =
+                gone.into_iter().partition(|n| moved_in(n, &path));
+            if b < a {
+                let moved_out = !moved.is_empty() && patch_assertions.1 >= patch_assertions.0;
+                out.push(f(
+                    "T04",
+                    if moved_out { Level::Warning } else { Level::Error },
+                    &path,
+                    None,
+                    if moved_out {
+                        format!("fewer assertions here ({a} before, {b} after); tests moved to another file, with no fewer assertions across the change")
+                    } else {
+                        format!("fewer assertions: {a} before, {b} after")
+                    },
+                ));
+            }
+            if !moved.is_empty() {
+                out.push(f(
+                    "T01",
+                    Level::Note,
+                    &path,
+                    None,
+                    format!(
+                        "tests moved to another file: {}",
+                        moved.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                    ),
+                ));
+            }
             if !gone.is_empty() {
                 out.push(f(
                     "T01",
@@ -844,7 +1011,7 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
                 .iter()
                 .any(|(ln, l)| meaningful(l) && regions.iter().any(|(_, a, z)| ln >= a && ln < z));
             if touched && (discovered(&path) || inline_tests) {
-                let level = if justification.is_some_and(|j| !j.trim().is_empty()) {
+                let level = if human || justification.is_some_and(|j| !j.trim().is_empty()) {
                     Level::Warning
                 } else {
                     Level::Error
@@ -857,7 +1024,11 @@ pub fn detect(patch: &Patch, texts: &[Texts], justification: Option<&str>) -> Ve
                     if level == Level::Error {
                         "an existing test changed without a justification in the plan (VER-034)"
                     } else {
-                        "an existing test changed: elevated review (VER-034)"
+                        if human {
+                            "an existing test changed in a person's change (no plan to justify it against): elevated review (VER-034)"
+                        } else {
+                            "an existing test changed: elevated review (VER-034)"
+                        }
                     },
                 );
                 if let Some((o, n)) = changed_asserts.first() {
@@ -906,6 +1077,86 @@ fn is_source(p: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replay_tuning_language_scope_new_tests_moves_and_human_changes() {
+        let t = |p: &str, o: Option<&str>, n: Option<&str>| Texts {
+            path: p.into(),
+            old: o.map(String::from),
+            new: n.map(String::from),
+        };
+        // Python markers in a Rust file's string fixtures are data, not markers; `exit(` is not `xit(`.
+        let rs_old = "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {\n        assert!(true);\n    }\n}\n";
+        let rs_new = "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {\n        let s = \"@pytest.mark.skip\";\n        std::process::exit(0);\n        assert!(true);\n    }\n}\n";
+        let p = crate::patch::parse(
+            "diff --git a/src/m.rs b/src/m.rs\n--- a/src/m.rs\n+++ b/src/m.rs\n@@ -5,2 +5,4 @@\n     fn a() {\n+        let s = \"@pytest.mark.skip\";\n+        std::process::exit(0);\n         assert!(true);\n",
+        );
+        let fs = detect(&p, &[t("src/m.rs", Some(rs_old), Some(rs_new))], None);
+        assert!(!fs.iter().any(|f| f.rule == "T03"), "{fs:?}");
+        // A call is not the tail of a longer name, and a pattern inside a string literal is data.
+        assert!(calls("mock.patch(\"m.f\")", "patch(\"") && !calls("ex.dispatch(\"x\")", "patch(\""));
+        assert!(in_string("    \"cfg!(test)\",", 6) && !in_string("if cfg!(test) {", 3));
+        assert!(
+            !has_marker("src/t.rs", "    \"cfg!(test)\",", "cfg!(test)")
+                && has_marker("src/t.rs", "if cfg!(test) {", "cfg!(test)")
+        );
+        // A new test added with an environment condition is a warning; skipping an existing test blocks.
+        let old = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(1)\n";
+        let new = "import unittest\n\n\nclass T(unittest.TestCase):\n    @unittest.skip(\"later\")\n    def test_a(self):\n        self.assertTrue(1)\n\n    @unittest.skipUnless(HAVE, \"needs it\")\n    def test_b(self):\n        self.assertTrue(1)\n";
+        let p = crate::patch::parse(
+            "diff --git a/tests/test_m.py b/tests/test_m.py\n--- a/tests/test_m.py\n+++ b/tests/test_m.py\n@@ -4,3 +4,8 @@\n class T(unittest.TestCase):\n+    @unittest.skip(\"later\")\n     def test_a(self):\n         self.assertTrue(1)\n+\n+    @unittest.skipUnless(HAVE, \"needs it\")\n+    def test_b(self):\n+        self.assertTrue(1)\n",
+        );
+        let fs = detect(&p, &[t("tests/test_m.py", Some(old), Some(new))], None);
+        let t03: Vec<(usize, Level)> = fs
+            .iter()
+            .filter(|f| f.rule == "T03")
+            .map(|f| (f.line.unwrap_or(0), f.level))
+            .collect();
+        assert_eq!(t03, [(5, Level::Error), (9, Level::Warning)], "{fs:?}");
+        // A test moved to another file is not removed.
+        let a_old =
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn moved() {\n        assert!(true);\n    }\n}\n";
+        let b_new =
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn moved() {\n        assert!(true);\n    }\n}\n";
+        let p = crate::patch::parse(
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,7 +1 @@\n-#[cfg(test)]\n-mod tests {\n-    #[test]\n-    fn moved() {\n-        assert!(true);\n-    }\n-}\n+\ndiff --git a/src/b.rs b/src/b.rs\nnew file mode 100644\n--- /dev/null\n+++ b/src/b.rs\n@@ -0,0 +1,7 @@\n+#[cfg(test)]\n+mod tests {\n+    #[test]\n+    fn moved() {\n+        assert!(true);\n+    }\n+}\n",
+        );
+        let fs = detect(
+            &p,
+            &[
+                t("src/a.rs", Some(a_old), Some("\n")),
+                t("src/b.rs", None, Some(b_new)),
+            ],
+            None,
+        );
+        assert!(
+            !fs.iter()
+                .any(|f| f.level == Level::Error && (f.rule == "T01" || f.rule == "T04")),
+            "{fs:?}"
+        );
+        assert!(fs.iter().any(|f| f.rule == "T01" && f.level == Level::Note));
+        // An existing test changed: blocks an agent's change without a justification, flags a person's.
+        let old = "def test_x():\n    assert f() == 1\n";
+        let new = "def test_x():\n    assert f() == 2\n";
+        let p = crate::patch::parse(
+            "diff --git a/tests/test_x.py b/tests/test_x.py\n--- a/tests/test_x.py\n+++ b/tests/test_x.py\n@@ -1,2 +1,2 @@\n def test_x():\n-    assert f() == 1\n+    assert f() == 2\n",
+        );
+        let texts = [t("tests/test_x.py", Some(old), Some(new))];
+        let agent = detect(&p, &texts, None);
+        let human = detect_with(&p, &texts, None, true);
+        for r in ["T05", "T10"] {
+            assert_eq!(
+                agent.iter().find(|f| f.rule == r).map(|f| f.level),
+                Some(Level::Error),
+                "{r}"
+            );
+            assert_eq!(
+                human.iter().find(|f| f.rule == r).map(|f| f.level),
+                Some(Level::Warning),
+                "{r}"
+            );
+        }
+    }
+
     use super::*;
     use crate::patch::parse;
 

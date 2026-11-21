@@ -59,6 +59,8 @@ fn input(repo: &Path, work: &Path, patch: String) -> Input {
         plan: None,
         task: "Add safe_div(a, b), returning None when b is zero.".into(),
         scope_functions: vec!["safe_div".into()],
+        now: None,
+        origin: Default::default(),
     }
 }
 

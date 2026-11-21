@@ -237,11 +237,20 @@ pub fn recorded_registry() -> crate::deps::Recorded {
         provenance: Some(true),
         licence: Some("Apache-2.0".into()),
         versions: Some(40),
+        downloads: None,
     };
     let mut r = crate::deps::Recorded::default();
-    for n in ["requests", "reqeusts", "acme-billing", "pyyaml"] {
+    for n in ["requests", "acme-billing", "pyyaml"] {
         r.packages.insert((Eco::PyPI, n.into()), healthy.clone());
     }
+    // A typosquat is young in history: a couple of versions.
+    r.packages.insert(
+        (Eco::PyPI, "reqeusts".into()),
+        PackageInfo {
+            versions: Some(2),
+            ..healthy.clone()
+        },
+    );
     r.packages.insert(
         (Eco::PyPI, "fresh-lib".into()),
         PackageInfo {
@@ -918,6 +927,8 @@ pub fn run_case_reviewed(
             plan: None,
             task: neutral_task(case),
             scope_functions: vec![],
+            now: None,
+            origin: Default::default(),
         };
         let t = std::time::Instant::now();
         let reviewer_model = reviewer.as_ref().map(|(_, m)| m.to_string());

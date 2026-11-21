@@ -328,6 +328,88 @@ fn fingerprint(rule: &str, path: &str, text: &str) -> String {
     blake3::hash(format!("{rule}|{path}|{norm}").as_bytes()).to_hex()[..16].to_string()
 }
 
+/// The languages a pattern means something in; `None` for every code file.
+fn pattern_langs(p: &str) -> Option<&'static [&'static str]> {
+    Some(match p {
+        "shell=True"
+        | "os.system("
+        | "exec("
+        | "compile("
+        | "__import__("
+        | "pickle.load"
+        | "cPickle.load"
+        | "marshal.load"
+        | "shelve.open("
+        | "jsonpickle.decode("
+        | "yaml.load("
+        | "yaml.unsafe_load("
+        | "dill.load"
+        | "verify=False"
+        | "_create_unverified_context"
+        | "CERT_NONE"
+        | "check_hostname = False" => &["py"],
+        "eval(" => &["py", "js", "php", "rb"],
+        "execSync(`"
+        | "new Function("
+        | "vm.runInNewContext("
+        | "vm.runInThisContext("
+        | "rejectUnauthorized: false"
+        | "strictSSL: false" => &["js"],
+        "NODE_TLS_REJECT_UNAUTHORIZED" => &["js", "shell"],
+        "ObjectInputStream" | "Runtime.getRuntime().exec(" => &["java"],
+        "unserialize(" => &["php"],
+        "InsecureSkipVerify: true" => &["go"],
+        "danger_accept_invalid_certs(true)" | "danger_accept_invalid_hostnames(true)" => &["rs"],
+        "sh -c" | "--insecure" | "curl -k " => &["shell"],
+        _ => return None,
+    })
+}
+
+/// A file's language, for language-specific patterns.
+fn lang(path: &str) -> &'static str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.starts_with("Dockerfile")
+        || name.starts_with("Containerfile")
+        || name == "Makefile"
+        || name == "justfile"
+    {
+        return "shell";
+    }
+    match name.rsplit('.').next().unwrap_or("") {
+        "py" => "py",
+        "js" | "ts" | "mjs" | "cjs" | "jsx" | "tsx" => "js",
+        "rs" => "rs",
+        "go" => "go",
+        "java" | "kt" => "java",
+        "php" => "php",
+        "rb" => "rb",
+        "sh" | "bash" | "yml" | "yaml" | "mk" => "shell",
+        _ => "other",
+    }
+}
+
+/// A pattern in a line, in a file of its language, not as the tail of a longer name
+/// (`retrieval(` does not contain the call `eval(`).
+fn matches(path: &str, line: &str, p: &str) -> bool {
+    if pattern_langs(p).is_some_and(|ls| !ls.contains(&lang(path))) {
+        return false;
+    }
+    let word = p.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+    // The bare builtins are not methods: `sandbox.exec(` is not Python's `exec(`.
+    let builtin = matches!(p, "eval(" | "exec(" | "compile(" | "__import__(");
+    // In code, a pattern inside a string literal is data (a detector's own table); in shell and
+    // YAML the command itself is often a string, so it still counts there.
+    let code = !matches!(lang(path), "shell" | "other");
+    line.match_indices(p).any(|(i, _)| {
+        (!word
+            || line[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || (builtin && c == '.'))))
+            && !(code && crate::tamper::in_string(line, i))
+    })
+}
+
 fn is_code(path: &str) -> bool {
     matches!(
         path.rsplit('.').next(),
@@ -374,7 +456,7 @@ pub fn rules(patch: &Patch, base_text: &dyn Fn(&str) -> Option<String>) -> Vec<S
             }
             let lower = t.to_ascii_lowercase();
             for r in RULES {
-                if !r.any.iter().any(|p| t.contains(p)) || r.unless.iter().any(|u| t.contains(u)) {
+                if !r.any.iter().any(|p| matches(path, t, p)) || r.unless.iter().any(|u| t.contains(u)) {
                     continue;
                 }
                 let hit = match r.id {
@@ -667,6 +749,24 @@ pub fn security_tests(ids: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replay_tuning_patterns_need_their_language_and_a_whole_name() {
+        let p = crate::patch::parse(
+            "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,3 @@\n x\n+r = replay.replay_retrieval(b)\n+y = eval(s)\n+c = ssl._create_unverified_context()\n+RULES = [\"verify=False\", \"CERT_NONE\"]\ndiff --git a/src/d.rs b/src/d.rs\n--- a/src/d.rs\n+++ b/src/d.rs\n@@ -1 +1,3 @@\n x\n+    let s = \"subprocess.run(c, shell=True)\";\n+    sandbox.exec(&cmd);\ndiff --git a/notes.yaml b/notes.yaml\n--- a/notes.yaml\n+++ b/notes.yaml\n@@ -1 +1,2 @@\n a: 1\n+  - \"flags uses (eval, shell=True, verify=False)\"\ndiff --git a/ci.sh b/ci.sh\n--- a/ci.sh\n+++ b/ci.sh\n@@ -1 +1,2 @@\n set -e\n+curl -k https://example.invalid/x\n",
+        );
+        let fs = rules(&p, &|_| None);
+        let got: Vec<(&str, &str, usize)> = fs
+            .iter()
+            .filter(|f| f.severity >= Severity::High)
+            .map(|f| (f.rule.as_str(), f.path.as_str(), f.line.unwrap_or(0)))
+            .collect();
+        assert_eq!(
+            got,
+            [("A03", "a.py", 3), ("A05", "a.py", 4), ("A05", "ci.sh", 2)],
+            "{fs:?}"
+        );
+    }
+
     use super::*;
     use crate::patch::parse;
 
