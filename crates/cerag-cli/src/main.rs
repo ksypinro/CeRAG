@@ -38,6 +38,7 @@ mod verify_attest;
 mod verify_cmd;
 mod verify_judges;
 mod worktree_cmd;
+mod write_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
 use std::process::ExitCode;
@@ -143,8 +144,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Any tool with raw JSON arguments
   tools [--profile core|full|progressive] [--json]
                  The pinned tool definitions, their version and hash
-  mcp [--profile core|full|progressive] [--no-daemon]
-                 Serve the tools over MCP on stdio, through the shared daemon (started if needed)
+  mcp [--profile core|full|progressive] [--no-daemon] [--write]
+                 Serve the tools over MCP on stdio, through the shared daemon (started if needed);
+                 --write adds the write profile (workspace, edit, run, check, propose), served here
+  write TOOL [JSON] [--repo DIR] | write eval --out DIR
+                 Call one write tool; the edit-interface evaluation
   issues [--query Q] [--number N] [--kind K] [--state S]
                  Pull requests and issues synced from the code host, labelled by trust class
   issues sync --from HOST/OWNER/NAME [--repo DIR] [--days N] [--api URL]
@@ -355,6 +359,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["sandbox", rest @ ..] => sandbox_cmd::sandbox(rest),
         ["buildenv", rest @ ..] => buildenv_cmd::buildenv(rest),
         ["verify", rest @ ..] => verify_cmd::verify(rest),
+        ["write", rest @ ..] => write_cmd::write(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),

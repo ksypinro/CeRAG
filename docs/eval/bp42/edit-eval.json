@@ -1,0 +1,940 @@
+{
+  "best": [
+    {
+      "best_format": "anchored",
+      "model": "scripted:careful"
+    },
+    {
+      "best_format": "anchored",
+      "model": "scripted:drift"
+    },
+    {
+      "best_format": "diff",
+      "model": "scripted:stale"
+    }
+  ],
+  "cases": 15,
+  "models": [
+    {
+      "attempts": [
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        }
+      ],
+      "model": "scripted:careful",
+      "scores": [
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "exact",
+          "model": "scripted:careful",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "diff",
+          "model": "scripted:careful",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "anchored",
+          "model": "scripted:careful",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        }
+      ]
+    },
+    {
+      "attempts": [
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": "mismatch",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": "not_found",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": "not_found",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": "mismatch",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-append-function",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": "mismatch",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": "ambiguous",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": "mismatch",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-validate",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": "mismatch",
+          "format": "exact",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-template",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": "mismatch",
+          "format": "diff",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        }
+      ],
+      "model": "scripted:drift",
+      "scores": [
+        {
+          "attempts": 15,
+          "correct": 7,
+          "format": "exact",
+          "model": "scripted:drift",
+          "rejected": 8,
+          "success": 0.4666666666666667,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 0,
+          "format": "diff",
+          "model": "scripted:drift",
+          "rejected": 15,
+          "success": 0.0,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "anchored",
+          "model": "scripted:drift",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        }
+      ]
+    },
+    {
+      "attempts": [
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-change-constant",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-delete-line",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-add-guard",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-indented-block",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-text",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-repeated-block",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-append-function",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-insert-top",
+          "detail": null,
+          "format": "anchored",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "py-loop-body",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-guard-empty",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-add-test",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "rs-signature",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-validate",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-template",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "exact",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": null,
+          "format": "diff",
+          "outcome": "correct"
+        },
+        {
+          "case": "js-exports",
+          "detail": "stale_anchor",
+          "format": "anchored",
+          "outcome": "rejected"
+        }
+      ],
+      "model": "scripted:stale",
+      "scores": [
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "exact",
+          "model": "scripted:stale",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 15,
+          "format": "diff",
+          "model": "scripted:stale",
+          "rejected": 0,
+          "success": 1.0,
+          "unparsable": 0,
+          "wrong": 0
+        },
+        {
+          "attempts": 15,
+          "correct": 1,
+          "format": "anchored",
+          "model": "scripted:stale",
+          "rejected": 14,
+          "success": 0.06666666666666667,
+          "unparsable": 0,
+          "wrong": 0
+        }
+      ]
+    }
+  ]
+}

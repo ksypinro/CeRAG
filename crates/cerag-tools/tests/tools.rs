@@ -127,6 +127,15 @@ fn open_reads_targets_and_pages_by_lines() {
     };
     assert_eq!((*start_line, *end_line), (4, 6));
     assert!(text.starts_with("    def handle_request"));
+    // TOOL-068: with `anchors`, each line carries LINE#HASH| over its exact content.
+    let anchored = ok(e, "open", json!({"target": "src/server.py:4-6", "anchors": true}));
+    let Data::Snippet { text: at, .. } = &anchored.results[0].data else {
+        panic!()
+    };
+    let first = at.lines().next().unwrap();
+    let (anchor, content) = first.split_once('|').unwrap();
+    assert_eq!(anchor, format!("4#{}", cerag_core::anchor::hash(content)));
+    assert_eq!(content, text.lines().next().unwrap());
 
     // A symbol id from search.
     let r = ok(

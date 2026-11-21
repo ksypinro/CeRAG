@@ -46,6 +46,8 @@ pub struct Input {
     /// Who wrote the change. A person's change has no plan: test changes it makes are flagged for
     /// review rather than blocked for lacking a plan's justification.
     pub origin: Origin,
+    /// Run only these gates (the write profile's `check`); every gate when `None`.
+    pub only: Option<Vec<GateId>>,
 }
 
 /// Who wrote a change.
@@ -1746,6 +1748,11 @@ pub fn verify_full<'r>(
         Box::new(crate::advanced::G13),
     ];
     for g in gates {
+        if input.only.as_ref().is_some_and(|o| !o.contains(&g.id())) {
+            let r = result(&ctx, g.id(), Status::Skipped, "not selected", vec![], json!({}));
+            ctx.results_so_far.push(r);
+            continue;
+        }
         let r = if g.applies(&ctx) {
             g.run(&mut ctx)
         } else {

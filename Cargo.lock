@@ -236,6 +236,7 @@ version = "0.1.0"
 dependencies = [
  "cerag-telemetry",
  "cerag-tools",
+ "cerag-write",
  "serde",
  "serde_json",
  "tracing",
@@ -360,6 +361,7 @@ dependencies = [
  "cerag-tools",
  "cerag-vector",
  "cerag-verify",
+ "cerag-write",
  "ignore",
  "regex",
  "reqwest",
@@ -404,6 +406,7 @@ dependencies = [
 name = "cerag-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "cerag-testkit",
  "criterion",
  "globset",
@@ -721,6 +724,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "tree-sitter",
+]
+
+[[package]]
+name = "cerag-write"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-buildenv",
+ "cerag-core",
+ "cerag-git",
+ "cerag-verify",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tree-sitter",
 ]
 

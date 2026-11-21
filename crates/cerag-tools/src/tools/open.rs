@@ -22,6 +22,7 @@ pub(super) fn def() -> super::ToolDef {
             integer("Extra lines around the target.", 0, 200, 0),
         ),
         ("elide", boolean("Only the start and end of long ranges.")),
+        ("anchors", boolean("LINE#HASH| per line, for anchored edits.")),
         ("goal", string("Prunes unrelated lines.")),
         ("detail", detail()),
     ];
@@ -42,6 +43,8 @@ struct Args {
     context_lines: u32,
     #[serde(default)]
     elide: bool,
+    #[serde(default)]
+    anchors: bool,
     #[serde(default)]
     goal: Option<String>,
     #[serde(default)]
@@ -295,6 +298,17 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 kept.push(line);
             }
             let last = from + kept.len() as u32 - 1;
+            // Anchors hash the text as served: a line whose secret was redacted gets an anchor that
+            // will not match the file, so an edit there is refused rather than misplaced.
+            let text = if a.anchors {
+                kept.iter()
+                    .enumerate()
+                    .map(|(i, l)| format!("{}#{}|{l}", from + i as u32, cerag_core::anchor::hash(l)))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                kept.join("\n")
+            };
             (
                 Data::Snippet {
                     path: p,
@@ -302,7 +316,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                     end_line: last,
                     match_lines: Vec::new(),
                     elided: Vec::new(),
-                    text: kept.join("\n"),
+                    text,
                     total_lines,
                 },
                 kept.len() as u64,

@@ -394,7 +394,7 @@ exited:
       - "CI events (VER-110) are recorded through `cerag verify ci-event` with the two-round bound (CHG-094); receiving them from a host's webhook is M7 work"
       - "The seeded corpus now takes about 5.4 minutes on the host runner (mutants and coverage runs per case)"
   - phase: BP-41
-    merged: pending
+    merged: 2026-11-21
     open_items:
       - "Exit criteria not met. REL-004 needs at least 500 human pull requests with a false-block rate of at most 2%. The shadow covered CERAG's own 43 merged pull requests (agent-written, owner-merged), because downloading the pinned repositories' history was declined (2026-11-21). After tuning, 8 of 43 (18.6%) carry a false block, down from 43 of 43 before tuning (docs/eval/bp41/). Blocking gates must therefore not apply to agent changes yet"
       - "Every remaining false block is a synthetic credential in a test fixture (7 changes: the testkit's fake-secret generator, sandbox canaries, redaction tests, a fuzz input) or the development compose health check's --insecure (1). Exempting test fixtures from secret detection, or recording them as dispositions, is the owner's decision"
@@ -403,3 +403,13 @@ exited:
       - "Policy blocks remain on 39 changes: every phase pull request exceeds CHG-084's 400-line and 20-file limits, and 65 locked crate versions were younger than the 30-day cooldown at merge (VER-052). CERAG's own lockfile does not follow its cooldown; either the policy is applied to CERAG's updates or it records an exception"
       - "There is no pull-request check on pilot repositories (no pilots, D12; GitHub Actions disabled). SEC-046 is met locally: the local CI's self-verify job runs cerag verify --static on each branch's diff from main as a non-blocking shadow"
       - "Labels match a block by commit, rule, file and message prefix. A rule whose message changes between versions needs new labels"
+  - phase: BP-42
+    merged: pending
+    open_items:
+      - "Exit criterion not met: edit success is measured on scripted models only (decided 2026-11-21: no model spend), which proves that the evaluation separates formats and failure modes (docs/eval/bp42/) but not how any real model edits. Per-model success, and choosing each model's format from it (CHG-090), wait for BP-58. 'No fuzzy application anywhere in the code path' is met: replace, diff and anchored edits apply exactly or are refused, with tests"
+      - "Structural edits use a language server for Rust only (rust-analyzer, which is installed). Python, JavaScript, Go and Java renames are syntax-tree rewrites of same-named identifiers, so an unrelated symbol of the same name is renamed too; `check` (build and tests) is the confirmation. Moves and signature changes are not offered as structural operations, only renames. rust-analyzer runs outside the sandbox with build scripts, procedural macros and cargo check disabled and compiler wrappers cleared; running it inside the sandbox is open"
+      - "run executes with the network closed. Package-manager commands that must reach a registry (to change a lockfile) therefore fail; two-phase installation with the registry allowlist through the egress proxy (CHG-037) is not wired into run yet"
+      - "propose queues a verified proposal for the control plane; the proposer that pushes cerag/<run-id> and opens the draft pull request is BP-45. Proposals record no model or run id beyond the proposal id until the orchestrator exists (BP-43)"
+      - "Self-visibility (CHG-056) updates the workspace overlay after each edit, run and restore, and read tools see it with ref worktree/<workspace>; it is checked by hand with the binary, not by an automated test, and the read tools do not switch to the workspace's overlay by themselves"
+      - "The read profile's open lists `anchors` in the full profile only: the core profile's definitions are at the 3,000-token budget (TOOL-001). The argument is accepted in every profile. Anchors hash the text as served, so a line whose secret was redacted gets an anchor that never matches and an edit there is refused"
+      - "Line endings are treated as \\n; a CRLF file's anchors include the carriage return, and inserted lines use \\n. Binary files are not edited"

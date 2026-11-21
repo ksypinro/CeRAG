@@ -43,6 +43,7 @@ struct Parsed {
     worktree: bool,
     no_daemon: bool,
     profile: Profile,
+    write: bool,
 }
 
 fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
@@ -55,6 +56,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
         worktree: false,
         no_daemon: std::env::var_os("CERAG_NO_DAEMON").is_some_and(|v| !v.is_empty() && v != "0"),
         profile: Profile::Full,
+        write: false,
     };
     let mut it = argv.iter();
     while let Some(a) = it.next() {
@@ -67,6 +69,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
             "--json" => p.json = true,
             "--worktree" => p.worktree = true,
             "--no-daemon" => p.no_daemon = true,
+            "--write" => p.write = true,
             "--repo" => p.repo = PathBuf::from(value()?),
             "--name" => p.name = Some(value()?),
             "--profile" => {
@@ -558,6 +561,21 @@ pub fn mcp(argv: &[&str]) -> ExitCode {
         Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),
         Err(e) => return fail(e),
     };
+    // The write profile is served only when asked for (TOOL-022), from this process.
+    if p.write {
+        let api = match api(&p) {
+            Ok(a) => a,
+            Err(e) => return fail(e),
+        };
+        let session = match crate::write_cmd::session(&p.repo) {
+            Ok(s) => s,
+            Err(e) => return fail(e),
+        };
+        return match cerag_mcp::serve_stdio(cerag_api::WithWrite::new(api, session)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail(format!("mcp: {e}")),
+        };
+    }
     let program = std::env::current_exe().ok();
     if let (Some(r), Some(prog)) = (remote(&p, program.clone()), program) {
         match client::ensure(&r.layout, &prog).and_then(|_| r.watch()) {

@@ -90,6 +90,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         } else {
             cerag_verify::gates::Origin::Agent
         },
+        only: None,
     };
     let live;
     let offline = cerag_verify::deps::Offline;

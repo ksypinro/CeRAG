@@ -165,6 +165,7 @@ pub fn replay<'r>(
         scope_functions: vec![],
         now: Some(change.time),
         origin: crate::gates::Origin::Human,
+        only: None,
     };
     let r = crate::gates::verify_full(&input, runner, services)?;
     let mut blocks = Vec::new();

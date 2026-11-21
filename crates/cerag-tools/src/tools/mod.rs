@@ -31,7 +31,7 @@ pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, contex
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.8.0";
+pub const TOOLS_VERSION: &str = "1.9.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -113,6 +113,17 @@ pub fn definitions(profile: Profile) -> Vec<ToolDef> {
         .into_iter()
         .map(|(d, _)| d)
         .filter(|d| loaded(profile, d))
+        .map(|mut d| {
+            // `open`'s line anchors are for the write profile, which agents use with `full`; core
+            // stays within its token budget (TOOL-001) without them. The argument is still accepted.
+            if matches!(profile, Profile::Core | Profile::Progressive)
+                && d.name == "open"
+                && let Some(p) = d.input.get_mut("properties").and_then(Value::as_object_mut)
+            {
+                p.remove("anchors");
+            }
+            d
+        })
         .collect()
 }
 
