@@ -10,6 +10,7 @@
 //!
 //! Identifiers are added by their owning phases.
 
+pub mod anchor;
 pub mod budget;
 pub mod config;
 pub mod flags;

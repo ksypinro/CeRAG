@@ -136,3 +136,78 @@ fn err(e: ToolError) -> Response {
         citations: Vec::new(),
     }
 }
+
+/// The read profile plus the `write` profile (TOOL-022): served only when asked for explicitly
+/// (`cerag mcp --write`), never implicitly. Write calls go to one [`cerag_write::Session`], one at
+/// a time.
+pub struct WithWrite<O: Operations> {
+    read: O,
+    write: std::sync::Mutex<cerag_write::Session>,
+}
+
+impl<O: Operations> std::fmt::Debug for WithWrite<O> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WithWrite").finish_non_exhaustive()
+    }
+}
+
+impl<O: Operations> WithWrite<O> {
+    /// Read operations from `read`, write operations from `session`.
+    pub fn new(read: O, session: cerag_write::Session) -> Self {
+        Self {
+            read,
+            write: std::sync::Mutex::new(session),
+        }
+    }
+}
+
+/// The write profile's tool names.
+pub fn write_tools() -> Vec<&'static str> {
+    cerag_write::definitions().iter().map(|d| d.name).collect()
+}
+
+impl<O: Operations> Operations for WithWrite<O> {
+    fn definitions(&self) -> Vec<tools::ToolDef> {
+        let mut d = self.read.definitions();
+        d.extend(cerag_write::definitions().into_iter().map(|w| tools::ToolDef {
+            name: w.name,
+            title: w.title,
+            description: w.description,
+            input: w.input,
+            core: false,
+        }));
+        d
+    }
+
+    fn call(&self, name: &str, args: &Value, ctx: &CallContext, traceparent: Option<&str>) -> Response {
+        let op = tools::operation(name);
+        if !write_tools().contains(&op) {
+            return self.read.call(name, args, ctx, traceparent);
+        }
+        let span = cerag_telemetry::spans::execute_tool(op, "");
+        let _enter = span.enter();
+        let mut session = match self.write.lock() {
+            Ok(s) => s,
+            Err(p) => p.into_inner(),
+        };
+        match session.call(op, args) {
+            Ok(v) => Response {
+                text: serde_json::to_string_pretty(&v).unwrap_or_default(),
+                structured: v,
+                is_error: false,
+                exit_code: 0,
+                citations: Vec::new(),
+            },
+            Err(f) => {
+                let code = match f.code {
+                    "invalid_params" | "edit_rejected" => cerag_tools::envelope::ErrorCode::InvalidParams,
+                    "not_found" => cerag_tools::envelope::ErrorCode::NotFound,
+                    "refused" => cerag_tools::envelope::ErrorCode::Unavailable,
+                    _ => cerag_tools::envelope::ErrorCode::Internal,
+                };
+                // An edit error's message already carries the region's current content.
+                err(ToolError::new(code, &f.message))
+            }
+        }
+    }
+}

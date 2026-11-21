@@ -929,6 +929,7 @@ pub fn run_case_reviewed(
             scope_functions: vec![],
             now: None,
             origin: Default::default(),
+            only: None,
         };
         let t = std::time::Instant::now();
         let reviewer_model = reviewer.as_ref().map(|(_, m)| m.to_string());

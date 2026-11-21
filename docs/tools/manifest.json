@@ -302,6 +302,10 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "anchors": {
+            "description": "LINE#HASH| per line, for anchored edits.",
+            "type": "boolean"
+          },
           "context_lines": {
             "default": 0,
             "description": "Extra lines around the target.",
@@ -1319,5 +1323,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.8.0"
+  "version": "1.9.0"
 }

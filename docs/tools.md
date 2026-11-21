@@ -22,7 +22,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `tree` | ● | List a directory with classes, sizes and file counts | `path`, `depth`, `include_classes` |
 | `search` | ● | Find code or text; `auto` routes by the query's shape | `query`, `mode`, `paths`, `languages`, `exclude`, `kinds`, `ignore_case`, `limit`, `detail` |
 | `outline` | ● | Symbols of a file, or top-level symbols of a directory | `path`, `depth`, `kinds`, `detail` |
-| `open` | ● | Line-numbered content of a path, range, citation or symbol id; with `goal`, lines unrelated to it may be pruned when the pruning layer is on (TOOL-065, off by default) | `target`, `context_lines`, `elide`, `goal`, `detail` |
+| `open` | ● | Line-numbered content of a path, range, citation or symbol id; with `goal`, lines unrelated to it may be pruned when the pruning layer is on (TOOL-065, off by default); with `anchors`, each line is prefixed `LINE#HASH|` for the write profile's anchored edits (TOOL-068; listed in `full`, accepted everywhere) | `target`, `context_lines`, `elide`, `anchors`, `goal`, `detail` |
 | `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
 | `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
 | `history` | ● | Commits that changed a target (`log`, following renames), `blame`, symbol changes per commit (`diff`), or files that change with it (`cochange`) | `target`, `mode`, `since`, `until`, `limit` |
@@ -63,6 +63,7 @@ the repository comes from the server's configuration (TOOL-041).
 - **Names** are namespaced on the protocol as `cerag_<tool>` (SEC-043). Both forms are accepted.
 - **Annotations.** Every tool is read-only, non-destructive, idempotent and closed-world (TOOL-013,
   TOOL-042).
+- **The write profile** (`workspace`, `edit`, `run`, `check`, `propose`) is separate and never enabled implicitly: `cerag mcp --write` adds it (TOOL-022, `docs/write-tools.md`). It is not part of this manifest.
 - **Pinned definitions** (TOOL-066). Names, descriptions and schemas form one manifest,
   `docs/tools/manifest.json`, with contract version `TOOLS_VERSION` (semver, NFR-082) and a BLAKE3 hash.
   `server/discover` and `cerag tools` report both. `docs/tools/manifest-versions.txt` pins the hash of

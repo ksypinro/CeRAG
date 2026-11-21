@@ -61,6 +61,7 @@ fn input(repo: &Path, work: &Path, patch: String) -> Input {
         scope_functions: vec!["safe_div".into()],
         now: None,
         origin: Default::default(),
+        only: None,
     }
 }
 

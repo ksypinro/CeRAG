@@ -83,6 +83,31 @@ pub enum GateId {
 }
 
 impl GateId {
+    /// Every gate, in order.
+    pub const ALL: [GateId; 14] = [
+        GateId::G0,
+        GateId::G1,
+        GateId::G2,
+        GateId::G3,
+        GateId::G4,
+        GateId::G5,
+        GateId::G6,
+        GateId::G7,
+        GateId::G8,
+        GateId::G9,
+        GateId::G10,
+        GateId::G11,
+        GateId::G12,
+        GateId::G13,
+    ];
+
+    /// Parses `G4` (or `g4`).
+    pub fn parse(s: &str) -> Option<GateId> {
+        GateId::ALL
+            .into_iter()
+            .find(|g| format!("{g:?}").eq_ignore_ascii_case(s.trim()))
+    }
+
     /// The gate's name.
     pub fn name(self) -> &'static str {
         match self {
