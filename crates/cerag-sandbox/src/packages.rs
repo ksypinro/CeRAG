@@ -154,9 +154,11 @@ pub fn write_configs(home: &Path, min_age_days: u32, now: SystemTime) -> std::io
             ".config/uv/uv.toml",
             format!("exclude-newer = \"{date}T00:00:00Z\"\nno-build = true\n"),
         ),
+        // Not `[term] quiet`: it makes `cargo test` print dots instead of one line per test, and
+        // verification reads per-test results (BP-38).
         (
             ".cargo/config.toml",
-            "[net]\ngit-fetch-with-cli = false\n[term]\nquiet = true\n".to_string(),
+            "[net]\ngit-fetch-with-cli = false\n".to_string(),
         ),
     ];
     let mut out = Vec::new();

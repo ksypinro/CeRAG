@@ -1,4 +1,194 @@
-//! Verification gates, reports and attestations.
+//! Independent verification (BP-38; VER-001 to VER-036, VER-107; controls C-40, C-42).
 //!
-//! Owned by build phase(s) BP-38 to BP-40 in `implementation-plan.md`. This crate is an
-//! empty placeholder until the owning phase lands.
+//! [`verify`] checks any diff (VER-003) the same way:
+//!
+//! 1. **Independence (VER-001).** Fresh checkouts of the base commit, made for this run; the patch
+//!    applied; nothing reused from the author's workspace. Every command runs in a new sandbox with
+//!    the network closed (VER-024), through a [`runner::Runner`].
+//! 2. **Trusted configuration (VER-002).** The recipe (build, test and lint commands) is detected
+//!    on the *base* checkout, so a patch cannot change how it is judged; configuration the patch
+//!    changes is reported and flagged for elevated review ([`tamper`], C01 to C04).
+//! 3. **Gates** ([`gates`]): G0 patch integrity, G1 syntax and format, G2 build and type check, G3
+//!    lint (new findings only), G4 existing tests, G5 new tests (fail to pass), G6 test integrity,
+//!    G8 secrets in the diff and message. Each is blocking, warning or informational by
+//!    [`Policy`] (VER-005, defaults from Section 14.3).
+//! 4. **Four test runs** (VER-021, VER-033): base tests on base code, base tests on patched code
+//!    (replay), the patch's tests on base code (must fail), the patch's tests on patched code (must
+//!    pass). Failures are retried and judged flaky only if they also fail on the base (VER-023).
+//! 5. **Outputs (VER-004):** a [`report::Report`] (recorded environment, commands, seeds and tool
+//!    versions for reproducibility, VER-006, VER-027), findings in SARIF and tests in JUnit form.
+//!    Failures reach the author distilled ([`extras::distill`], VER-107).
+
+pub mod corpus;
+pub mod extras;
+pub mod gates;
+pub mod patch;
+pub mod report;
+pub mod runner;
+pub mod tamper;
+pub mod trees;
+
+pub use gates::verify;
+
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// A gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub enum GateId {
+    /// Patch integrity.
+    G0,
+    /// Syntax and format.
+    G1,
+    /// Build and type check.
+    G2,
+    /// Lint.
+    G3,
+    /// Existing tests.
+    G4,
+    /// New tests: fail on the base, pass with the patch.
+    G5,
+    /// Test integrity.
+    G6,
+    /// Secrets in the diff and message.
+    G8,
+}
+
+impl GateId {
+    /// The gate's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            GateId::G0 => "patch integrity",
+            GateId::G1 => "syntax and format",
+            GateId::G2 => "build and type check",
+            GateId::G3 => "lint",
+            GateId::G4 => "existing tests",
+            GateId::G5 => "new tests",
+            GateId::G6 => "test integrity",
+            GateId::G8 => "secrets",
+        }
+    }
+}
+
+/// What kind of change the plan declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// A bug fix: needs a test that fails before and passes after.
+    Fix,
+    /// A feature: the same.
+    Feature,
+    /// Behaviour-preserving: existing tests must pass unchanged; no new tests needed (VER-022).
+    Refactor,
+}
+
+/// How a gate's failure counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Blocks the change.
+    Blocking,
+    /// Reported as a warning.
+    Warning,
+    /// Reported only.
+    Informational,
+}
+
+/// Gate modes (VER-005).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Policy {
+    /// Mode per gate.
+    pub modes: BTreeMap<GateId, Mode>,
+    /// Retries of a failing test run before it is judged (VER-023).
+    pub retries: u32,
+    /// Base runs used to judge flakiness.
+    pub base_runs: u32,
+}
+
+impl Policy {
+    /// The defaults of Section 14.3, for a kind of change: every gate blocking, except G5 for
+    /// refactors (informational).
+    pub fn defaults(kind: Kind) -> Policy {
+        let mut modes = BTreeMap::new();
+        for g in [
+            GateId::G0,
+            GateId::G1,
+            GateId::G2,
+            GateId::G3,
+            GateId::G4,
+            GateId::G5,
+            GateId::G6,
+            GateId::G8,
+        ] {
+            modes.insert(g, Mode::Blocking);
+        }
+        if kind == Kind::Refactor {
+            modes.insert(GateId::G5, Mode::Informational);
+        }
+        Policy {
+            modes,
+            retries: 2,
+            base_runs: 3,
+        }
+    }
+
+    /// A gate's mode.
+    pub fn mode(&self, g: GateId) -> Mode {
+        self.modes.get(&g).copied().unwrap_or(Mode::Blocking)
+    }
+}
+
+/// A gate's outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Passed.
+    Passed,
+    /// Failed.
+    Failed,
+    /// Passed with warnings, or failed a warning-only check.
+    Warning,
+    /// Could not be run (VER-025): "not verified by execution".
+    NotVerified,
+    /// Does not apply.
+    Skipped,
+}
+
+/// A gate's result.
+#[derive(Debug, Clone, Serialize)]
+pub struct GateResult {
+    /// Gate.
+    pub gate: GateId,
+    /// Status.
+    pub status: Status,
+    /// Mode under the policy.
+    pub mode: Mode,
+    /// One line for people.
+    pub summary: String,
+    /// Findings.
+    pub findings: Vec<tamper::Finding>,
+    /// Gate-specific detail.
+    pub details: serde_json::Value,
+}
+
+/// The overall verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// Every blocking gate passed.
+    Pass,
+    /// A blocking gate failed.
+    Fail,
+    /// No blocking gate failed, but an execution gate could not run (VER-025).
+    NotVerified,
+}
+
+/// A gate in the pipeline (implementation plan, Section 4: the `cerag-verify` interface).
+pub trait Gate {
+    /// Which gate.
+    fn id(&self) -> GateId;
+    /// Whether it applies to this change.
+    fn applies(&self, ctx: &gates::Context) -> bool;
+    /// Runs it.
+    fn run(&self, ctx: &mut gates::Context) -> GateResult;
+}

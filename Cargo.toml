@@ -27,6 +27,7 @@ cerag-facts = { path = "crates/cerag-facts" }
 cerag-chunk = { path = "crates/cerag-chunk" }
 cerag-models = { path = "crates/cerag-models" }
 cerag-vector = { path = "crates/cerag-vector" }
+cerag-verify = { path = "crates/cerag-verify" }
 cerag-lexical = { path = "crates/cerag-lexical" }
 cerag-link = { path = "crates/cerag-link" }
 cerag-context = { path = "crates/cerag-context" }

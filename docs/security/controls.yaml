@@ -344,7 +344,8 @@ controls:
     kind: preventive
     mechanism: isolation
     phase: BP-38
-    status: planned
+    status: implemented
+    test: crates/cerag-verify/tests/pipeline.rs::verification_uses_the_base_configuration_fresh_trees_and_blocks_secrets
     abuse_cases: [AC-06]
 
   - id: C-41
@@ -362,7 +363,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-38
-    status: planned
+    status: implemented
+    test: crates/cerag-verify/src/tamper.rs::tampering_is_detected
     abuse_cases: [AC-06]
 
   - id: C-43
