@@ -359,6 +359,7 @@ dependencies = [
  "cerag-testkit",
  "cerag-tools",
  "cerag-vector",
+ "cerag-verify",
  "ignore",
  "regex",
  "reqwest",
@@ -706,6 +707,19 @@ dependencies = [
 [[package]]
 name = "cerag-verify"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-buildenv",
+ "cerag-classify",
+ "cerag-core",
+ "cerag-git",
+ "cerag-parse",
+ "cerag-sandbox",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tree-sitter",
+]
 
 [[package]]
 name = "cfg-if"

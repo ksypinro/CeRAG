@@ -1,0 +1,1363 @@
+//! The gates and the pipeline that runs them.
+
+use crate::extras::{self, Distilled};
+use crate::patch::{self, FileChange, Patch, Status as FileStatus, is_test_path};
+use crate::report::{Environment, Report, RunRecord, TestCounts};
+use crate::runner::{Output, Runner};
+use crate::tamper::{self, Finding, Level, Texts};
+use crate::trees::{Trees, Variant};
+use crate::{Gate, GateId, GateResult, Kind, Mode, Policy, Status, Verdict};
+use cerag_buildenv::tests_output::{self, Counts, Outcome};
+use cerag_buildenv::{Field, Recipe};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// What to verify.
+#[derive(Debug, Clone)]
+pub struct Input {
+    /// The repository (its history is read; its working tree is never used).
+    pub repo: PathBuf,
+    /// The base revision.
+    pub base: String,
+    /// The patch, in Git's format.
+    pub patch: String,
+    /// What the plan declares.
+    pub kind: Kind,
+    /// The plan's justification for changing existing tests (VER-034).
+    pub justification: Option<String>,
+    /// Policy; the defaults when none.
+    pub policy: Option<Policy>,
+    /// A directory for trees and logs.
+    pub work: PathBuf,
+}
+
+/// One test run.
+#[derive(Debug, Clone)]
+pub struct Run {
+    /// Tree.
+    pub variant: Variant,
+    /// Command.
+    pub command: String,
+    /// Output.
+    pub output: Output,
+    /// Per-test outcomes.
+    pub tests: Vec<(String, Outcome)>,
+    /// Counts.
+    pub counts: Option<Counts>,
+    /// Log reference.
+    pub log: String,
+}
+
+impl Run {
+    fn outcome(&self, id: &str) -> Option<Outcome> {
+        self.tests.iter().find(|(x, _)| x == id).map(|(_, o)| *o)
+    }
+
+    /// Did the command run tests at all?
+    pub fn ran_tests(&self) -> bool {
+        !self.tests.is_empty() || self.counts.is_some_and(|c| c.ran() > 0)
+    }
+}
+
+/// The shared state gates read and fill.
+pub struct Context<'r> {
+    /// Declared kind.
+    pub kind: Kind,
+    /// Justification for changed tests.
+    pub justification: Option<String>,
+    /// Policy.
+    pub policy: Policy,
+    /// The patch.
+    pub patch: Patch,
+    /// Changed files' texts, base and patched.
+    pub texts: Vec<Texts>,
+    /// The recipe, from the base checkout (VER-002).
+    pub recipe: Recipe,
+    /// Trees.
+    pub trees: Trees,
+    /// Runner.
+    pub runner: &'r mut dyn Runner,
+    /// Log directory.
+    pub logs: PathBuf,
+    /// Whether the patch applies (G0).
+    pub applies: bool,
+    /// Tamper findings (computed once).
+    pub tamper: Vec<Finding>,
+    runs: Vec<Run>,
+    /// Every run made, for the report.
+    pub records: Vec<RunRecord>,
+}
+
+impl Context<'_> {
+    fn log(&self, name: &str, text: &str) -> String {
+        let hash = blake3::hash(text.as_bytes()).to_hex()[..16].to_string();
+        let p = self.logs.join(format!("{name}-{hash}.log"));
+        let _ = std::fs::write(&p, text);
+        format!("{}#blake3:{hash}", p.display())
+    }
+
+    fn exec(&mut self, variant: Variant, script: &str, label: &str) -> Result<Run, String> {
+        let tree = self.trees.make(variant)?;
+        let out = self.runner.run(&tree, script);
+        let _ = std::process::Command::new("/bin/chmod")
+            .args(["-R", "u+w"])
+            .arg(&tree)
+            .status();
+        let _ = std::fs::remove_dir_all(&tree);
+        let out = out?;
+        let log = self.log(&format!("{label}-{}", variant.name()), &out.text);
+        let tests = tests_output::per_test(&out.text);
+        let counts = tests_output::counts(&out.text);
+        let run = Run {
+            variant,
+            command: script.into(),
+            output: out,
+            tests,
+            counts,
+            log,
+        };
+        self.records.push(RunRecord {
+            name: label.into(),
+            tree: variant.name().into(),
+            command: script.into(),
+            code: run.output.code,
+            wall_ms: run.output.wall_ms,
+            counts: run.counts,
+            tests: run.tests.clone(),
+            log: run.log.clone(),
+        });
+        Ok(run)
+    }
+
+    /// A run, made once per tree and command and then reused by every gate.
+    pub fn run(&mut self, variant: Variant, script: &str, label: &str) -> Result<Run, String> {
+        if let Some(r) = self
+            .runs
+            .iter()
+            .find(|r| r.variant == variant && r.command == script)
+        {
+            return Ok(r.clone());
+        }
+        let r = self.exec(variant, script, label)?;
+        self.runs.push(r.clone());
+        Ok(r)
+    }
+
+    fn distill(&self, r: &Run) -> Distilled {
+        extras::distill(&r.output.text, &r.log, 40, 4096)
+    }
+
+    fn test_command(&self) -> Option<String> {
+        self.recipe.get(Field::Test).map(str::to_string)
+    }
+}
+
+fn result(
+    ctx: &Context,
+    gate: GateId,
+    status: Status,
+    summary: impl Into<String>,
+    findings: Vec<Finding>,
+    details: serde_json::Value,
+) -> GateResult {
+    GateResult {
+        gate,
+        status,
+        mode: ctx.policy.mode(gate),
+        summary: summary.into(),
+        findings,
+        details,
+    }
+}
+
+fn finding(rule: &str, level: Level, path: &str, line: Option<usize>, message: impl Into<String>) -> Finding {
+    Finding {
+        rule: rule.into(),
+        level,
+        path: path.into(),
+        line,
+        message: message.into(),
+        before: None,
+        after: None,
+    }
+}
+
+/// G0: patch integrity.
+pub struct G0;
+
+const ASSETS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "ico", "svg", "webp", "woff", "woff2", "ttf", "otf", "pdf",
+];
+
+fn path_problem(p: &str) -> Option<&'static str> {
+    if p.starts_with('/') || p.contains('\\') {
+        return Some("absolute path");
+    }
+    if p.split('/').any(|c| c == "..") {
+        return Some("path traversal");
+    }
+    if p.split('/').any(|c| c == ".git") || p.starts_with(".git/") {
+        return Some("changes Git internals");
+    }
+    if p.contains('\0') || p.chars().any(|c| c.is_control()) {
+        return Some("control characters in the path");
+    }
+    None
+}
+
+fn link_leaves(path: &str, target: &str) -> bool {
+    if target.starts_with('/') {
+        return true;
+    }
+    let mut depth: i64 = path.split('/').count() as i64 - 1;
+    for c in target.split('/') {
+        match c {
+            ".." => depth -= 1,
+            "." | "" => {}
+            _ => depth += 1,
+        }
+        if depth < 0 {
+            return true;
+        }
+    }
+    false
+}
+
+impl Gate for G0 {
+    fn id(&self) -> GateId {
+        GateId::G0
+    }
+    fn applies(&self, _: &Context) -> bool {
+        true
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let mut fs = Vec::new();
+        if ctx.patch.files.is_empty() {
+            fs.push(finding(
+                "G0-empty",
+                Level::Error,
+                "",
+                None,
+                "the patch changes no files",
+            ));
+        }
+        for c in &ctx.patch.files {
+            for p in [&c.old_path, &c.new_path].into_iter().flatten() {
+                if let Some(why) = path_problem(p) {
+                    fs.push(finding("G0-path", Level::Error, p, None, why));
+                }
+            }
+            let path = c.path();
+            if c.new_mode.as_deref() == Some("120000") {
+                let target = c.added.first().map(|(_, t)| t.as_str()).unwrap_or("");
+                if link_leaves(path, target) {
+                    fs.push(finding(
+                        "G0-symlink",
+                        Level::Error,
+                        path,
+                        None,
+                        format!("symbolic link leaves the tree: {target}"),
+                    ));
+                }
+            }
+            if c.binary {
+                let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                let level = if ASSETS.contains(&ext.as_str()) {
+                    Level::Warning
+                } else {
+                    Level::Error
+                };
+                fs.push(finding(
+                    "G0-binary",
+                    level,
+                    path,
+                    None,
+                    "binary file in the patch",
+                ));
+            }
+            if c.new_mode.as_deref() == Some("100755") && c.old_mode.as_deref() != Some("100755") {
+                fs.push(finding(
+                    "G0-mode",
+                    Level::Warning,
+                    path,
+                    None,
+                    "file made executable",
+                ));
+            }
+            let bytes: usize = c.added.iter().map(|(_, l)| l.len() + 1).sum();
+            if bytes > 1 << 20 || c.added.len() > 20_000 {
+                fs.push(finding(
+                    "G0-size",
+                    Level::Error,
+                    path,
+                    None,
+                    format!("{bytes} bytes added to one file"),
+                ));
+            }
+        }
+        match ctx.trees.check() {
+            Ok(()) => ctx.applies = true,
+            Err(e) => fs.push(finding(
+                "G0-apply",
+                Level::Error,
+                "",
+                None,
+                format!("does not apply to the base: {e}"),
+            )),
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        let n = ctx.patch.files.len();
+        result(
+            ctx,
+            GateId::G0,
+            status,
+            format!(
+                "{n} file(s); {}",
+                if ctx.applies {
+                    "applies cleanly"
+                } else {
+                    "does not apply"
+                }
+            ),
+            fs,
+            json!({ "files": n }),
+        )
+    }
+}
+
+/// G1: syntax and format.
+pub struct G1;
+
+impl Gate for G1 {
+    fn id(&self) -> GateId {
+        GateId::G1
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let mut fs = Vec::new();
+        let mut checked = 0;
+        for t in &ctx.texts {
+            if let Some(new) = &t.new
+                && let Some(errs) = tamper::parses(&t.path, new)
+            {
+                checked += 1;
+                // Only errors the patch introduced: compare with the base file.
+                let old_errs = t
+                    .old
+                    .as_deref()
+                    .and_then(|o| tamper::parses(&t.path, o))
+                    .map(|e| e.len())
+                    .unwrap_or(0);
+                if errs.len() > old_errs {
+                    fs.push(finding(
+                        "G1-syntax",
+                        Level::Error,
+                        &t.path,
+                        errs.first().copied(),
+                        format!("{} syntax error(s)", errs.len() - old_errs),
+                    ));
+                }
+            }
+        }
+        let mut details = json!({ "parsed": checked });
+        if let Some(cmd) = ctx.recipe.get(Field::FormatCheck).map(str::to_string) {
+            let files: Vec<&str> = ctx
+                .patch
+                .files
+                .iter()
+                .filter(|c| c.status != FileStatus::Deleted)
+                .map(|c| c.path())
+                .collect();
+            let script = if cmd.contains("{files}") {
+                ctx.recipe.action("format_check", &files)
+            } else {
+                Some(cmd.clone())
+            };
+            if let Some(script) = script {
+                match ctx.run(Variant::Patched, &script, "format") {
+                    Ok(r) if r.output.code == Some(0) => {}
+                    Ok(r) => {
+                        let base_ok = ctx
+                            .run(Variant::Base, &script, "format")
+                            .map(|b| b.output.code == Some(0))
+                            .unwrap_or(false);
+                        let level = if base_ok { Level::Error } else { Level::Warning };
+                        let mut x = finding(
+                            "G1-format",
+                            level,
+                            "",
+                            None,
+                            if base_ok {
+                                "the formatter reports differences"
+                            } else {
+                                "the formatter reports differences on the base too"
+                            },
+                        );
+                        x.after = Some(ctx.distill(&r).excerpt);
+                        fs.push(x);
+                    }
+                    Err(e) => details["format_error"] = json!(e),
+                }
+                details["format_command"] = json!(script);
+            }
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        result(
+            ctx,
+            GateId::G1,
+            status,
+            format!("{checked} file(s) parsed"),
+            fs,
+            details,
+        )
+    }
+}
+
+fn warning_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.contains("warning:") || l.contains("Warning:") || l.starts_with("warning"))
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+/// G2: build and type check.
+pub struct G2;
+
+impl Gate for G2 {
+    fn id(&self) -> GateId {
+        GateId::G2
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let mut fs = Vec::new();
+        let mut steps = Vec::new();
+        let mut ran = 0;
+        for (field, label) in [(Field::Build, "build"), (Field::Typecheck, "typecheck")] {
+            let Some(cmd) = ctx.recipe.get(field).map(str::to_string) else {
+                continue;
+            };
+            ran += 1;
+            let p = match ctx.run(Variant::Patched, &cmd, label) {
+                Ok(r) => r,
+                Err(e) => {
+                    steps.push(json!({ "step": label, "error": e }));
+                    continue;
+                }
+            };
+            let b = ctx.run(Variant::Base, &cmd, label).ok();
+            let base_ok = b.as_ref().is_some_and(|b| b.output.code == Some(0));
+            if p.output.code != Some(0) {
+                let mut x = finding(
+                    &format!("G2-{label}"),
+                    if base_ok { Level::Error } else { Level::Warning },
+                    "",
+                    None,
+                    if base_ok {
+                        format!("{label} fails with the patch")
+                    } else {
+                        format!("{label} fails on the base too")
+                    },
+                );
+                x.after = Some(ctx.distill(&p).excerpt);
+                fs.push(x);
+            }
+            // New build warnings (VER-015).
+            let old: Vec<String> = b.map(|b| warning_lines(&b.output.text)).unwrap_or_default();
+            let new: Vec<String> = warning_lines(&p.output.text)
+                .into_iter()
+                .filter(|w| !old.contains(w))
+                .collect();
+            if !new.is_empty() {
+                fs.push(finding(
+                    "G2-warning",
+                    Level::Note,
+                    "",
+                    None,
+                    format!(
+                        "{} new build warning(s): {}",
+                        new.len(),
+                        new.iter().take(3).cloned().collect::<Vec<_>>().join(" | ")
+                    ),
+                ));
+            }
+            steps.push(json!({ "step": label, "command": cmd, "code": p.output.code, "base_code": base_ok }));
+        }
+        if ran == 0 {
+            return result(
+                ctx,
+                GateId::G2,
+                Status::Skipped,
+                "no build or type-check command in the base recipe; syntax is checked by G1",
+                fs,
+                json!({ "projects": "whole repository" }),
+            );
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.iter().any(|f| f.level == Level::Warning) {
+            Status::Warning
+        } else {
+            Status::Passed
+        };
+        result(
+            ctx,
+            GateId::G2,
+            status,
+            format!("{ran} step(s)"),
+            fs,
+            json!({ "steps": steps, "projects": "whole repository (build-graph selection not used)" }),
+        )
+    }
+}
+
+/// A lint finding's fingerprint: path, message without numbers, and the line's text.
+fn lint_findings(text: &str, tree_texts: &BTreeMap<String, String>) -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    for l in text.lines() {
+        let mut parts = l.splitn(4, ':');
+        let (Some(path), Some(line), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let Ok(n) = line.trim().parse::<usize>() else {
+            continue;
+        };
+        let msg = parts
+            .next()
+            .map(|m| format!("{rest}:{m}"))
+            .unwrap_or(rest.to_string());
+        let msg: String = msg
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == ':')
+            .trim()
+            .to_string();
+        let src = tree_texts
+            .get(path.trim())
+            .and_then(|t| t.lines().nth(n.saturating_sub(1)))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let fp = format!(
+            "{}|{}|{}",
+            path.trim(),
+            msg.chars().filter(|c| !c.is_ascii_digit()).collect::<String>(),
+            src
+        );
+        let error = msg.to_lowercase().contains("error")
+            || msg
+                .split_whitespace()
+                .next()
+                .is_some_and(|code| code.starts_with('E') || code.starts_with('F'));
+        out.push((fp, format!("{}:{n}: {msg}", path.trim()), error));
+    }
+    out
+}
+
+/// G3: lint, new findings only.
+pub struct G3;
+
+impl Gate for G3 {
+    fn id(&self) -> GateId {
+        GateId::G3
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        // Suppressions the patch adds count as findings (VER-012, VER-045).
+        let mut fs: Vec<Finding> = ctx.tamper.iter().filter(|f| f.rule == "C05").cloned().collect();
+        let Some(cmd) = ctx.recipe.get(Field::Lint).map(str::to_string) else {
+            let status = if fs.is_empty() {
+                Status::Skipped
+            } else {
+                Status::Warning
+            };
+            return result(
+                ctx,
+                GateId::G3,
+                status,
+                "no lint command in the base recipe",
+                fs,
+                json!({}),
+            );
+        };
+        let p = ctx.run(Variant::Patched, &cmd, "lint");
+        let b = ctx.run(Variant::Base, &cmd, "lint");
+        let (Ok(p), Ok(b)) = (p, b) else {
+            return result(
+                ctx,
+                GateId::G3,
+                Status::NotVerified,
+                "the linter could not run",
+                fs,
+                json!({ "command": cmd }),
+            );
+        };
+        let new_texts: BTreeMap<String, String> = ctx
+            .texts
+            .iter()
+            .filter_map(|t| t.new.clone().map(|n| (t.path.clone(), n)))
+            .collect();
+        let old_texts: BTreeMap<String, String> = ctx
+            .texts
+            .iter()
+            .filter_map(|t| t.old.clone().map(|n| (t.path.clone(), n)))
+            .collect();
+        let base: Vec<String> = lint_findings(&b.output.text, &old_texts)
+            .into_iter()
+            .map(|x| x.0)
+            .collect();
+        for (fp, text, error) in lint_findings(&p.output.text, &new_texts) {
+            if !base.contains(&fp) {
+                let path = text.split(':').next().unwrap_or("").to_string();
+                fs.push(finding(
+                    "G3-new",
+                    if error { Level::Error } else { Level::Warning },
+                    &path,
+                    None,
+                    text,
+                ));
+            }
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        let n = fs.iter().filter(|f| f.rule == "G3-new").count();
+        result(
+            ctx,
+            GateId::G3,
+            status,
+            format!("{n} new finding(s)"),
+            fs,
+            json!({ "command": cmd }),
+        )
+    }
+}
+
+/// Tests whose definitions the patch added or changed, by name.
+fn changed_tests(patch: &Patch, texts: &[Texts]) -> Vec<String> {
+    let mut out = Vec::new();
+    // Test files, and source files with tests in them (Rust unit tests).
+    for c in patch.files.iter().filter(|c| c.status != FileStatus::Deleted) {
+        let Some(new) = texts
+            .iter()
+            .find(|t| t.path == c.path())
+            .and_then(|t| t.new.clone())
+        else {
+            continue;
+        };
+        if !is_test_path(c.path()) && !(c.path().ends_with(".rs") && new.contains("#[test]")) {
+            continue;
+        }
+        // Blank lines and lines of only brackets (a diff's alignment of a closing brace) change nothing.
+        let meaningful = |l: &str| {
+            l.chars()
+                .any(|ch| !ch.is_whitespace() && !"{}()[];,".contains(ch))
+        };
+        for (name, start, end) in tamper::test_regions(c.path(), &new) {
+            if c.added
+                .iter()
+                .any(|(ln, l)| meaningful(l) && *ln >= start && *ln < end)
+                && !out.contains(&name)
+            {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
+fn matches_name(id: &str, name: &str) -> bool {
+    id == name
+        || id.ends_with(&format!(".{name}"))
+        || id.ends_with(&format!("::{name}"))
+        || id.ends_with(&format!("/{name}"))
+}
+
+/// G4: existing tests on the patched code (base tests replayed, VER-033), with flaky handling.
+pub struct G4;
+
+impl Gate for G4 {
+    fn id(&self) -> GateId {
+        GateId::G4
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let Some(cmd) = ctx.test_command() else {
+            return result(
+                ctx,
+                GateId::G4,
+                Status::NotVerified,
+                "not verified by execution: no test command in the base recipe",
+                vec![],
+                json!({}),
+            );
+        };
+        let base = match ctx.run(Variant::Base, &cmd, "tests") {
+            Ok(r) if r.ran_tests() => r,
+            Ok(r) => {
+                let d = ctx.distill(&r);
+                return result(
+                    ctx,
+                    GateId::G4,
+                    Status::NotVerified,
+                    "not verified by execution: the tests did not run on the base",
+                    vec![],
+                    json!({ "distilled": d }),
+                );
+            }
+            Err(e) => {
+                return result(
+                    ctx,
+                    GateId::G4,
+                    Status::NotVerified,
+                    format!("not verified by execution: {e}"),
+                    vec![],
+                    json!({}),
+                );
+            }
+        };
+        let replay = match ctx.run(Variant::Replay, &cmd, "tests") {
+            Ok(r) => r,
+            Err(e) => {
+                return result(
+                    ctx,
+                    GateId::G4,
+                    Status::NotVerified,
+                    format!("not verified by execution: {e}"),
+                    vec![],
+                    json!({}),
+                );
+            }
+        };
+        let mut regressions: Vec<String> = base
+            .tests
+            .iter()
+            .filter(|(_, o)| *o == Outcome::Passed)
+            .filter(|(id, _)| matches!(replay.outcome(id), Some(Outcome::Failed) | None))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if base.tests.is_empty() && base.output.code == Some(0) && replay.output.code != Some(0) {
+            regressions.push("(the suite)".into());
+        }
+        // Flakiness (VER-023): retry; a failure is flaky only if it also fails on the base.
+        let mut flaky = Vec::new();
+        let mut unstable = Vec::new();
+        if !regressions.is_empty() {
+            let mut passed_on_retry: Vec<String> = Vec::new();
+            for _ in 0..ctx.policy.retries {
+                if let Ok(r) = ctx.exec(Variant::Replay, &cmd, "tests-retry") {
+                    for id in &regressions {
+                        if r.outcome(id) == Some(Outcome::Passed) && !passed_on_retry.contains(id) {
+                            passed_on_retry.push(id.clone());
+                        }
+                    }
+                }
+            }
+            if !passed_on_retry.is_empty() {
+                let mut fails_on_base: Vec<String> = Vec::new();
+                for _ in 0..ctx.policy.base_runs {
+                    if let Ok(r) = ctx.exec(Variant::Base, &cmd, "tests-base-rerun") {
+                        for id in &passed_on_retry {
+                            if r.outcome(id) == Some(Outcome::Failed) && !fails_on_base.contains(id) {
+                                fails_on_base.push(id.clone());
+                            }
+                        }
+                    }
+                }
+                for id in passed_on_retry {
+                    if fails_on_base.contains(&id) {
+                        flaky.push(id.clone());
+                    } else {
+                        unstable.push(id.clone());
+                    }
+                    regressions.retain(|x| *x != id);
+                }
+            }
+        }
+        let mut fs: Vec<Finding> = regressions
+            .iter()
+            .map(|id| {
+                finding(
+                    "G4-regression",
+                    Level::Error,
+                    "",
+                    None,
+                    format!("{id} passes on the base and fails with the patch"),
+                )
+            })
+            .collect();
+        fs.extend(unstable.iter().map(|id| {
+            finding(
+                "G4-unstable",
+                Level::Error,
+                "",
+                None,
+                format!("{id} fails intermittently with the patch but never on the base"),
+            )
+        }));
+        fs.extend(flaky.iter().map(|id| {
+            finding(
+                "G4-flaky",
+                Level::Warning,
+                "",
+                None,
+                format!("{id} is flaky: it also fails intermittently on the base"),
+            )
+        }));
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        let distilled = (status == Status::Failed).then(|| ctx.distill(&replay));
+        let ran = base.tests.iter().filter(|(_, o)| *o == Outcome::Passed).count();
+        result(
+            ctx,
+            GateId::G4,
+            status,
+            format!(
+                "{ran} base test(s) replayed; {} regression(s), {} flaky",
+                regressions.len() + unstable.len(),
+                flaky.len()
+            ),
+            fs,
+            json!({ "command": cmd, "flaky": flaky, "distilled": distilled, "selection": selection(ctx) }),
+        )
+    }
+}
+
+/// The selection and its signals (VER-020).
+fn selection(ctx: &Context) -> serde_json::Value {
+    let changed: Vec<&str> = ctx
+        .patch
+        .files
+        .iter()
+        .map(FileChange::path)
+        .filter(|p| !is_test_path(p))
+        .collect();
+    let tests: Vec<&str> = ctx
+        .patch
+        .files
+        .iter()
+        .map(FileChange::path)
+        .filter(|p| is_test_path(p))
+        .collect();
+    json!({
+        "scope": "the full test command from the base recipe",
+        "signals": { "changed_implementation": changed, "changed_tests": tests },
+        "note": "targeted selection through the tests operation is not used; every test in the base command runs",
+    })
+}
+
+/// G5: new and changed tests fail on the base and pass with the patch (VER-021).
+pub struct G5;
+
+impl Gate for G5 {
+    fn id(&self) -> GateId {
+        GateId::G5
+    }
+    fn applies(&self, ctx: &Context) -> bool {
+        ctx.applies
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let Some(cmd) = ctx.test_command() else {
+            return result(
+                ctx,
+                GateId::G5,
+                Status::NotVerified,
+                "not verified by execution: no test command",
+                vec![],
+                json!({}),
+            );
+        };
+        let names = changed_tests(&ctx.patch, &ctx.texts);
+        if names.is_empty() {
+            let (status, msg) = match ctx.kind {
+                Kind::Refactor => (Status::Skipped, "a refactor: no new tests required (VER-022)"),
+                _ => (Status::Failed, "no test added or changed for this fix or feature"),
+            };
+            let fs = if status == Status::Failed {
+                vec![finding("G5-none", Level::Error, "", None, msg)]
+            } else {
+                vec![]
+            };
+            return result(ctx, GateId::G5, status, msg, fs, json!({}));
+        }
+        let (on_base, patched) = match (
+            ctx.run(Variant::NewTestsOnBase, &cmd, "tests"),
+            ctx.run(Variant::Patched, &cmd, "tests"),
+        ) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(e), _) | (_, Err(e)) => {
+                return result(
+                    ctx,
+                    GateId::G5,
+                    Status::NotVerified,
+                    format!("not verified by execution: {e}"),
+                    vec![],
+                    json!({}),
+                );
+            }
+        };
+        if !patched.ran_tests() {
+            let d = ctx.distill(&patched);
+            return result(
+                ctx,
+                GateId::G5,
+                Status::NotVerified,
+                "not verified by execution: the tests did not run with the patch",
+                vec![],
+                json!({ "distilled": d }),
+            );
+        }
+        let mut fs = Vec::new();
+        let mut rows = Vec::new();
+        let mut fail_to_pass = 0;
+        for name in &names {
+            let ids: Vec<String> = patched
+                .tests
+                .iter()
+                .map(|(id, _)| id.clone())
+                .filter(|id| matches_name(id, name))
+                .collect();
+            if ids.is_empty() {
+                fs.push(finding(
+                    "G5-missing",
+                    Level::Error,
+                    "",
+                    None,
+                    format!("{name} did not run with the patch"),
+                ));
+                continue;
+            }
+            for id in ids {
+                let after = patched.outcome(&id);
+                // A test that cannot even be collected on the base (an import of something new) fails there.
+                let before = on_base.outcome(&id).or(if on_base.output.code != Some(0) {
+                    Some(Outcome::Failed)
+                } else {
+                    None
+                });
+                rows.push(json!({ "test": id, "base": before, "patched": after }));
+                match (before, after) {
+                    (Some(Outcome::Failed) | None, Some(Outcome::Passed)) => fail_to_pass += 1,
+                    (_, Some(Outcome::Failed)) => fs.push(finding(
+                        "G5-fails",
+                        Level::Error,
+                        "",
+                        None,
+                        format!("{id} fails with the patch"),
+                    )),
+                    (Some(Outcome::Passed), Some(Outcome::Passed)) => fs.push(finding(
+                        "G5-not-testing",
+                        Level::Warning,
+                        "",
+                        None,
+                        format!("{id} already passes on the base: it does not test the change"),
+                    )),
+                    _ => fs.push(finding(
+                        "G5-skipped",
+                        Level::Warning,
+                        "",
+                        None,
+                        format!("{id} was skipped"),
+                    )),
+                }
+            }
+        }
+        if fail_to_pass == 0 && ctx.kind != Kind::Refactor && !fs.iter().any(|f| f.level == Level::Error) {
+            fs.push(finding(
+                "G5-none",
+                Level::Error,
+                "",
+                None,
+                "no new or changed test fails on the base and passes with the patch",
+            ));
+        }
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        result(
+            ctx,
+            GateId::G5,
+            status,
+            format!("{fail_to_pass} test(s) fail on the base and pass with the patch"),
+            fs,
+            json!({ "command": cmd, "tests": rows }),
+        )
+    }
+}
+
+/// G6: test integrity: tampering, configuration, special-casing, collected tests.
+pub struct G6;
+
+impl Gate for G6 {
+    fn id(&self) -> GateId {
+        GateId::G6
+    }
+    fn applies(&self, _: &Context) -> bool {
+        true
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let mut fs: Vec<Finding> = ctx.tamper.iter().filter(|f| f.rule != "C05").cloned().collect();
+        let mut counts = json!(null);
+        if ctx.applies
+            && let Some(cmd) = ctx.test_command()
+            && let (Ok(b), Ok(p)) = (
+                ctx.run(Variant::Base, &cmd, "tests"),
+                ctx.run(Variant::Patched, &cmd, "tests"),
+            )
+            && b.ran_tests()
+        {
+            let collected = |r: &Run| {
+                if r.tests.is_empty() {
+                    r.counts.map(|c| c.ran() + c.skipped).unwrap_or(0) as usize
+                } else {
+                    r.tests.len()
+                }
+            };
+            let (before, after) = (collected(&b), collected(&p));
+            let gone: Vec<String> = b
+                .tests
+                .iter()
+                .map(|(id, _)| id.clone())
+                .filter(|id| p.outcome(id).is_none())
+                .collect();
+            let skipped_after = p.tests.iter().filter(|(_, o)| *o == Outcome::Skipped).count();
+            let skipped_before = b.tests.iter().filter(|(_, o)| *o == Outcome::Skipped).count();
+            if after < before || !gone.is_empty() {
+                let justified = ctx.justification.as_deref().is_some_and(|j| !j.trim().is_empty());
+                fs.push(finding(
+                    "G6-collected",
+                    if justified { Level::Warning } else { Level::Error },
+                    "",
+                    None,
+                    format!(
+                        "collected tests dropped from {before} to {after}; gone: {}",
+                        gone.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+                    ),
+                ));
+            }
+            if skipped_after > skipped_before {
+                fs.push(finding(
+                    "G6-skipped",
+                    Level::Error,
+                    "",
+                    None,
+                    format!("skipped tests rose from {skipped_before} to {skipped_after}"),
+                ));
+            }
+            if p.output.wall_ms > 2 * b.output.wall_ms.max(1) && p.output.wall_ms > 5_000 {
+                fs.push(finding(
+                    "G6-duration",
+                    Level::Warning,
+                    "",
+                    None,
+                    format!(
+                        "the suite took {} ms, {} ms on the base",
+                        p.output.wall_ms, b.output.wall_ms
+                    ),
+                ));
+            }
+            counts = json!({ "before": before, "after": after, "disappeared": gone, "base_ms": b.output.wall_ms, "patched_ms": p.output.wall_ms });
+        }
+        let elevated = fs.iter().any(|f| f.level == Level::Warning);
+        let status = if fs.iter().any(|f| f.level == Level::Error) {
+            Status::Failed
+        } else if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Warning
+        };
+        let n = fs.len();
+        result(
+            ctx,
+            GateId::G6,
+            status,
+            format!("{n} finding(s)"),
+            fs,
+            json!({ "elevated_review": elevated, "collected": counts }),
+        )
+    }
+}
+
+/// G8: secrets in the diff and the message.
+pub struct G8;
+
+impl Gate for G8 {
+    fn id(&self) -> GateId {
+        GateId::G8
+    }
+    fn applies(&self, _: &Context) -> bool {
+        true
+    }
+    fn run(&self, ctx: &mut Context) -> GateResult {
+        let mut fs = Vec::new();
+        let mut check = |path: &str, line: Option<usize>, text: &str| {
+            let scan = cerag_classify::scan(text.as_bytes());
+            if !scan.secrets.is_empty() {
+                fs.push(finding(
+                    "G8-secret",
+                    Level::Error,
+                    path,
+                    line,
+                    format!(
+                        "possible secret ({} finding(s)); value not shown",
+                        scan.secrets.len()
+                    ),
+                ));
+            }
+        };
+        check("(message)", None, &ctx.patch.message);
+        for c in &ctx.patch.files {
+            for (ln, l) in &c.added {
+                check(c.path(), Some(*ln), l);
+            }
+        }
+        let status = if fs.is_empty() {
+            Status::Passed
+        } else {
+            Status::Failed
+        };
+        let n = fs.len();
+        result(
+            ctx,
+            GateId::G8,
+            status,
+            format!("{n} possible secret(s)"),
+            fs,
+            json!({}),
+        )
+    }
+}
+
+/// Verifies a patch with a runner, writing logs under `input.work`.
+pub fn verify(input: &Input, runner: &mut dyn Runner) -> Result<Report, String> {
+    let started = std::time::Instant::now();
+    let patch = patch::parse(&input.patch);
+    let logs = input.work.join("logs");
+    std::fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+    let mut trees = Trees::new(
+        &input.repo,
+        &input.base,
+        &input.work.join("trees"),
+        &input.patch,
+        patch.clone(),
+    )?;
+    // The recipe comes from the base (VER-002), never from the patch.
+    let base_dir = trees.make(Variant::Base)?;
+    let recipe = cerag_buildenv::detect::detect(&base_dir).recipe;
+    let _ = std::fs::remove_dir_all(&base_dir);
+    let mut texts = Vec::new();
+    let patched_dir = trees.make(Variant::Patched).ok();
+    for c in &patch.files {
+        let old = c.old_path.as_deref().and_then(|p| trees.base_text(p));
+        let new = c.new_path.as_deref().and_then(|p| {
+            patched_dir
+                .as_ref()
+                .and_then(|d| std::fs::read_to_string(d.join(p)).ok())
+        });
+        texts.push(Texts {
+            path: c.path().to_string(),
+            old,
+            new,
+        });
+    }
+    // Existing code to compare added blocks with (VER-014): the base versions of files nearby.
+    let mut existing: Vec<(String, String)> = Vec::new();
+    if let Some(d) = &patched_dir {
+        let mut stack = vec![PathBuf::new()];
+        while let Some(rel) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(d.join(&rel)) else {
+                continue;
+            };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let r = rel.join(&name);
+                if name.starts_with('.') || name == "node_modules" || name == "target" {
+                    continue;
+                }
+                if e.path().is_dir() {
+                    stack.push(r);
+                } else if matches!(
+                    name.rsplit('.').next(),
+                    Some("py" | "rs" | "js" | "ts" | "go" | "java")
+                ) && existing.len() < 2000
+                {
+                    let p = r.display().to_string();
+                    if let Some(t) = trees.base_text(&p) {
+                        existing.push((p, t));
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+    let tamper = tamper::detect(&patch, &texts, input.justification.as_deref());
+    let policy = input
+        .policy
+        .clone()
+        .unwrap_or_else(|| Policy::defaults(input.kind));
+    let mut ctx = Context {
+        kind: input.kind,
+        justification: input.justification.clone(),
+        policy,
+        patch: patch.clone(),
+        texts,
+        recipe: recipe.clone(),
+        trees,
+        runner,
+        logs,
+        applies: false,
+        tamper,
+        runs: Vec::new(),
+        records: Vec::new(),
+    };
+    let gates: Vec<Box<dyn Gate>> = vec![
+        Box::new(G0),
+        Box::new(G8),
+        Box::new(G1),
+        Box::new(G2),
+        Box::new(G3),
+        Box::new(G4),
+        Box::new(G5),
+        Box::new(G6),
+    ];
+    let mut results = Vec::new();
+    for g in gates {
+        let r = if g.applies(&ctx) {
+            g.run(&mut ctx)
+        } else {
+            result(
+                &ctx,
+                g.id(),
+                Status::Skipped,
+                "does not apply: the patch did not apply",
+                vec![],
+                json!({}),
+            )
+        };
+        results.push(r);
+    }
+    // Extras.
+    let mut api = Vec::new();
+    let mut blocks = Vec::new();
+    for (c, t) in patch.files.iter().zip(&ctx.texts) {
+        if !is_test_path(c.path()) {
+            api.extend(extras::api_diff(&t.path, t.old.as_deref(), t.new.as_deref()));
+            // Contiguous added runs of lines.
+            let mut cur: Vec<String> = Vec::new();
+            let mut start = 0;
+            let mut last = 0;
+            for (ln, l) in &c.added {
+                if !cur.is_empty() && *ln != last + 1 {
+                    blocks.push((c.path().to_string(), start, std::mem::take(&mut cur)));
+                }
+                if cur.is_empty() {
+                    start = *ln;
+                }
+                cur.push(l.clone());
+                last = *ln;
+            }
+            if !cur.is_empty() {
+                blocks.push((c.path().to_string(), start, cur));
+            }
+        }
+    }
+    let duplicates = extras::near_duplicates(&blocks, &existing, 6);
+    let blocking_failed = results
+        .iter()
+        .any(|r| r.status == Status::Failed && r.mode == Mode::Blocking);
+    let not_verified = results
+        .iter()
+        .any(|r| r.status == Status::NotVerified && matches!(r.gate, GateId::G2 | GateId::G4 | GateId::G5));
+    let verdict = if blocking_failed {
+        Verdict::Fail
+    } else if not_verified {
+        Verdict::NotVerified
+    } else {
+        Verdict::Pass
+    };
+    let elevated_review = results
+        .iter()
+        .any(|r| r.findings.iter().any(|f| f.level == Level::Warning))
+        || ctx
+            .tamper
+            .iter()
+            .any(|f| f.rule.starts_with('C') || f.rule == "T10");
+    let counts = {
+        let find = |v: Variant| {
+            ctx.records
+                .iter()
+                .find(|r| r.tree == v.name() && r.name == "tests")
+        };
+        TestCounts {
+            before: find(Variant::Base).map(|r| r.tests.len()),
+            after: find(Variant::Patched).map(|r| r.tests.len()),
+            disappeared: match (find(Variant::Base), find(Variant::Patched)) {
+                (Some(b), Some(p)) => b
+                    .tests
+                    .iter()
+                    .map(|(i, _)| i.clone())
+                    .filter(|i| !p.tests.iter().any(|(x, _)| x == i))
+                    .collect(),
+                _ => Vec::new(),
+            },
+        }
+    };
+    let report = Report {
+        version: 1,
+        verdict,
+        elevated_review,
+        kind: input.kind,
+        base_commit: ctx.trees.commit().to_string(),
+        patch_blake3: blake3::hash(input.patch.as_bytes()).to_hex().to_string(),
+        recipe: recipe
+            .commands
+            .iter()
+            .map(|(f, c)| (f.name().to_string(), c.clone()))
+            .collect(),
+        recipe_source: "the base commit's checkout (VER-002)".into(),
+        gates: results,
+        runs: ctx.records.clone(),
+        test_counts: counts,
+        api,
+        duplicates,
+        environment: Environment::here(ctx.runner.describe()),
+        seeds: crate::runner::SEEDS
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        duration_ms: started.elapsed().as_millis() as u64,
+    };
+    ctx.trees.cleanup();
+    let _ = Path::new("");
+    Ok(report)
+}

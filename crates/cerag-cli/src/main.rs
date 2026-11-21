@@ -33,6 +33,7 @@ mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
 mod tools_cmd;
+mod verify_cmd;
 mod worktree_cmd;
 
 use cerag_core::flags::{FlagScope, REGISTRY};
@@ -204,6 +205,10 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  that socket (TOOL-061, SEC-086)
   sandbox run --workspace DIR [--allow DOMAIN,...] [--timeout SECS] [--memory MB] -- COMMAND
   sandbox check | mirror --cache DIR | image build|scan | warm-start --image IMAGE
+  verify --patch FILE [--repo DIR] [--base REV] [--kind fix|feature|refactor] [--out DIR]
+  verify corpus --out DIR [--reruns N]
+                 Independent verification: fresh checkouts, base-branch configuration, gates
+                 G0-G6 and G8, four test runs, tamper detection; SARIF, JUnit, report (BP-38)
   buildenv detect | validate [--offline] [--synthesize] [--snapshot] | status [--repo DIR]
   buildenv faults --out FILE | eval --case NAME:LANGUAGE:KIND:DIR ... --out DIR
                  Build recipes: detect from .cerag.yaml, CI, dev containers and conventions,
@@ -345,6 +350,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
         ["sandbox", rest @ ..] => sandbox_cmd::sandbox(rest),
         ["buildenv", rest @ ..] => buildenv_cmd::buildenv(rest),
+        ["verify", rest @ ..] => verify_cmd::verify(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),

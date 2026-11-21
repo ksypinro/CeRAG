@@ -37,6 +37,7 @@ cerag-sandbox.workspace = true
 cerag-telemetry.workspace = true
 cerag-tools.workspace = true
 cerag-vector.workspace = true
+cerag-verify.workspace = true
 ignore.workspace = true
 rustix.workspace = true
 serde.workspace = true

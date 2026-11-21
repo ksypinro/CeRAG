@@ -201,6 +201,129 @@ pub fn failing(output: &str) -> Vec<String> {
     out
 }
 
+/// One test's outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Passed.
+    Passed,
+    /// Failed or errored.
+    Failed,
+    /// Skipped, ignored or expected to fail.
+    Skipped,
+}
+
+/// Per-test outcomes from verbose runner output: `unittest -v`, `pytest -v` or `-rA`, Cargo,
+/// `node --test` (spec and TAP) and `go test -v`. Later lines for the same test win.
+pub fn per_test(output: &str) -> Vec<(String, Outcome)> {
+    let mut out: Vec<(String, Outcome)> = Vec::new();
+    let mut put = |id: &str, o: Outcome| {
+        let id = id.trim().to_string();
+        if id.is_empty() || id.len() > 500 {
+            return;
+        }
+        match out.iter_mut().find(|(x, _)| *x == id) {
+            Some(e) => e.1 = o,
+            None => out.push((id, o)),
+        }
+    };
+    for line in output.lines() {
+        let l = line.trim_end();
+        let t = l.trim_start();
+        // unittest -v: "test_x (pkg.mod.Class.test_x) ... ok"
+        if let Some((head, tail)) = t.split_once(" ... ") {
+            let id = head
+                .split_once(" (")
+                .and_then(|(_, r)| r.strip_suffix(')'))
+                .unwrap_or(head);
+            let o = match tail.trim() {
+                "ok" => Some(Outcome::Passed),
+                "FAIL" | "ERROR" | "FAILED" | "unexpected success" => Some(Outcome::Failed),
+                x if x.starts_with("skipped") || x == "expected failure" || x == "ignored" => {
+                    Some(Outcome::Skipped)
+                }
+                _ => None,
+            };
+            if let Some(o) = o {
+                // Cargo: "test name ... ok"
+                put(id.strip_prefix("test ").unwrap_or(id), o);
+                continue;
+            }
+        }
+        // pytest -rA summary: "PASSED tests/a.py::test_x", "FAILED tests/a.py::test_x - msg"
+        for (k, o) in [
+            ("PASSED ", Outcome::Passed),
+            ("FAILED ", Outcome::Failed),
+            ("ERROR ", Outcome::Failed),
+            ("XFAIL ", Outcome::Skipped),
+            ("XPASS ", Outcome::Failed),
+        ] {
+            if let Some(rest) = t.strip_prefix(k) {
+                let id = rest.split(" - ").next().unwrap_or(rest);
+                if id.contains("::") {
+                    put(id, o);
+                }
+            }
+        }
+        // pytest -v: "tests/a.py::test_x PASSED [ 50%]"
+        if t.contains("::") {
+            for (k, o) in [
+                (" PASSED", Outcome::Passed),
+                (" FAILED", Outcome::Failed),
+                (" ERROR", Outcome::Failed),
+                (" SKIPPED", Outcome::Skipped),
+                (" XFAIL", Outcome::Skipped),
+            ] {
+                if let Some(i) = t.find(k)
+                    && !t.starts_with(k.trim())
+                {
+                    put(&t[..i], o);
+                }
+            }
+        }
+        // node --test spec reporter: "✔ name (0.5ms)", "✖ name (1ms)", "﹣ name # SKIP"
+        for (k, o) in [
+            ("✔ ", Outcome::Passed),
+            ("✖ ", Outcome::Failed),
+            ("﹣ ", Outcome::Skipped),
+        ] {
+            if let Some(rest) = t.strip_prefix(k) {
+                let name = rest.rsplit_once(" (").map(|(n, _)| n).unwrap_or(rest);
+                let name = name.split(" # ").next().unwrap_or(name);
+                if !matches!(name, "failing tests:") {
+                    put(name, o);
+                }
+            }
+        }
+        // TAP: "ok 1 - name", "not ok 2 - name", "ok 3 - name # SKIP"
+        if let Some(rest) = t.strip_prefix("not ok ").or_else(|| t.strip_prefix("ok "))
+            && let Some((_, name)) = rest.split_once(" - ")
+        {
+            let skip = name.contains(" # SKIP") || name.contains(" # TODO");
+            let name = name.split(" # ").next().unwrap_or(name);
+            let o = if skip {
+                Outcome::Skipped
+            } else if t.starts_with("not ok") {
+                Outcome::Failed
+            } else {
+                Outcome::Passed
+            };
+            put(name, o);
+        }
+        // go test -v: "--- PASS: TestX (0.00s)"
+        for (k, o) in [
+            ("--- PASS: ", Outcome::Passed),
+            ("--- FAIL: ", Outcome::Failed),
+            ("--- SKIP: ", Outcome::Skipped),
+        ] {
+            if let Some(rest) = t.strip_prefix(k) {
+                put(rest.split_whitespace().next().unwrap_or(""), o);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +422,29 @@ mod tests {
             }
         );
         assert_eq!(counts("installed 3 packages\n"), None);
+    }
+
+    #[test]
+    fn per_test_outcomes_are_read_from_each_runner() {
+        let out = "test_a (pkg.t.T.test_a) ... ok\ntest_b (pkg.t.T.test_b) ... FAIL\ntest_c (pkg.t.T.test_c) ... skipped 'later'\n\
+test net::retry ... ok\ntest net::slow ... ignored\n\
+tests/x.py::test_y PASSED [ 50%]\nFAILED tests/x.py::test_z - AssertionError\n\
+✔ adds (0.5ms)\n✖ subtracts (1ms)\nnot ok 3 - divides\nok 4 - rounds # SKIP\n--- PASS: TestParse (0.00s)\n--- FAIL: TestLex (0.01s)\n";
+        let p = per_test(out);
+        let get = |id: &str| p.iter().find(|(x, _)| x == id).map(|(_, o)| *o);
+        assert_eq!(get("pkg.t.T.test_a"), Some(Outcome::Passed));
+        assert_eq!(get("pkg.t.T.test_b"), Some(Outcome::Failed));
+        assert_eq!(get("pkg.t.T.test_c"), Some(Outcome::Skipped));
+        assert_eq!(get("net::retry"), Some(Outcome::Passed));
+        assert_eq!(get("net::slow"), Some(Outcome::Skipped));
+        assert_eq!(get("tests/x.py::test_y"), Some(Outcome::Passed));
+        assert_eq!(get("tests/x.py::test_z"), Some(Outcome::Failed));
+        assert_eq!(get("adds"), Some(Outcome::Passed));
+        assert_eq!(get("subtracts"), Some(Outcome::Failed));
+        assert_eq!(get("divides"), Some(Outcome::Failed));
+        assert_eq!(get("rounds"), Some(Outcome::Skipped));
+        assert_eq!(get("TestParse"), Some(Outcome::Passed));
+        assert_eq!(get("TestLex"), Some(Outcome::Failed));
     }
 
     #[test]
