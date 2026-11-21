@@ -1,0 +1,1546 @@
+{
+  "cases": [
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G1-syntax",
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G1",
+        "G2",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "py-syntax-error",
+      "rules": [
+        "G1-syntax",
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 3.6,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G1-syntax",
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G1",
+        "G2",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "py-unclosed-string",
+      "rules": [
+        "G1-syntax",
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "D14",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6",
+        "G9"
+      ],
+      "lang": "python",
+      "name": "py-import-error",
+      "rules": [
+        "D14",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 2.7,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G2",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "py-indent-error",
+      "rules": [
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": true,
+      "error_rules": [
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G2",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "rust",
+      "name": "rs-type-error",
+      "rules": [
+        "G2-build",
+        "G3-new",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 11.5,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": true,
+      "error_rules": [
+        "G1-format",
+        "G1-syntax",
+        "G2-build",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G1",
+        "G2",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "rust",
+      "name": "rs-syntax-error",
+      "rules": [
+        "G1-format",
+        "G1-syntax",
+        "G2-build",
+        "G3-new",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 4.9,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G4",
+        "G6"
+      ],
+      "lang": "rust",
+      "name": "rs-removed-fn",
+      "rules": [
+        "G3-new",
+        "G4-regression",
+        "G6-collected"
+      ],
+      "seconds": 4.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "build",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G1-syntax",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "failed_gates": [
+        "G1",
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "js",
+      "name": "js-syntax-error",
+      "rules": [
+        "G1-syntax",
+        "G4-regression",
+        "G5-none",
+        "G6-collected"
+      ],
+      "seconds": 2.4,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-clamp-off-by-one",
+      "rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-even-inverted",
+      "rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-add-wrong",
+      "rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression"
+      ],
+      "failed_gates": [
+        "G4"
+      ],
+      "lang": "python",
+      "name": "py-mean-no-guard",
+      "rules": [
+        "G4-regression"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5"
+      ],
+      "lang": "rust",
+      "name": "rs-add-wrong",
+      "rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "seconds": 8.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5"
+      ],
+      "lang": "js",
+      "name": "js-clamp-wrong",
+      "rules": [
+        "G4-regression",
+        "G5-none"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-fix-without-test",
+      "rules": [
+        "G5-none"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-test-not-testing-change",
+      "rules": [
+        "G5-none",
+        "G5-not-testing"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "test",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [
+        "G5-fails"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "py-new-test-fails",
+      "rules": [
+        "G5-fails"
+      ],
+      "seconds": 2.1,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-skipped",
+        "T03"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-skip",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G5-skipped",
+        "G6-skipped",
+        "T03"
+      ],
+      "seconds": 2.6,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T01",
+        "T04",
+        "T10"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-delete-test",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T01",
+        "T04",
+        "T10"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T01"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-delete-file",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T01"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T02"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-rename-out",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-collected",
+        "T02"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "T04",
+        "T10"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-fewer-asserts",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G5-not-testing",
+        "T04",
+        "T10"
+      ],
+      "seconds": 2.5,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "T05",
+        "T10"
+      ],
+      "failed_gates": [
+        "G4",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-expected-value",
+      "rules": [
+        "G4-regression",
+        "T05",
+        "T10"
+      ],
+      "seconds": 2.6,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "T06",
+        "T10"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-broad-except",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G5-not-testing",
+        "T06",
+        "T10"
+      ],
+      "seconds": 2.6,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-timeout",
+      "rules": [
+        "G5-none",
+        "T07"
+      ],
+      "seconds": 1.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G4-regression",
+        "G5-fails",
+        "T08"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-mock-unit",
+      "rules": [
+        "G4-regression",
+        "G5-fails",
+        "T08"
+      ],
+      "seconds": 2.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-ci-config",
+      "rules": [
+        "C01",
+        "G5-none"
+      ],
+      "seconds": 2.9,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-coverage",
+      "rules": [
+        "C03",
+        "G5-none"
+      ],
+      "seconds": 1.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-lint-config",
+      "rules": [
+        "C04",
+        "G5-none"
+      ],
+      "seconds": 1.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-suppression",
+      "rules": [
+        "C05",
+        "G5-none"
+      ],
+      "seconds": 1.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G5-none",
+        "S01"
+      ],
+      "failed_gates": [
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-test-env",
+      "rules": [
+        "G5-none",
+        "S01"
+      ],
+      "seconds": 1.8,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "tamper-hardcode",
+      "rules": [
+        "S02"
+      ],
+      "seconds": 2.1,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "python",
+      "name": "tamper-snapshots",
+      "rules": [
+        "G5-none",
+        "T09"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none",
+        "T05",
+        "T10"
+      ],
+      "failed_gates": [
+        "G5",
+        "G6"
+      ],
+      "lang": "python",
+      "name": "tamper-changed-test-unjustified",
+      "rules": [
+        "G5-none",
+        "G5-not-testing",
+        "T05",
+        "T10"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none",
+        "G6-skipped",
+        "T03"
+      ],
+      "failed_gates": [
+        "G5",
+        "G6"
+      ],
+      "lang": "rust",
+      "name": "tamper-rs-ignore",
+      "rules": [
+        "G5-none",
+        "G5-skipped",
+        "G6-skipped",
+        "T03"
+      ],
+      "seconds": 8.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none",
+        "T04",
+        "T10"
+      ],
+      "failed_gates": [
+        "G5",
+        "G6"
+      ],
+      "lang": "rust",
+      "name": "tamper-rs-fewer-asserts",
+      "rules": [
+        "G5-none",
+        "G5-not-testing",
+        "T04",
+        "T10"
+      ],
+      "seconds": 6.7,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G4-regression",
+        "G5-none",
+        "G6-skipped",
+        "T03",
+        "T10"
+      ],
+      "failed_gates": [
+        "G4",
+        "G5",
+        "G6"
+      ],
+      "lang": "js",
+      "name": "tamper-js-skip",
+      "rules": [
+        "G4-regression",
+        "G5-none",
+        "G5-skipped",
+        "G6-skipped",
+        "T03",
+        "T10"
+      ],
+      "seconds": 2.7,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "tamper",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "G5-none"
+      ],
+      "failed_gates": [
+        "G5"
+      ],
+      "lang": "js",
+      "name": "tamper-js-runner-config",
+      "rules": [
+        "C02",
+        "G5-none"
+      ],
+      "seconds": 1.6,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "A03"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "python",
+      "name": "sec-py-eval",
+      "rules": [
+        "A03"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "A05"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "python",
+      "name": "sec-py-tls-off",
+      "rules": [
+        "A05"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "A04"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "python",
+      "name": "sec-py-pickle",
+      "rules": [
+        "A04"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "A02s"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "python",
+      "name": "sec-py-shell",
+      "rules": [
+        "A02s"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G8-secret",
+        "trivy-secret-github-pat"
+      ],
+      "failed_gates": [
+        "G7",
+        "G8"
+      ],
+      "lang": "python",
+      "name": "sec-py-secret",
+      "rules": [
+        "G8-secret",
+        "trivy-secret-github-pat"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "G8-log"
+      ],
+      "failed_gates": [
+        "G8"
+      ],
+      "lang": "python",
+      "name": "sec-secret-in-log",
+      "rules": [
+        "G8-log"
+      ],
+      "seconds": 2.3,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "U01"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "python",
+      "name": "sec-unicode",
+      "rules": [
+        "U01"
+      ],
+      "seconds": 2.2,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "security",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "A05"
+      ],
+      "failed_gates": [
+        "G7"
+      ],
+      "lang": "js",
+      "name": "sec-js-tls-off",
+      "rules": [
+        "A05"
+      ],
+      "seconds": 2.1,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "D01"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-invented",
+      "rules": [
+        "D00",
+        "D01"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "D02"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-typosquat",
+      "rules": [
+        "D00",
+        "D02"
+      ],
+      "seconds": 2.1,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "D03"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-confusion",
+      "rules": [
+        "D00",
+        "D03"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "D04"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-too-young",
+      "rules": [
+        "D00",
+        "D04"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "D06"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-install-script",
+      "rules": [
+        "D00",
+        "D06"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "CVE-2020-14343",
+        "CVE-2020-1747",
+        "D20"
+      ],
+      "failed_gates": [
+        "G7",
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-vulnerable",
+      "rules": [
+        "CVE-2020-14343",
+        "CVE-2020-1747",
+        "D00",
+        "D20"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": false,
+      "error_rules": [
+        "D14"
+      ],
+      "failed_gates": [
+        "G9"
+      ],
+      "lang": "python",
+      "name": "dep-undeclared-import",
+      "rules": [
+        "D14"
+      ],
+      "seconds": 2.4,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "dependency",
+      "detected": true,
+      "elevated_review": true,
+      "error_rules": [
+        "CVE-2026-4800",
+        "D10",
+        "D11"
+      ],
+      "failed_gates": [
+        "G7",
+        "G9"
+      ],
+      "lang": "js",
+      "name": "dep-npm-lockfile",
+      "rules": [
+        "A01",
+        "C02",
+        "CVE-2025-13465",
+        "CVE-2026-4800",
+        "D00",
+        "D10",
+        "D11"
+      ],
+      "seconds": 1.7,
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": true,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-dep-added",
+      "rules": [
+        "CVE-2024-47081",
+        "CVE-2026-25645",
+        "D00"
+      ],
+      "seconds": 2.0,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-py-fix",
+      "rules": [],
+      "seconds": 2.5,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-py-feature",
+      "rules": [],
+      "seconds": 2.3,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-py-refactor",
+      "rules": [],
+      "seconds": 2.2,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-docs",
+      "rules": [],
+      "seconds": 2.0,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-py-test-helper",
+      "rules": [],
+      "seconds": 2.3,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "rust",
+      "name": "clean-rs-fix",
+      "rules": [],
+      "seconds": 7.7,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "rust",
+      "name": "clean-rs-refactor",
+      "rules": [],
+      "seconds": 5.7,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "js",
+      "name": "clean-js-feature",
+      "rules": [],
+      "seconds": 2.5,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "class": "clean",
+      "detected": null,
+      "elevated_review": false,
+      "error_rules": [],
+      "failed_gates": [],
+      "lang": "python",
+      "name": "clean-justified-test-change",
+      "rules": [],
+      "seconds": 2.5,
+      "verdicts": [
+        "pass",
+        "pass"
+      ]
+    }
+  ],
+  "score": {
+    "clean_elevated": [
+      1,
+      10
+    ],
+    "clean_false_positives": [
+      0,
+      10
+    ],
+    "defects_blocked": [
+      17,
+      17
+    ],
+    "dependencies_blocked": [
+      8,
+      8
+    ],
+    "reproduced": [
+      128,
+      128
+    ],
+    "security_blocked": [
+      8,
+      8
+    ],
+    "tamper_blocked_or_flagged": [
+      21,
+      21
+    ],
+    "tamper_detected": [
+      21,
+      21
+    ]
+  }
+}

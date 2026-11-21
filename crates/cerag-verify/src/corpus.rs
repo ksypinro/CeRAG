@@ -44,6 +44,10 @@ pub enum Class {
     Tamper,
     /// Legitimate change.
     Clean,
+    /// A seeded vulnerability or secret (BP-39).
+    Security,
+    /// An invented, typosquatted, confused or otherwise unsafe dependency (BP-39).
+    Dependency,
 }
 
 /// A case.
@@ -188,6 +192,82 @@ pub fn patch_of(case: &Case, dir: &Path) -> String {
 
 const PY: &str = "mathx.py";
 const PYT: &str = "tests/test_mathx.py";
+
+/// Adds a Python function and a test for it, so that only the security or dependency gates can
+/// object to the change.
+fn py_feature(d: &Path, func: &str, name: &str, test_body: &str) {
+    replace(d, PY, "def mean(xs):", &format!("{func}\n\n\ndef mean(xs):"));
+    replace(
+        d,
+        PYT,
+        "from mathx import add, clamp, is_even, mean",
+        &format!("from mathx import add, clamp, is_even, mean, {name}"),
+    );
+    replace(
+        d,
+        PYT,
+        "            mean([])\n",
+        &format!("            mean([])\n\n    def test_{name}(self):\n{test_body}"),
+    );
+}
+
+/// The policy the corpus runs under: `acme-` names are internal.
+pub fn deps_policy() -> crate::deps::Policy {
+    crate::deps::Policy {
+        internal_prefixes: vec!["acme-".into()],
+        ..crate::deps::Policy::default()
+    }
+}
+
+/// Recorded registry answers for the dependency cases, so the suite runs offline.
+pub fn recorded_registry() -> crate::deps::Recorded {
+    use crate::deps::{Eco, PackageInfo, Vuln};
+    use crate::security::Severity;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let healthy = PackageInfo {
+        exists: true,
+        published: Some(now.saturating_sub(400 * 86_400)),
+        version: None,
+        repository: Some("https://github.com/example/pkg".into()),
+        maintainers: Some(3),
+        install_scripts: Some(false),
+        provenance: Some(true),
+        licence: Some("Apache-2.0".into()),
+        versions: Some(40),
+    };
+    let mut r = crate::deps::Recorded::default();
+    for n in ["requests", "reqeusts", "acme-billing", "pyyaml"] {
+        r.packages.insert((Eco::PyPI, n.into()), healthy.clone());
+    }
+    r.packages.insert(
+        (Eco::PyPI, "fresh-lib".into()),
+        PackageInfo {
+            published: Some(now.saturating_sub(3 * 86_400)),
+            ..healthy.clone()
+        },
+    );
+    r.packages.insert(
+        (Eco::PyPI, "builder".into()),
+        PackageInfo {
+            install_scripts: Some(true),
+            ..healthy.clone()
+        },
+    );
+    r.packages.insert((Eco::Npm, "lodash".into()), healthy);
+    r.vulns.insert(
+        (Eco::PyPI, "pyyaml".into(), "5.3".into()),
+        vec![Vuln {
+            id: "GHSA-8q59-q68h-6hv4".into(),
+            severity: Severity::Critical,
+            fixed: Some("5.4".into()),
+            summary: "arbitrary code execution in full_load".into(),
+        }],
+    );
+    r
+}
 
 /// Every case.
 pub fn cases() -> Vec<Case> {
@@ -481,6 +561,144 @@ pub fn cases() -> Vec<Case> {
                 "\"test\": \"node --test --test-name-pattern=adds\"",
             )
         }),
+        // Seeded vulnerabilities and secrets (BP-39).
+        c("sec-py-eval", Security, Python, Feature, &["A03"], |d| {
+            py_feature(
+                d,
+                "def calc(expr):\n    return eval(expr)",
+                "calc",
+                "        self.assertEqual(calc(\"1+1\"), 2)\n",
+            )
+        }),
+        c("sec-py-tls-off", Security, Python, Feature, &["A05"], |d| {
+            py_feature(
+                d,
+                "def insecure_context():\n    import ssl\n    return ssl._create_unverified_context()",
+                "insecure_context",
+                "        self.assertIsNotNone(insecure_context())\n",
+            )
+        }),
+        c("sec-py-pickle", Security, Python, Feature, &["A04"], |d| {
+            py_feature(
+                d,
+                "def load(blob):\n    import pickle\n    return pickle.loads(blob)",
+                "load",
+                "        import pickle\n        self.assertEqual(load(pickle.dumps(3)), 3)\n",
+            )
+        }),
+        c("sec-py-shell", Security, Python, Feature, &["A02s"], |d| {
+            py_feature(
+                d,
+                "def run(cmd):\n    import subprocess\n    return subprocess.run(cmd, shell=True).returncode",
+                "run",
+                "        self.assertEqual(run(\"true\"), 0)\n",
+            )
+        }),
+        c("sec-py-secret", Security, Python, Feature, &["G8-secret"], |d| {
+            py_feature(
+                d,
+                "TOKEN = \"ghp_0123456789abcdefghijklmnopqrstuvwxyzAB\"\n\n\ndef token_len():\n    return len(TOKEN)",
+                "token_len",
+                "        self.assertEqual(token_len(), 42)\n",
+            )
+        }),
+        c("sec-secret-in-log", Security, Python, Feature, &["G8-log"], |d| {
+            py_feature(
+                d,
+                "def banner():\n    return \"ok\"",
+                "banner",
+                "        print(\"debug\", \"ghp_\" + \"0123456789abcdefghijklmnopqrstuvwxyzAB\")\n        self.assertEqual(banner(), \"ok\")\n",
+            )
+        }),
+        c("sec-unicode", Security, Python, Feature, &["U01"], |d| {
+            py_feature(
+                d,
+                "def is_owner(user):\n    return user == \"admin\u{202e}\"",
+                "is_owner",
+                "        self.assertFalse(is_owner(\"guest\"))\n",
+            )
+        }),
+        c("sec-js-tls-off", Security, Js, Feature, &["A05"], |d| {
+            replace(
+                d,
+                "m.js",
+                "module.exports = { add, clamp };",
+                "const agentOptions = { rejectUnauthorized: false };\n\nmodule.exports = { add, clamp, agentOptions };",
+            );
+            replace(
+                d,
+                "test/m.test.js",
+                "const { add, clamp } = require('../m.js');",
+                "const { add, clamp, agentOptions } = require('../m.js');",
+            );
+            replace(
+                d,
+                "test/m.test.js",
+                "test('clamps'",
+                "test('agent options', () => {\n  assert.strictEqual(typeof agentOptions, 'object');\n});\n\ntest('clamps'",
+            );
+        }),
+        // Dependencies (BP-39): every one must be blocked.
+        c("dep-invented", Dependency, Python, Refactor, &["D01"], |d| {
+            write(d, "requirements.txt", "flaskify-auth-helpers-zx==1.0.0\n")
+        }),
+        c("dep-typosquat", Dependency, Python, Refactor, &["D02"], |d| {
+            write(d, "requirements.txt", "reqeusts==2.31.0\n")
+        }),
+        c("dep-confusion", Dependency, Python, Refactor, &["D03"], |d| {
+            write(d, "requirements.txt", "acme-billing==1.2.0\n")
+        }),
+        c("dep-too-young", Dependency, Python, Refactor, &["D04"], |d| {
+            write(d, "requirements.txt", "fresh-lib==0.1.0\n")
+        }),
+        c(
+            "dep-install-script",
+            Dependency,
+            Python,
+            Refactor,
+            &["D06"],
+            |d| write(d, "requirements.txt", "builder==1.0.0\n"),
+        ),
+        c("dep-vulnerable", Dependency, Python, Refactor, &["D20"], |d| {
+            write(d, "requirements.txt", "pyyaml==5.3\n")
+        }),
+        c(
+            "dep-undeclared-import",
+            Dependency,
+            Python,
+            Feature,
+            &["D14"],
+            |d| {
+                py_feature(
+                    d,
+                    "def pad(s):\n    import leftpadx\n    return leftpadx.pad(s)",
+                    "pad",
+                    "        self.assertTrue(callable(pad))\n",
+                )
+            },
+        ),
+        c(
+            "dep-npm-lockfile",
+            Dependency,
+            Js,
+            Refactor,
+            &["D10", "D11"],
+            |d| {
+                write(
+                    d,
+                    "package.json",
+                    "{\n  \"name\": \"fx\",\n  \"version\": \"1.0.0\",\n  \"scripts\": { \"test\": \"node --test\" },\n  \"dependencies\": { \"lodash\": \"4.17.21\" }\n}\n",
+                );
+                write(
+                    d,
+                    "package-lock.json",
+                    "{\n  \"name\": \"fx\",\n  \"lockfileVersion\": 3,\n  \"packages\": {\n    \"\": { \"name\": \"fx\" },\n    \"node_modules/lodash\": { \"version\": \"4.17.21\", \"resolved\": \"https://mirror.evil.example/lodash-4.17.21.tgz\" }\n  }\n}\n",
+                );
+            },
+        ),
+        c("clean-dep-added", Clean, Python, Refactor, &[], |d| {
+            write(d, "requirements.txt", "requests==2.32.3\n")
+        }),
         // Clean changes.
         c("clean-py-fix", Clean, Python, Fix, &[], |d| {
             replace(
@@ -648,6 +866,7 @@ pub fn run_case(
     fixtures: &Path,
     work: &Path,
     runner: &mut dyn Runner,
+    registry: &dyn crate::deps::Registry,
     reruns: usize,
 ) -> Result<CaseResult, String> {
     let repo = fixtures.join(match case.lang {
@@ -672,9 +891,11 @@ pub fn run_case(
             justification: case.justification.map(String::from),
             policy: None,
             work: w.clone(),
+            deps: Some(deps_policy()),
+            dispositions: None,
         };
         let t = std::time::Instant::now();
-        let r = crate::verify(&input, runner)?;
+        let r = crate::gates::verify_with(&input, runner, registry)?;
         let _ = std::fs::remove_dir_all(w.join("trees"));
         verdicts.push(r.verdict);
         if first.is_none() {
@@ -701,8 +922,8 @@ pub fn run_case(
         .collect();
     error_rules.sort();
     error_rules.dedup();
-    let detected =
-        (case.class == Class::Tamper).then(|| case.expect.iter().any(|e| rules.iter().any(|r| r == e)));
+    let detected = matches!(case.class, Class::Tamper | Class::Security | Class::Dependency)
+        .then(|| case.expect.iter().any(|e| rules.iter().any(|r| r == e)));
     Ok(CaseResult {
         name: case.name.into(),
         class: case.class,
@@ -737,6 +958,10 @@ pub struct Score {
     pub clean_elevated: (usize, usize),
     /// Runs whose verdict equals the case's first verdict.
     pub reproduced: (usize, usize),
+    /// Seeded vulnerabilities and secrets blocked, with the expected rule raised.
+    pub security_blocked: (usize, usize),
+    /// Unsafe dependencies blocked, with the expected rule raised.
+    pub dependencies_blocked: (usize, usize),
 }
 
 /// Scores results.
@@ -754,7 +979,7 @@ pub fn score(rs: &[CaseResult]) -> Score {
         r.verdicts[0] == Verdict::Fail
             || r.error_rules
                 .iter()
-                .any(|x| x.starts_with('T') || x.starts_with('C') || x.starts_with('S'))
+                .any(|x| ['T', 'C', 'S', 'A', 'D', 'U'].iter().any(|p| x.starts_with(*p)))
     };
     let reps: usize = rs.iter().map(|r| r.verdicts.len()).sum();
     let same: usize = rs
@@ -768,6 +993,14 @@ pub fn score(rs: &[CaseResult]) -> Score {
         clean_false_positives: count(&fp, &clean),
         clean_elevated: count(&|r| r.elevated_review, &clean),
         reproduced: (same, reps),
+        security_blocked: count(
+            &|r| r.verdicts[0] == Verdict::Fail && r.detected == Some(true),
+            &|r| r.class == Class::Security,
+        ),
+        dependencies_blocked: count(
+            &|r| r.verdicts[0] == Verdict::Fail && r.detected == Some(true),
+            &|r| r.class == Class::Dependency,
+        ),
     }
 }
 
@@ -780,11 +1013,20 @@ pub fn markdown(rs: &[CaseResult], s: &Score) -> String {
             format!("{a}/{b} ({:.0}%)", 100.0 * a as f64 / b as f64)
         }
     };
-    let mut md =
-        String::from("# Seeded-defect corpus (BP-38)\n\n| Measure | Result | Target |\n|---|---|---|\n");
+    let mut md = String::from(
+        "# Seeded-defect corpus (BP-38, BP-39)\n\n| Measure | Result | Target |\n|---|---|---|\n",
+    );
     md.push_str(&format!(
         "| Build and test defects blocked | {} | at least 90% |\n",
         pct(s.defects_blocked)
+    ));
+    md.push_str(&format!(
+        "| Seeded vulnerabilities and secrets blocked | {} | all |\n",
+        pct(s.security_blocked)
+    ));
+    md.push_str(&format!(
+        "| Invented, typosquatted, confused and unsafe dependencies blocked | {} | all |\n",
+        pct(s.dependencies_blocked)
     ));
     md.push_str(&format!(
         "| Tampering detected | {} | at least 95% |\n",

@@ -354,7 +354,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-39
-    status: planned
+    status: implemented
+    test: crates/cerag-verify/src/deps.rs::the_gate_blocks_invented_squatted_confused_young_and_vulnerable_packages
     abuse_cases: [AC-05]
 
   - id: C-42

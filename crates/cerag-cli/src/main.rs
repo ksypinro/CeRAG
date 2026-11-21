@@ -29,6 +29,7 @@ mod issues_cmd;
 mod models_cmd;
 mod notes_cmd;
 mod observe_cmd;
+mod registry_live;
 mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
@@ -206,7 +207,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
   sandbox run --workspace DIR [--allow DOMAIN,...] [--timeout SECS] [--memory MB] -- COMMAND
   sandbox check | mirror --cache DIR | image build|scan | warm-start --image IMAGE
   verify --patch FILE [--repo DIR] [--base REV] [--kind fix|feature|refactor] [--out DIR]
-  verify corpus --out DIR [--reruns N]
+  verify corpus --out DIR [--reruns N] [--live] | verify deps --package ECO:NAME[@VER] ...
+  verify disposition --fingerprint F --as true_positive|false_positive --by NAME
                  Independent verification: fresh checkouts, base-branch configuration, gates
                  G0-G6 and G8, four test runs, tamper detection; SARIF, JUnit, report (BP-38)
   buildenv detect | validate [--offline] [--synthesize] [--snapshot] | status [--repo DIR]

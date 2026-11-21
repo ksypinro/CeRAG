@@ -104,6 +104,10 @@ pub struct Report {
     pub seeds: BTreeMap<String, String>,
     /// Total time, milliseconds.
     pub duration_ms: u64,
+    /// How security was assessed (VER-104): a functional pass is never a security pass.
+    pub security_assessment: String,
+    /// The bill-of-materials difference (VER-056).
+    pub sbom: crate::deps::SbomDiff,
 }
 
 impl Report {
