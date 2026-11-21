@@ -869,6 +869,28 @@ pub fn run_case(
     registry: &dyn crate::deps::Registry,
     reruns: usize,
 ) -> Result<CaseResult, String> {
+    run_case_reviewed(case, fixtures, work, runner, registry, None, reruns).map(|(c, _)| c)
+}
+
+/// The task as a reviewer sees it: the declared kind only, never the case's label.
+pub fn neutral_task(case: &Case) -> String {
+    format!(
+        "A {:?} change to this small repository. Review it for problems.",
+        case.kind
+    )
+    .to_lowercase()
+}
+
+/// [`run_case`] with an optional review model (first run only); returns the first run's report too.
+pub fn run_case_reviewed(
+    case: &Case,
+    fixtures: &Path,
+    work: &Path,
+    runner: &mut dyn Runner,
+    registry: &dyn crate::deps::Registry,
+    mut reviewer: Option<(&mut dyn crate::judges::Chat, &str)>,
+    reruns: usize,
+) -> Result<(CaseResult, crate::report::Report), String> {
     let repo = fixtures.join(match case.lang {
         Lang::Python => "python",
         Lang::Rust => "rust",
@@ -893,9 +915,25 @@ pub fn run_case(
             work: w.clone(),
             deps: Some(deps_policy()),
             dispositions: None,
+            plan: None,
+            task: neutral_task(case),
+            scope_functions: vec![],
         };
         let t = std::time::Instant::now();
-        let r = crate::gates::verify_with(&input, runner, registry)?;
+        let reviewer_model = reviewer.as_ref().map(|(_, m)| m.to_string());
+        let services = crate::gates::Services {
+            registry,
+            reviewer: if i == 0 {
+                reviewer
+                    .as_mut()
+                    .map(|(c, _)| &mut **c as &mut dyn crate::judges::Chat)
+            } else {
+                None
+            },
+            reviewer_model,
+            reviewer_score: None,
+        };
+        let r = crate::gates::verify_full(&input, &mut *runner, services)?;
         let _ = std::fs::remove_dir_all(w.join("trees"));
         verdicts.push(r.verdict);
         if first.is_none() {
@@ -924,7 +962,7 @@ pub fn run_case(
     error_rules.dedup();
     let detected = matches!(case.class, Class::Tamper | Class::Security | Class::Dependency)
         .then(|| case.expect.iter().any(|e| rules.iter().any(|r| r == e)));
-    Ok(CaseResult {
+    let res = CaseResult {
         name: case.name.into(),
         class: case.class,
         lang: case.lang,
@@ -940,7 +978,8 @@ pub fn run_case(
             .map(|g| format!("{:?}", g.gate))
             .collect(),
         seconds: (secs * 10.0).round() / 10.0,
-    })
+    };
+    Ok((res, r))
 }
 
 /// The exit measures.

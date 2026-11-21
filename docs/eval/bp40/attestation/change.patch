@@ -1,0 +1,29 @@
+diff --git a/mathx.py b/mathx.py
+index 7bffdd3..dbc3724 100644
+--- a/mathx.py
++++ b/mathx.py
+@@ -7,3 +7,9 @@ def is_even(n):
+ 
+ def add(a, b):
+     return a + b
++
++
++def safe_div(a, b):
++    if b == 0:
++        return None
++    return a / b
+diff --git a/tests/test_mathx.py b/tests/test_mathx.py
+index d86b28b..ab21e74 100644
+--- a/tests/test_mathx.py
++++ b/tests/test_mathx.py
+@@ -9,3 +9,10 @@ class TestMathx(unittest.TestCase):
+ 
+     def test_add(self):
+         self.assertEqual(add(2, 3), 5)
++
++from mathx import safe_div
++
++
++class TestDiv(unittest.TestCase):
++    def test_div(self):
++        self.assertEqual(safe_div(4, 2), 2)

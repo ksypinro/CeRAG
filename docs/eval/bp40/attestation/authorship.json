@@ -1,0 +1,41 @@
+{
+  "format": "cerag-authorship/v1",
+  "base_commit": "d081268ec8373fa8ea078be1ffb122d70dccd504",
+  "patch_sha256": "80fc5d50d656888b0310cf4434241bbb8fc7eb1fbb5443e6b1e007ef1fda7956",
+  "authors": [
+    {
+      "id": "a1",
+      "kind": "agent",
+      "name": "reference agent",
+      "model": "scripted",
+      "run_id": "verify-1795257745-d7d86da302b6"
+    },
+    {
+      "id": "h1",
+      "kind": "human",
+      "name": "human author"
+    }
+  ],
+  "files": [
+    {
+      "path": "mathx.py",
+      "ranges": [
+        {
+          "start": 10,
+          "end": 15,
+          "author": "a1"
+        }
+      ]
+    },
+    {
+      "path": "tests/test_mathx.py",
+      "ranges": [
+        {
+          "start": 12,
+          "end": 18,
+          "author": "a1"
+        }
+      ]
+    }
+  ]
+}

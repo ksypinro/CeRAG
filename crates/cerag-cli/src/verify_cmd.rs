@@ -10,6 +10,13 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: cerag verify --patch FILE [--repo DIR] [--base REV] [--kind fix|feature|refactor]
                     [--justification TEXT] [--out DIR] [--registry live|offline] [--internal PREFIX,...]
+                    [--task TEXT] [--scope-functions F,...] [--review [--reviewer-score judges.json]]
+                    [--agent NAME] [--model ID] [--human NAME] [--agent-patch FILE | --all-agent]
+                    [--run-id ID] [--generation ID] [--note-commit REV]
+       cerag verify attest-verify --attestation FILE --patch FILE [--key PEM] [--report FILE]
+       cerag verify judges --out DIR [--model ID | --no-model] [--cap USD] [--ledger FILE] [--only NAME]
+       cerag verify refeval --out DIR
+       cerag verify ci-event --run ID --round N --status passed|failed [--pr REF] [--log FILE] [--events FILE]
        cerag verify corpus --out DIR [--reruns N] [--only NAME] [--live]
        cerag verify deps --package ECOSYSTEM:NAME[@VERSION] ... [--internal PREFIX,...]
        cerag verify disposition --fingerprint F --as true_positive|false_positive --by NAME";
@@ -18,7 +25,7 @@ fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1])
 }
 
-fn runner() -> Result<SandboxRunner, String> {
+pub(crate) fn runner() -> Result<SandboxRunner, String> {
     let driver = crate::sandbox_cmd::driver()?;
     Ok(SandboxRunner::new(
         Box::new(driver),
@@ -37,6 +44,10 @@ pub fn verify(args: &[&str]) -> ExitCode {
         ["corpus", rest @ ..] => run_corpus(rest),
         ["deps", rest @ ..] => run_deps(rest),
         ["disposition", rest @ ..] => disposition(rest),
+        ["attest-verify", rest @ ..] => crate::verify_attest::verify(rest),
+        ["judges", rest @ ..] => crate::verify_judges::run(rest),
+        ["ci-event", rest @ ..] => crate::verify_attest::ci_event(rest),
+        ["refeval", rest @ ..] => run_refeval(rest),
         _ => run(args),
     };
     match r {
@@ -66,23 +77,69 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         work: work.clone(),
         deps: Some(deps_policy(args)),
         dispositions: Some(dispositions_file()),
+        plan: None,
+        task: value(args, "--task").unwrap_or_default().to_string(),
+        scope_functions: value(args, "--scope-functions")
+            .map(|s| s.split(',').map(String::from).collect())
+            .unwrap_or_default(),
     };
-    let report = match value(args, "--registry").unwrap_or("live") {
+    let live;
+    let offline = cerag_verify::deps::Offline;
+    let registry: &dyn cerag_verify::deps::Registry = match value(args, "--registry").unwrap_or("live") {
         "live" => {
-            cerag_verify::gates::verify_with(&input, &mut runner()?, &crate::registry_live::Live::new()?)?
+            live = crate::registry_live::Live::new()?;
+            &live
         }
-        "offline" => cerag_verify::verify(&input, &mut runner()?)?,
+        "offline" => &offline,
         r => return Err(format!("--registry {r}: live or offline")),
     };
+    // The independent review model (G12), capped; it may block only with a measured precision.
+    let mut reviewer = None;
+    if args.contains(&"--review") {
+        let ledger = cerag_daemon::paths::home().join("verify").join("spend.jsonl");
+        let _ = std::fs::create_dir_all(ledger.parent().unwrap_or(Path::new(".")));
+        let limit: f64 = value(args, "--cap")
+            .unwrap_or("0.5")
+            .parse()
+            .map_err(|_| "--cap takes dollars")?;
+        let cap = std::sync::Arc::new(
+            cerag_models::gateway::SpendCap::new(limit, Some(ledger)).map_err(|e| e.to_string())?,
+        );
+        reviewer = Some(crate::verify_judges::chat(
+            value(args, "--reviewer-model").unwrap_or(crate::verify_judges::MODEL),
+            cap,
+        )?);
+    }
+    let reviewer_score = match value(args, "--reviewer-score") {
+        Some(f) => {
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?)
+                    .map_err(|e| e.to_string())?;
+            // The cases the gates passed: where the reviewer alone would decide.
+            serde_json::from_value(v["review"]["where_gates_passed"].clone()).ok()
+        }
+        None => None,
+    };
+    let services = cerag_verify::Services {
+        registry,
+        reviewer_model: reviewer.as_ref().map(|_| {
+            value(args, "--reviewer-model")
+                .unwrap_or(crate::verify_judges::MODEL)
+                .to_string()
+        }),
+        reviewer: reviewer
+            .as_mut()
+            .map(|c| c as &mut dyn cerag_verify::judges::Chat),
+        reviewer_score,
+    };
+    let patch_text = input.patch.clone();
+    let report = cerag_verify::verify_full(&input, &mut runner()?, services)?;
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let logs = out.join("logs");
     let _ = std::fs::remove_dir_all(&logs);
     let _ = std::fs::rename(work.join("logs"), &logs);
     let _ = std::fs::remove_dir_all(&work);
-    write(
-        &out.join("report.json"),
-        &serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
-    )?;
+    crate::verify_attest::finish(&out, &report, &patch_text, args)?;
     write(
         &out.join("findings.sarif"),
         &serde_json::to_string_pretty(&report.sarif()).map_err(|e| e.to_string())?,
@@ -245,5 +302,24 @@ fn run_deps(args: &[&str]) -> Result<ExitCode, String> {
             &serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?,
         )?;
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `cerag verify refeval --out DIR`: candidates against reference solutions, in the sandbox
+/// (EVAL-074, EVAL-075).
+fn run_refeval(args: &[&str]) -> Result<ExitCode, String> {
+    let out = PathBuf::from(value(args, "--out").ok_or(USAGE)?);
+    let work = scratch("refeval");
+    let (rows, s) = cerag_verify::refeval::run(&mut runner()?, &work)?;
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    write(
+        &out.join("refeval.json"),
+        &serde_json::to_string_pretty(&serde_json::json!({ "summary": s, "candidates": rows }))
+            .map_err(|e| e.to_string())?,
+    )?;
+    let md = cerag_verify::refeval::markdown(&rows, &s);
+    write(&out.join("refeval.md"), &md)?;
+    print!("{md}");
     Ok(ExitCode::SUCCESS)
 }

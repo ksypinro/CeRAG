@@ -374,7 +374,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-40
-    status: planned
+    status: implemented
+    test: crates/cerag-verify/tests/advanced.rs::coverage_adequacy_behaviour_review_and_uncertainty_are_reported
     abuse_cases: [AC-15]
 
   - id: C-44
@@ -383,7 +384,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-40
-    status: planned
+    status: implemented
+    test: crates/cerag-verify/src/attest.rs::attestations_sign_and_verify_and_any_change_invalidates_them
     abuse_cases: [AC-18]
 
   - id: C-45

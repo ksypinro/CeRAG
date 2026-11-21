@@ -1,0 +1,21 @@
+$ scripts/verify-attestation.sh attestation.intoto.json change.patch attestation.pub.pem report.json
+statement: verdict pass, base d081268ec8373fa8ea078be1ffb122d70dccd504, run verify-1795257745-d7d86da302b6, predicate https://cerag.dev/attestation/verification/v1
+valid: signature verified by OpenSSL 3.6.2 7 Apr 2026 (Library: OpenSSL 3.6.2 7 Apr 2026)
+exit 0
+
+$ scripts/verify-attestation.sh attestation.intoto.json changed.patch attestation.pub.pem
+INVALID: the patch is not this attestation's subject (sha256 d5964546eb71254f9fecc81223bd1664ef73c5d08974609e0b4c5d508d36c47e)
+exit 1
+
+$ scripts/verify-attestation.sh forged.intoto.json change.patch attestation.pub.pem
+statement: verdict pass_forged, base d081268ec8373fa8ea078be1ffb122d70dccd504, run verify-1795257745-d7d86da302b6, predicate https://cerag.dev/attestation/verification/v1
+INVALID: signature
+exit 1
+
+$ cerag verify attest-verify --attestation attestation.intoto.json --patch change.patch --report report.json
+valid: verdict "pass" on base "d081268ec8373fa8ea078be1ffb122d70dccd504", run "verify-1795257745-d7d86da302b6"
+exit 0
+
+$ cerag verify attest-verify --attestation attestation.intoto.json --patch changed.patch
+INVALID: the patch differs from the attested one: verify again
+exit 1

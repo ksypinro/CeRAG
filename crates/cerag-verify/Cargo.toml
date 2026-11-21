@@ -10,12 +10,14 @@ repository.workspace = true
 
 [dependencies]
 blake3.workspace = true
+cerag-authz.workspace = true
 cerag-buildenv.workspace = true
 cerag-classify.workspace = true
 cerag-core.workspace = true
 cerag-git.workspace = true
 cerag-parse.workspace = true
 cerag-sandbox.workspace = true
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

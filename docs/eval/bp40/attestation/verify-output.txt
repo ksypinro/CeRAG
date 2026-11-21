@@ -1,0 +1,17 @@
+attestation: /private/tmp/claude-501/-Users-samin-Documents-Splash/e104e71c-891d-4c89-839c-9f81470f9a17/scratchpad/e2e/out/attestation.intoto.json (key e64bb8e8f5a8687f1bd5a47b6f2fe9a1)
+verdict: Pass (elevated review)
+  G0 patch integrity        Passed (Blocking): 2 file(s); applies cleanly
+  G1 syntax and format      Passed (Blocking): 2 file(s) parsed
+  G2 build and type check   Skipped (Blocking): no build or type-check command in the base recipe; syntax is checked by G1
+  G3 lint                   Skipped (Blocking): no lint command in the base recipe
+  G4 existing tests         Passed (Blocking): 2 base test(s) replayed; 0 regression(s), 0 flaky
+  G5 new tests              Passed (Blocking): 2 test(s) fail on the base and pass with the patch
+  G6 test integrity         Passed (Blocking): 0 finding(s)
+  G7 static security        Passed (Blocking): 0 new finding(s) from cerag-rules, cerag-unicode, trivy
+  G9 dependencies           Passed (Blocking): no dependency changes
+  G8 secrets                Passed (Blocking): 0 possible secret(s)
+  G10 coverage and adequacy  Warning (Warning): 3/4 changed lines covered; adequacy 100%; 0 behavioural difference(s)
+  G11 scope and policy       Passed (Blocking): 0 protected path(s); a code owner's review is required
+  G12 independent review     Passed (Informational): no review model configured; a code owner's review is required
+  G13 report and attestation Passed (Blocking): uncertainty statement with 5 not-verified item(s); the attestation is signed over the report
+report: /private/tmp/claude-501/-Users-samin-Documents-Splash/e104e71c-891d-4c89-839c-9f81470f9a17/scratchpad/e2e/out/report.json

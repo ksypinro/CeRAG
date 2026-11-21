@@ -34,6 +34,24 @@ pub struct Input {
     pub deps: Option<crate::deps::Policy>,
     /// Recorded dispositions of security findings (JSON lines), if any.
     pub dispositions: Option<PathBuf>,
+    /// The plan's scope and limits (G11); defaults (400 lines, 20 files) when none.
+    pub plan: Option<crate::scope::Plan>,
+    /// The task, as the review model sees it.
+    pub task: String,
+    /// Functions the plan declares in scope (G10's differential check); the changed functions when empty.
+    pub scope_functions: Vec<String>,
+}
+
+/// Services the pipeline may use beyond the runner.
+pub struct Services<'r> {
+    /// The registry the dependency gate asks.
+    pub registry: &'r dyn crate::deps::Registry,
+    /// The independent review model, if any (G12).
+    pub reviewer: Option<&'r mut dyn crate::judges::Chat>,
+    /// Its model identifier.
+    pub reviewer_model: Option<String>,
+    /// Its measured score on the corpus; it may block only when precision meets the threshold.
+    pub reviewer_score: Option<crate::judges::Score>,
 }
 
 /// One test run.
@@ -101,9 +119,32 @@ pub struct Context<'r> {
     pub security_assessment: String,
     /// The bill-of-materials difference (VER-056).
     pub sbom: crate::deps::SbomDiff,
+    /// The plan's scope and limits.
+    pub plan: crate::scope::Plan,
+    /// The task.
+    pub task: String,
+    /// The patch text.
+    pub patch_text: String,
+    /// Base texts of source files in the tree.
+    pub existing: Vec<(String, String)>,
+    /// What the advanced gates found.
+    pub advanced: crate::advanced::Outcome,
+    /// The review model.
+    pub reviewer: Option<&'r mut dyn crate::judges::Chat>,
+    /// Its model identifier.
+    pub reviewer_model: Option<String>,
+    /// Its measured score.
+    pub reviewer_score: Option<crate::judges::Score>,
+    /// Results of the gates run so far.
+    pub results_so_far: Vec<GateResult>,
 }
 
 impl Context<'_> {
+    /// The status of a gate that already ran.
+    pub fn gate_status(&self, g: GateId) -> Option<Status> {
+        self.results_so_far.iter().find(|r| r.gate == g).map(|r| r.status)
+    }
+
     fn log(&self, name: &str, text: &str) -> String {
         let hash = blake3::hash(text.as_bytes()).to_hex()[..16].to_string();
         let p = self.logs.join(format!("{name}-{hash}.log"));
@@ -1458,6 +1499,30 @@ pub fn verify_with(
     runner: &mut dyn Runner,
     registry: &dyn crate::deps::Registry,
 ) -> Result<Report, String> {
+    verify_full(
+        input,
+        runner,
+        Services {
+            registry,
+            reviewer: None,
+            reviewer_model: None,
+            reviewer_score: None,
+        },
+    )
+}
+
+/// Verifies a patch with every service: registry and review model.
+pub fn verify_full<'r>(
+    input: &Input,
+    runner: &'r mut dyn Runner,
+    services: Services<'r>,
+) -> Result<Report, String> {
+    let Services {
+        registry,
+        reviewer,
+        reviewer_model,
+        reviewer_score,
+    } = services;
     let started = std::time::Instant::now();
     let patch = patch::parse(&input.patch);
     let logs = input.work.join("logs");
@@ -1546,6 +1611,23 @@ pub fn verify_with(
             .unwrap_or_default(),
         security_assessment: String::new(),
         sbom: crate::deps::SbomDiff::default(),
+        plan: input.plan.clone().unwrap_or(crate::scope::Plan {
+            paths: vec![],
+            max_changed_lines: 400,
+            max_changed_files: 20,
+            protected: vec![],
+        }),
+        task: input.task.clone(),
+        patch_text: input.patch.clone(),
+        existing: existing.clone(),
+        advanced: crate::advanced::Outcome {
+            scope_functions: input.scope_functions.clone(),
+            ..Default::default()
+        },
+        reviewer,
+        reviewer_model,
+        reviewer_score,
+        results_so_far: Vec::new(),
     };
     let gates: Vec<Box<dyn Gate>> = vec![
         Box::new(G0),
@@ -1558,8 +1640,11 @@ pub fn verify_with(
         Box::new(G7),
         Box::new(G9),
         Box::new(G8),
+        Box::new(crate::advanced::G10),
+        Box::new(crate::advanced::G11),
+        Box::new(crate::advanced::G12),
+        Box::new(crate::advanced::G13),
     ];
-    let mut results = Vec::new();
     for g in gates {
         let r = if g.applies(&ctx) {
             g.run(&mut ctx)
@@ -1573,8 +1658,9 @@ pub fn verify_with(
                 json!({}),
             )
         };
-        results.push(r);
+        ctx.results_so_far.push(r);
     }
+    let results = std::mem::take(&mut ctx.results_so_far);
     // Extras.
     let mut api = Vec::new();
     let mut blocks = Vec::new();
@@ -1667,6 +1753,7 @@ pub fn verify_with(
         duration_ms: started.elapsed().as_millis() as u64,
         security_assessment: ctx.security_assessment.clone(),
         sbom: ctx.sbom.clone(),
+        advanced: ctx.advanced.clone(),
     };
     ctx.trees.cleanup();
     let _ = Path::new("");

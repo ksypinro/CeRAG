@@ -1,4 +1,4 @@
-# Independent verification (BP-38)
+# Independent verification (BP-38 to BP-40)
 
 `cerag verify` checks any diff, whether it came from CERAG's agent, another agent or a person. It runs from fresh checkouts and uses configuration the diff cannot change. It catches tests that were weakened to pass. The code is in the crate `cerag-verify`.
 
@@ -6,8 +6,11 @@
 cerag verify --patch change.patch [--repo DIR] [--base REV] [--kind fix|feature|refactor] [--justification TEXT] [--out DIR]
 ```
 
-It writes three files to `--out`:
-- `report.json`, the report BP-40 will sign;
+It writes these files to `--out`:
+- `report.json`, the report;
+- `attestation.intoto.json`, the signed attestation, and `attestation.pub.pem`, the key that verifies it (BP-40);
+- `authorship.json`, the line-level authorship record (BP-40);
+- `check-run.json`, the attestation as a check payload for the host (BP-40);
 - `findings.sarif` (SARIF 2.1.0);
 - `tests.xml` (JUnit).
 
@@ -44,6 +47,10 @@ The default modes are from Section 14.3. A policy can change them.
 | G7 Static security | Two engines, new findings only (BP-39). CERAG's rules flag the agent-specific patterns in added code (below), and Trivy scans the base and patched trees for vulnerable dependencies, secrets, and IaC, container and CI misconfiguration. Also: Unicode hazards; findings de-duplicated across engines; recorded dispositions. | Blocking for high and critical |
 | G8 Secrets | The diff, the message and every run's log, through the secret scanner. Values are never repeated. | Blocking |
 | G9 Dependencies | New and changed dependencies from manifests, lockfiles and undeclared imports (BP-39). Checks: existence, typosquatting, internal-name confusion, age (30 days), a source repository, provenance, install scripts, OSV vulnerabilities, licences, and lockfile integrity. Every new dependency is flagged for a person. | Blocking |
+| G10 Coverage and adequacy | Changed-line coverage, mutation adequacy and differential behaviour (BP-40, below). | Warning |
+| G11 Scope and policy | Files outside the plan's items, the size limits (400 changed lines, 20 files) and protected paths (VER-072, VER-073). | Blocking for size; protected paths need elevated review |
+| G12 Independent review | The review model, when one is configured, and security validation for sensitive changes (VER-070, VER-103, SEC-089). A code owner's review is always required. | Informational until the reviewer's precision is measured |
+| G13 Report and attestation | The uncertainty statement. The attestation is signed over the finished report. | Blocking |
 
 If the build or tests cannot run, G2, G4 and G5 report **not verified by execution** (VER-025).
 
@@ -148,6 +155,59 @@ The report attaches the bill-of-materials difference (VER-056).
 - Near-duplicate added code, with a citation to the existing code (VER-014).
 - Distilled failures: the relevant lines, bounded, with the full log by reference (VER-107).
 - Where tests ran: the operating system, architecture and runtime versions (VER-027).
+
+## Coverage, adequacy and behaviour (G10)
+
+- **Changed-line coverage (VER-060 to VER-063).** The recipe's test command runs once more, instrumented: Python's `trace` module, V8 coverage for Node, and `-C instrument-coverage` with `llvm-cov` for Rust (needs `rustup component add llvm-tools`). Below 80% of the changed executable lines is a warning. Every uncovered line is listed and feeds the uncertainty statement. With no coverage tool for the test command, the gate says so and stays informational.
+- **Mutation adequacy (VER-101).** Up to 12 classic mutants (BP-35's fault operators) on the added lines of non-test files, each run against the test command on the patched tree. A surviving mutant goes to the equivalence judge: by default the execution judge, which runs both versions on generated inputs. Judged-equivalent mutants are set aside. Below 60% killed is a warning. Survivors are listed with a suggested test for a person to write. Tests are never added automatically.
+- **Differential behaviour (VER-100).** For changed Python modules, the same 60 generated calls per public function run on the base and the patched tree. A difference in a function outside the plan's scope (`--scope-functions`, or the changed functions when none are given) is a warning.
+
+## Scope (G11)
+
+`Input.plan` carries the plan's path globs and limits. Without a plan, the limits default to 400 lines and 20 files (CHG-084). Protected paths: CI and CERAG configuration, build scripts and container definitions, infrastructure, dependency manifests and lockfiles, ownership files, security policy, agent instruction files, and authentication, authorisation or cryptography code. Each needs elevated human review.
+
+## Review and security validation (G12)
+
+- **The review model (VER-070, VER-071).** It sees the task, the diff, the gate results and the changed files' previous content, never the author's reasoning. It answers with findings, each with a location, category, severity, confidence and evidence. `cerag verify --review` turns it on through the model gateway, with a spend cap.
+- **Judges are evaluated (VER-074, VER-108).** A judge may block only after it reaches 90% precision on at least 10 positive decisions on its labelled set (`--reviewer-score judges.json`). Until then its findings are warnings at most.
+- **Sensitive changes (VER-103, SEC-089).** A change that touches authentication, authorisation, cryptography, parsing or deserialisation is listed with how it was validated: static analysis (G7), dynamic analysis with sanitisers (not run: no sanitiser toolchain), fuzzing (whether a harness exists), and the model's judgement. It always needs a person's security review.
+
+## The uncertainty statement (G13, VER-080 to VER-083)
+
+Every report has an `advanced.not_verified` list. Each statement is labelled verified by execution, verified by static analysis, reviewed only, or not verified. It is derived mechanically where possible:
+- gate outcomes;
+- the platform tests ran on;
+- uncovered changed lines;
+- conditional compilation, feature flags, mocks, concurrency and loops in added lines;
+- migrations and configuration files;
+- possible call sites of changed exported symbols that the patch did not touch (found by text, so they are inferred edges).
+
+## Attestation and authorship (VER-090 to VER-092, VER-106)
+
+- **Attestation.** An in-toto Statement v1 (predicate `https://cerag.dev/attestation/verification/v1`) in a DSSE envelope, signed with Ed25519. The subject is the patch's SHA-256, so any change to the patch invalidates it (VER-092). The predicate has the base commit, the verdict and gate results, tool and runtime versions, the environment and seeds, the generation and run ids, the model identifiers, the authorship record's digest and the report's digest. The key is `$CERAG_HOME/keys/attestation.pk8` (created owner-only).
+- **Independent verification.** No CERAG code is needed: `scripts/verify-attestation.sh ATTESTATION PATCH KEY [REPORT]` uses OpenSSL 3 and Python's standard library. `cerag verify attest-verify` does the same check.
+- **Check run (VER-091).** `check-run.json` is the attestation as a check payload, ready for the host to attach so branch protection can require it. CERAG does not post it.
+- **Authorship (VER-106).** `authorship.json` (`cerag-authorship/v1`) attributes each added line range to an agent (with model and run) or a person. Lines match the agent's own patch (`--agent-patch`), or all lines are the agent's with `--all-agent`. `--note-commit REV` also stores the record as a Git note under `refs/notes/cerag-authorship`.
+
+## Outer-loop CI events (VER-110)
+
+```bash
+cerag verify ci-event --run ID --round N --status passed|failed [--pr REF] [--log FILE]
+```
+
+This returns a host CI result to the run as an event in `$CERAG_HOME/verify/ci-events.jsonl`. A failure carries a distilled excerpt of the log. A run gets at most two rounds (CHG-094): a failure in round 1 is `retry`, and a failure in round 2 is `escalate` (exit code 3).
+
+## Judges and reference evaluation
+
+```bash
+cerag verify judges --out DIR [--model ID | --no-model] [--cap USD] [--ledger FILE]
+cerag verify refeval --out DIR
+```
+
+- `judges` scores each judge on its labelled set and writes precision and recall. The execution and model equivalence judges are scored on 22 hand-labelled mutants. The review model is scored on the seeded corpus: case-level precision and recall, and false findings per clean change (EVAL-033).
+- `refeval` runs candidate solutions against reference solutions with visible and hidden security tests. It reports the plausible-but-different rate (EVAL-074) and the gap between functional and secure (EVAL-075).
+
+Results are in `docs/eval/bp40/`.
 
 ## Seeded-defect corpus
 

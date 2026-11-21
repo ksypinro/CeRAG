@@ -64,6 +64,9 @@ fn verification_uses_the_base_configuration_fresh_trees_and_blocks_secrets() {
         work: work.path().into(),
         deps: None,
         dispositions: None,
+        plan: None,
+        task: String::new(),
+        scope_functions: vec![],
     };
     let r = cerag_verify::verify(&input, &mut HostRunner).unwrap();
     assert_eq!(r.verdict, Verdict::Fail);
