@@ -51,8 +51,71 @@ fn docker() -> std::process::Command {
     c
 }
 
+/// How long a `docker` command may take before the daemon is taken to be hung.
+const DOCKER_DEADLINE: Duration = Duration::from_secs(120);
+
+/// Runs a command with piped output and optional input, killing it after `deadline`, so that a
+/// hung Docker daemon fails the call instead of hanging the caller.
+fn output_within(
+    mut c: std::process::Command,
+    stdin: Option<&[u8]>,
+    deadline: Duration,
+) -> Result<std::process::Output> {
+    c.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = io("docker", c.spawn())?;
+    if let (Some(mut si), Some(data)) = (child.stdin.take(), stdin) {
+        let data = data.to_vec();
+        std::thread::spawn(move || {
+            let _ = si.write_all(&data);
+        });
+    }
+    let (mut so, mut se) = (child.stdout.take(), child.stderr.take());
+    let t_out = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = so.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = se.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let start = Instant::now();
+    let status = loop {
+        if let Some(st) = io("docker", child.try_wait())? {
+            break st;
+        }
+        if start.elapsed() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::Unavailable(format!(
+                "docker did not answer within {}s",
+                deadline.as_secs()
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: t_out.join().unwrap_or_default(),
+        stderr: t_err.join().unwrap_or_default(),
+    })
+}
+
 fn run(args: &[&str]) -> Result<String> {
-    let o = io("docker", docker().args(args).output())?;
+    let mut c = docker();
+    c.args(args);
+    let o = output_within(c, None, DOCKER_DEADLINE)?;
     if !o.status.success() {
         return Err(Error::Invalid(format!(
             "docker {}: {}",
@@ -424,19 +487,8 @@ impl ContainerSandbox {
 
     fn exec_raw(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<std::process::Output> {
         let mut c = docker();
-        c.args(["exec", "-i", "-u", USER, &self.cid])
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = io("docker exec", c.spawn())?;
-        if let Some(mut si) = child.stdin.take() {
-            let data = stdin.map(<[u8]>::to_vec).unwrap_or_default();
-            std::thread::spawn(move || {
-                let _ = si.write_all(&data);
-            });
-        }
-        io("docker exec", child.wait_with_output())
+        c.args(["exec", "-i", "-u", USER, &self.cid]).args(args);
+        output_within(c, Some(stdin.unwrap_or_default()), DOCKER_DEADLINE * 3)
     }
 
     /// Copies a host directory's contents into a container directory, owned by the sandbox user.

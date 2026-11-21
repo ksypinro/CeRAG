@@ -21,13 +21,37 @@ fn image() -> Option<String> {
     if std::env::var("CERAG_TEST_DOCKER").as_deref() == Ok("0") {
         return None;
     }
-    let o = std::process::Command::new("docker")
-        .args(["image", "inspect", NODE, "--format", "{{index .RepoDigests 0}}"])
-        .output()
-        .ok()?;
-    o.status
-        .success()
-        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    // Once per test binary; a daemon that does not answer within 15 s counts as unavailable, so a
+    // hung Docker skips the suite instead of hanging it.
+    static PROBE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            let mut c = std::process::Command::new("docker")
+                .args(["image", "inspect", NODE, "--format", "{{index .RepoDigests 0}}"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()?;
+            let start = Instant::now();
+            loop {
+                match c.try_wait().ok()? {
+                    Some(st) if st.success() => {
+                        let mut out = String::new();
+                        c.stdout.take()?.read_to_string(&mut out).ok()?;
+                        return Some(out.trim().to_string());
+                    }
+                    Some(_) => return None,
+                    None if start.elapsed() > Duration::from_secs(15) => {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                        eprintln!("skipped: Docker did not answer within 15 s");
+                        return None;
+                    }
+                    None => std::thread::sleep(Duration::from_millis(50)),
+                }
+            }
+        })
+        .clone()
 }
 
 macro_rules! need_docker {
