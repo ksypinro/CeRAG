@@ -13,6 +13,7 @@ name = "cerag"
 path = "src/main.rs"
 
 [dependencies]
+cerag-agent.workspace = true
 blake3.workspace = true
 cerag-buildenv.workspace = true
 cerag-api.workspace = true
@@ -33,6 +34,7 @@ cerag-models.workspace = true
 cerag-link.workspace = true
 cerag-mcp.workspace = true
 cerag-parse.workspace = true
+cerag-policy.workspace = true
 cerag-sandbox.workspace = true
 cerag-telemetry.workspace = true
 cerag-tools.workspace = true

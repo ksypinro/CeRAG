@@ -198,6 +198,7 @@ pub fn step(sb: &mut dyn Sandbox, name: &str, cmd: &Command, limits: &Limits) ->
         net: net_name(cmd.net),
         code: r.code,
         killed: r.killed.map(|k| match k {
+            Killed::Cancelled => "cancelled".to_string(),
             Killed::Wall => "wall".to_string(),
             Killed::Memory => "memory".to_string(),
             Killed::Output => "output".to_string(),

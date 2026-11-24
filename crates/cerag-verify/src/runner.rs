@@ -31,6 +31,11 @@ pub const SEEDS: &[(&str, &str)] = &[
 
 /// Runs commands.
 pub trait Runner {
+    /// Checks whether continuing the verification is still permitted.
+    fn check_active(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Runs a shell command in a tree, with the network closed.
     fn run(&mut self, tree: &Path, script: &str) -> Result<Output, String>;
     /// What runs commands, for the report.
@@ -90,8 +95,33 @@ impl SandboxRunner {
     }
 }
 
-impl Runner for SandboxRunner {
-    fn run(&mut self, tree: &Path, script: &str) -> Result<Output, String> {
+impl SandboxRunner {
+    /// Runs with a tighter deadline and an opt-in cancellation predicate.
+    pub fn run_controlled(
+        &mut self,
+        tree: &Path,
+        script: &str,
+        wall: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Output, String> {
+        let limits = Limits {
+            wall: self.limits.wall.min(wall),
+            ..self.limits
+        };
+        self.execute(tree, script, |sb, cmd| {
+            sb.exec_controlled(cmd, &limits, cancelled)
+        })
+    }
+
+    fn execute(
+        &self,
+        tree: &Path,
+        script: &str,
+        exec: impl FnOnce(
+            &mut dyn cerag_sandbox::Sandbox,
+            &Command,
+        ) -> cerag_sandbox::Result<cerag_sandbox::ExecResult>,
+    ) -> Result<Output, String> {
         let mut spec = SandboxSpec::new(tree);
         spec.read_allow = self.read_allow.clone();
         spec.canaries = false;
@@ -105,7 +135,7 @@ impl Runner for SandboxRunner {
         {
             c = c.env(k, v);
         }
-        let r = sb.exec(&c, &self.limits).map_err(|e| e.to_string())?;
+        let r = exec(&mut *sb, &c).map_err(|e| e.to_string())?;
         Ok(Output {
             code: r.code,
             text: format!("{}\n{}", r.stdout.text, r.stderr.text),
@@ -113,7 +143,12 @@ impl Runner for SandboxRunner {
             killed: r.killed.is_some(),
         })
     }
+}
 
+impl Runner for SandboxRunner {
+    fn run(&mut self, tree: &Path, script: &str) -> Result<Output, String> {
+        self.execute(tree, script, |sb, cmd| sb.exec(cmd, &self.limits))
+    }
     fn describe(&self) -> String {
         format!("{} sandbox, network closed, a new sandbox per command", self.name)
     }

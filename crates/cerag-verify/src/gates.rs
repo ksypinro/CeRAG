@@ -97,7 +97,7 @@ impl Run {
 
     /// Did the command run tests at all?
     pub fn ran_tests(&self) -> bool {
-        !self.tests.is_empty() || self.counts.is_some_and(|c| c.ran() > 0)
+        !self.output.killed && (!self.tests.is_empty() || self.counts.is_some_and(|c| c.ran() > 0))
     }
 }
 
@@ -198,6 +198,7 @@ impl Context<'_> {
             tree: variant.name().into(),
             command: script.into(),
             code: run.output.code,
+            killed: run.output.killed,
             wall_ms: run.output.wall_ms,
             counts: run.counts,
             tests: run.tests.clone(),
@@ -845,7 +846,18 @@ impl Gate for G4 {
             }
         };
         let replay = match ctx.run(Variant::Replay, &cmd, "tests") {
-            Ok(r) => r,
+            Ok(r) if !r.output.killed => r,
+            Ok(r) => {
+                let evidence = ctx.distill(&r);
+                return result(
+                    ctx,
+                    GateId::G4,
+                    Status::NotVerified,
+                    "not verified by execution: the replay command was killed",
+                    vec![],
+                    json!({"distilled":evidence}),
+                );
+            }
             Err(e) => {
                 return result(
                     ctx,
@@ -1619,6 +1631,7 @@ pub fn verify_full<'r>(
         reviewer_model,
         reviewer_score,
     } = services;
+    runner.check_active()?;
     let started = std::time::Instant::now();
     let patch = patch::parse(&input.patch);
     let logs = input.work.join("logs");
@@ -1748,6 +1761,7 @@ pub fn verify_full<'r>(
         Box::new(crate::advanced::G13),
     ];
     for g in gates {
+        ctx.runner.check_active()?;
         if input.only.as_ref().is_some_and(|o| !o.contains(&g.id())) {
             let r = result(&ctx, g.id(), Status::Skipped, "not selected", vec![], json!({}));
             ctx.results_so_far.push(r);

@@ -271,18 +271,7 @@ impl Session {
                 let m = w
                     .create(&self.repo, s(a, "rev").unwrap_or("HEAD"))
                     .map_err(|e| fail("invalid_params", e))?;
-                // The formatter comes from the base's recipe, fixed now, before any edit (VER-002).
-                let recipe = cerag_buildenv::detect::detect(&m.dir).recipe;
-                let commands: BTreeMap<String, String> = recipe
-                    .commands
-                    .iter()
-                    .map(|(f, c)| (f.name().to_string(), c.clone()))
-                    .collect();
-                std::fs::write(
-                    w.root.join(format!("{}.recipe.json", m.id)),
-                    serde_json::to_string(&commands).unwrap_or_default(),
-                )
-                .map_err(|e| fail("internal", e.to_string()))?;
+                let commands = self.record_recipe(&m)?;
                 let overlay = self.refresh(&m);
                 Ok(
                     json!({"workspace": m.id, "base": m.base, "dir": m.dir, "recipe": commands, "overlay": overlay}),
@@ -348,8 +337,93 @@ impl Session {
         }
     }
 
+    /// Allocates one stable workspace in a managed session's private home.
+    pub fn create_managed(&self, id: &str, base: &str) -> Result<Meta, Failure> {
+        let meta = self
+            .workspaces
+            .create_named(&self.repo, base, id)
+            .map_err(|e| fail("internal", e))?;
+        // A resumed workspace can already contain edits. Keep its original recipe.
+        if !self.managed_recipe_path(&meta).exists() {
+            self.store_managed_recipe(&meta, &meta.dir)?;
+        }
+        Ok(meta)
+    }
+
+    fn managed_recipe_path(&self, meta: &Meta) -> PathBuf {
+        self.workspaces
+            .root
+            .join(format!("{}-{}.recipe.json", meta.id, meta.base))
+    }
+
+    /// Pins the formatter and named actions from a clean checkout of the managed base.
+    pub fn store_managed_recipe(&self, meta: &Meta, clean_base: &Path) -> Result<(), Failure> {
+        let commands = Self::recipe_commands(clean_base);
+        let file = self.managed_recipe_path(meta);
+        let temp = file.with_extension("tmp");
+        let output = std::fs::File::create(&temp).map_err(|e| fail("internal", e.to_string()))?;
+        serde_json::to_writer(&output, &commands).map_err(|e| fail("internal", e.to_string()))?;
+        output.sync_all().map_err(|e| fail("internal", e.to_string()))?;
+        std::fs::rename(temp, file).map_err(|e| fail("internal", e.to_string()))?;
+        std::fs::File::open(&self.workspaces.root)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|e| fail("internal", e.to_string()))
+    }
+
+    fn recipe_commands(dir: &Path) -> BTreeMap<String, String> {
+        cerag_buildenv::detect::detect(dir)
+            .recipe
+            .commands
+            .iter()
+            .map(|(field, command)| (field.name().to_string(), command.clone()))
+            .collect()
+    }
+
+    fn record_recipe(&self, m: &Meta) -> Result<BTreeMap<String, String>, Failure> {
+        let w = &self.workspaces;
+        // The formatter comes from the base's recipe, fixed now, before any edit (VER-002).
+        let commands = Self::recipe_commands(&m.dir);
+        std::fs::write(
+            w.root.join(format!("{}.recipe.json", m.id)),
+            serde_json::to_string(&commands).unwrap_or_default(),
+        )
+        .map_err(|e| fail("internal", e.to_string()))?;
+        Ok(commands)
+    }
+
+    /// Runs the pinned formatter on the managed workspace's changed source files.
+    pub fn format_managed(&mut self, meta: &Meta) -> Result<Option<cerag_verify::runner::Output>, Failure> {
+        let changed = self.workspaces.status(meta).map_err(|e| fail("internal", e))?;
+        let files = changed
+            .into_iter()
+            .filter(|(kind, _)| kind != "D")
+            .map(|(_, path)| path)
+            .collect::<Vec<_>>();
+        for path in &files {
+            guard::check(&meta.dir, path, None).map_err(|e| fail("refused", e.to_string()))?;
+        }
+        self.formatter(meta, &files)
+            .map(|(cmd, _)| self.runner.run(&meta.dir, &cmd).map_err(|e| fail("internal", e)))
+            .transpose()
+    }
+
+    /// Runs independent verification with controller-supplied scope and scratch space.
+    pub fn verify_input(
+        &mut self,
+        input: &cerag_verify::gates::Input,
+    ) -> Result<cerag_verify::report::Report, Failure> {
+        let services = cerag_verify::Services {
+            registry: &*self.registry,
+            reviewer: None,
+            reviewer_model: None,
+            reviewer_score: None,
+        };
+        cerag_verify::verify_full(input, &mut *self.runner, services).map_err(|e| fail("internal", e))
+    }
+
     fn recipe(&self, m: &Meta) -> BTreeMap<String, String> {
-        std::fs::read_to_string(self.workspaces.root.join(format!("{}.recipe.json", m.id)))
+        std::fs::read_to_string(self.managed_recipe_path(m))
+            .or_else(|_| std::fs::read_to_string(self.workspaces.root.join(format!("{}.recipe.json", m.id))))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default()
@@ -501,6 +575,33 @@ impl Session {
 
     fn run(&mut self, a: &Value) -> Result<Value, Failure> {
         let m = self.ws(a)?;
+        self.run_in(&m, a)
+    }
+
+    /// Runs the pinned targeted-test action for controller-selected repository paths.
+    pub fn run_targeted(&mut self, m: &Meta, paths: &[String]) -> Result<Option<Value>, Failure> {
+        let recipe = self.recipe(m);
+        if paths.is_empty()
+            || !recipe
+                .get("test_targeted")
+                .is_some_and(|cmd| cmd.contains("{files}"))
+        {
+            return Ok(None);
+        }
+        for path in paths {
+            guard::check(&m.dir, path, None)
+                .or_else(|refusal| match refusal {
+                    guard::Refusal::Path(_) | guard::Refusal::Symlink(_) => Err(refusal),
+                    _ => Ok(()),
+                })
+                .map_err(|error| fail("refused", error.to_string()))?;
+        }
+        let files = paths.iter().map(|path| format!("./{path}")).collect::<Vec<_>>();
+        self.run_in(m, &json!({"action":"test_targeted","files":files}))
+            .map(Some)
+    }
+
+    fn run_in(&mut self, m: &Meta, a: &Value) -> Result<Value, Failure> {
         let files: Vec<String> = a
             .get("files")
             .and_then(Value::as_array)
@@ -521,7 +622,7 @@ impl Session {
                     ));
                 }
                 let cmd = self
-                    .recipe(&m)
+                    .recipe(m)
                     .get(act)
                     .cloned()
                     .ok_or_else(|| fail("not_found", format!("the recipe has no `{act}` command")))?;
@@ -544,7 +645,7 @@ impl Session {
             .runner
             .run(&m.dir, &script)
             .map_err(|e| fail("internal", e))?;
-        let overlay = self.refresh(&m);
+        let overlay = self.refresh(m);
         Ok(
             json!({"workspace": m.id, "command": script, "code": r.code, "killed": r.killed, "wall_ms": r.wall_ms, "result": capped(&r.text), "runner": self.runner.describe(), "overlay": overlay}),
         )
@@ -583,14 +684,7 @@ impl Session {
             origin: cerag_verify::gates::Origin::Agent,
             only,
         };
-        let services = cerag_verify::Services {
-            registry: &*self.registry,
-            reviewer: None,
-            reviewer_model: None,
-            reviewer_score: None,
-        };
-        let r =
-            cerag_verify::verify_full(&input, &mut *self.runner, services).map_err(|e| fail("internal", e));
+        let r = self.verify_input(&input);
         let _ = std::fs::remove_dir_all(&work);
         Ok((r?, patch))
     }

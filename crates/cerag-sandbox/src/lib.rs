@@ -248,6 +248,8 @@ impl Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Killed {
+    /// Cancelled by the run controller.
+    Cancelled,
     /// Wall-clock limit.
     Wall,
     /// Memory limit (the parent's watch).
@@ -316,6 +318,17 @@ pub trait SandboxDriver: Send + Sync {
 pub trait Sandbox {
     /// Runs a command under limits.
     fn exec(&mut self, cmd: &Command, limits: &Limits) -> Result<ExecResult>;
+    /// Runs with a controller stop predicate. Backends without a cancellable wait refuse it.
+    fn exec_controlled(
+        &mut self,
+        _cmd: &Command,
+        _limits: &Limits,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> Result<ExecResult> {
+        Err(Error::Invalid(
+            "backend does not support managed execution".into(),
+        ))
+    }
     /// Copies a host file or directory into the workspace (`to` is relative to the workspace).
     fn copy_in(&mut self, from: &Path, to: &Path) -> Result<()>;
     /// Copies a workspace file or directory (`from`, relative) out to the host. Symbolic links

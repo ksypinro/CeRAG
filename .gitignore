@@ -14,3 +14,4 @@ deploy/compose/certs/
 eval/data/
 # Local secrets (the OpenRouter key for evaluation runs)
 .env.local
+.axp/

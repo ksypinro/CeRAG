@@ -229,6 +229,16 @@ dependencies = [
 [[package]]
 name = "cerag-agent"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-core",
+ "cerag-policy",
+ "rustix",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
+]
 
 [[package]]
 name = "cerag-api"
@@ -336,6 +346,7 @@ name = "cerag-cli"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cerag-agent",
  "cerag-api",
  "cerag-authz",
  "cerag-buildenv",
@@ -354,6 +365,7 @@ dependencies = [
  "cerag-mcp",
  "cerag-models",
  "cerag-parse",
+ "cerag-policy",
  "cerag-sandbox",
  "cerag-server",
  "cerag-telemetry",
@@ -571,6 +583,9 @@ dependencies = [
 [[package]]
 name = "cerag-policy"
 version = "0.1.0"
+dependencies = [
+ "cerag-core",
+]
 
 [[package]]
 name = "cerag-projects"

@@ -226,7 +226,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-43
-    status: planned
+    status: implemented
+    test: crates/cerag-agent/tests/controls.rs::c26_delegation_can_only_reduce_authority
     abuse_cases: [AC-17]
 
   - id: C-27
@@ -423,7 +424,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-43
-    status: planned
+    status: implemented
+    test: crates/cerag-agent/tests/controls.rs::c48_control_plane_enforces_budgets_and_stops
     abuse_cases: [AC-17]
 
   - id: C-49

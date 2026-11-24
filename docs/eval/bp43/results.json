@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "toolchain": "Rust 1.99",
+  "fixtures": "Disposable Git repositories, recorded replies, local CI events, and a verifier runner with an injected kill",
+  "network_downloads": false,
+  "paid_calls": 0,
+  "checks": [
+    {"name": "C-26 capability inheritance", "result": "passed", "test": "c26_delegation_can_only_reduce_authority"},
+    {"name": "C-48 budget and loop admission", "result": "passed", "test": "c48_control_plane_enforces_budgets_and_stops"},
+    {"name": "Injected verifier kill", "result": "passed", "test": "killed_execution_is_not_reported_as_full_test_coverage"},
+    {"name": "Failing verifier fixture, cancel and resume", "result": "passed", "test": "cancel_resume_and_failing_verifier_do_not_authorize_proposal"},
+    {"name": "Two CI reservations across restart", "result": "passed", "test": "exactly_two_candidate_bound_rounds_survive_restart"},
+    {"name": "CLI checkpoint restore and static reporting", "result": "passed", "test": "external_mode_restores_the_checkpoint_and_reports_static_only"},
+    {"name": "CLI recorded model", "result": "passed", "test": "recorded_mode_and_external_mode_share_the_static_handoff"},
+    {"name": "Explicit rebase of the same workspace", "result": "passed", "test": "an_explicit_rebase_keeps_the_run_workspace_and_invalidates_earlier_checks"},
+    {"name": "Security control registry", "result": "passed", "test": "control_registry_is_consistent"},
+    {"name": "Native local in-flight cancellation", "result": "passed", "test": "managed_cancellation_terminates_a_running_local_command", "detail": "Passed as part of 182 tests on a host that permits the sandbox launcher."},
+    {"name": "All touched crate suites", "result": "passed", "detail": "182 tests passed on a host that permits the sandbox launcher, including managed_cancellation_terminates_a_running_local_command."}
+  ]
+}

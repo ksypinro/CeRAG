@@ -553,6 +553,18 @@ impl LocalSandbox {
 
 impl Sandbox for LocalSandbox {
     fn exec(&mut self, cmd: &Command, limits: &Limits) -> Result<ExecResult> {
+        self.exec_controlled(cmd, limits, &|| false)
+    }
+
+    fn exec_controlled(
+        &mut self,
+        cmd: &Command,
+        limits: &Limits,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<ExecResult> {
+        if cancelled() {
+            return Err(Error::Invalid("cancelled before starting command".into()));
+        }
         if cmd.argv.is_empty() {
             return Err(Error::Invalid("empty command".into()));
         }
@@ -637,7 +649,9 @@ impl Sandbox for LocalSandbox {
                 self.sweep(Some(pgid));
             }
             if status.is_none() && killed.is_none() {
-                if start.elapsed() > wall {
+                if cancelled() {
+                    killed = Some(Killed::Cancelled);
+                } else if start.elapsed() > wall {
                     killed = Some(Killed::Wall);
                 } else if out[0].bytes() + out[1].bytes() > kill_at {
                     killed = Some(Killed::Output);
