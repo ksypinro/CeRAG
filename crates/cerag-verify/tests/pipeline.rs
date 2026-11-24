@@ -121,3 +121,56 @@ fn verification_uses_the_base_configuration_fresh_trees_and_blocks_secrets() {
         "the author gets the distilled failure"
     );
 }
+
+#[test]
+fn killed_execution_is_not_reported_as_full_test_coverage() {
+    use cerag_verify::runner::{Output, Runner};
+    use cerag_verify::uncertainty::Label;
+
+    struct KilledRunner;
+    impl Runner for KilledRunner {
+        fn run(&mut self, _: &Path, _: &str) -> Result<Output, String> {
+            Ok(Output {
+                text: "fixture runner killed".into(),
+                killed: true,
+                ..Output::default()
+            })
+        }
+        fn describe(&self) -> String {
+            "injected kill".into()
+        }
+    }
+    let repo = tempfile::tempdir().unwrap();
+    fixture(Lang::Python, repo.path());
+    let source = repo.path().join("mathx.py");
+    let old = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(source, format!("{old}\n# fixture change\n")).unwrap();
+    let patch = git(repo.path(), &["diff", "HEAD"]);
+    let work = tempfile::tempdir().unwrap();
+    let input = Input {
+        repo: repo.path().into(),
+        base: "HEAD".into(),
+        patch,
+        kind: Kind::Feature,
+        justification: None,
+        policy: None,
+        work: work.path().into(),
+        deps: None,
+        dispositions: None,
+        plan: None,
+        task: "fixture".into(),
+        scope_functions: vec![],
+        now: None,
+        origin: Default::default(),
+        only: Some(vec![GateId::G0, GateId::G4, GateId::G13]),
+    };
+    let report = cerag_verify::verify(&input, &mut KilledRunner).unwrap();
+    assert_eq!(report.verdict, Verdict::NotVerified);
+    assert!(
+        report
+            .advanced
+            .not_verified
+            .iter()
+            .any(|record| record.area == "tests" && record.label == Label::NotVerified)
+    );
+}

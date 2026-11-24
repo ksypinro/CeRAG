@@ -74,6 +74,18 @@ impl Workspaces {
 
     /// Creates a workspace of `repo` at `rev`.
     pub fn create(&self, repo: &Path, rev: &str) -> Result<Meta, String> {
+        self.create_inner(repo, rev, None)
+    }
+
+    /// Creates or recovers the managed workspace with the controller's stable ID.
+    pub fn create_named(&self, repo: &Path, rev: &str, id: &str) -> Result<Meta, String> {
+        if !Self::valid_id(id) {
+            return Err("invalid managed workspace id".into());
+        }
+        self.create_inner(repo, rev, Some(id))
+    }
+
+    fn create_inner(&self, repo: &Path, rev: &str, named: Option<&str>) -> Result<Meta, String> {
         let repo = repo
             .canonicalize()
             .map_err(|e| format!("{}: {e}", repo.display()))?;
@@ -101,19 +113,34 @@ impl Workspaces {
             )
             .to_hex()[..12]
         );
+        let id = named.unwrap_or(&id).to_owned();
+        if named.is_some() && self.meta_path(&id).exists() {
+            let meta = self.get(&id)?;
+            if meta.base != base || meta.repo != repo {
+                return Err("managed workspace identity changed".into());
+            }
+            return Ok(meta);
+        }
         let dir = self.root.join(&id);
-        git(
-            &repo,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                "--quiet",
-                &dir.display().to_string(),
-                &base,
-            ],
-            &[],
-        )?;
+        if named.is_some() && dir.exists() {
+            let head = git(&dir, &["rev-parse", "HEAD"], &[])?;
+            if !dir.join(".git").is_file() || head.trim() != base {
+                return Err("interrupted workspace does not match its pinned base".into());
+            }
+        } else {
+            git(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "--detach",
+                    "--quiet",
+                    &dir.display().to_string(),
+                    &base,
+                ],
+                &[],
+            )?;
+        }
         let m = Meta {
             id: id.clone(),
             repo,
@@ -122,7 +149,18 @@ impl Workspaces {
             created: now(),
             snapshots: Vec::new(),
         };
-        self.save(&m)?;
+        if named.is_some() {
+            let tmp = self.root.join(format!("{}.metadata.tmp", m.id));
+            let file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+            serde_json::to_writer(&file, &m).map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+            std::fs::rename(tmp, self.meta_path(&m.id)).map_err(|e| e.to_string())?;
+            std::fs::File::open(&self.root)
+                .and_then(|file| file.sync_all())
+                .map_err(|e| e.to_string())?;
+        } else {
+            self.save(&m)?;
+        }
         Ok(m)
     }
 
@@ -229,10 +267,22 @@ impl Workspaces {
             }
             None => None,
         };
+        self.restore_inner(m, patch.as_deref(), false)
+    }
+
+    /// Resets a private managed workspace to its base and reapplies a checkpoint file.
+    pub fn restore_checkpoint(&self, m: &Meta, patch: Option<&Path>) -> Result<(), String> {
+        if let Some(patch) = patch {
+            std::fs::metadata(patch).map_err(|e| e.to_string())?;
+        }
+        self.locked(&m.id, || self.restore_inner(m, patch, true))?
+    }
+
+    fn restore_inner(&self, m: &Meta, patch: Option<&Path>, managed: bool) -> Result<(), String> {
         git(&m.dir, &["reset", "--quiet", "--hard", &m.base], &[])?;
-        git(&m.dir, &["clean", "-fdq"], &[])?;
+        git(&m.dir, &["clean", if managed { "-fdxq" } else { "-fdq" }], &[])?;
         if let Some(p) = patch
-            && std::fs::metadata(&p).is_ok_and(|x| x.len() > 0)
+            && std::fs::metadata(p).is_ok_and(|x| x.len() > 0)
         {
             git(
                 &m.dir,

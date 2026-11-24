@@ -60,6 +60,11 @@ pub fn write(args: &[&str]) -> ExitCode {
 fn call(tool: &str, rest: &[&str]) -> Result<ExitCode, String> {
     let json_arg = rest.iter().find(|a| a.starts_with('{')).copied().unwrap_or("{}");
     let args: Value = serde_json::from_str(json_arg).map_err(|e| format!("arguments: {e}"))?;
+    if let Some(id) = value(rest, "--run") {
+        let value = crate::run_cmd::external_call(id, tool, args)?;
+        println!("{value:#}");
+        return Ok(ExitCode::SUCCESS);
+    }
     let repo = PathBuf::from(value(rest, "--repo").unwrap_or("."));
     let mut s = session(&repo)?;
     match s.call(tool, &args) {

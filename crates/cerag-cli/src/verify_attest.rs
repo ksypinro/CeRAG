@@ -18,8 +18,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Rounds of host CI a run may trigger (CHG-094).
-pub(crate) const CI_ROUNDS: u32 = 2;
+use cerag_agent::ci::{CI_ROUNDS, valid_round};
 
 fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1])
@@ -177,6 +176,9 @@ pub(crate) fn ci_event(args: &[&str]) -> Result<ExitCode, String> {
         return Err(usage.into());
     };
     let round: u32 = round.parse().map_err(|_| "--round takes a number")?;
+    if !valid_round(round) {
+        return Err(format!("CI round must be between 1 and {CI_ROUNDS}"));
+    }
     if !matches!(status, "passed" | "failed") {
         return Err(usage.into());
     }

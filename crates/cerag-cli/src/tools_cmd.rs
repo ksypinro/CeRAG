@@ -556,6 +556,9 @@ pub fn list(argv: &[&str]) -> ExitCode {
 /// on the machine shares one index and one set of caches. `--no-daemon` (or `CERAG_NO_DAEMON=1`)
 /// serves from this process; so does a daemon that cannot start, with a note on standard error.
 pub fn mcp(argv: &[&str]) -> ExitCode {
+    if let ["--write", "--run", id] | ["--run", id, "--write"] = argv {
+        return crate::run_cmd::mcp_external(id);
+    }
     let p = match parse(argv, &[]) {
         Ok(p) if p.positional.is_empty() => p,
         Ok(p) => return fail(format!("unexpected argument `{}`", p.positional[0])),

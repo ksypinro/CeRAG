@@ -20,6 +20,9 @@ pub struct RunRecord {
     pub command: String,
     /// Exit code.
     pub code: Option<i32>,
+    /// Whether the runner terminated the command before it finished.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub killed: bool,
     /// Wall-clock time, milliseconds.
     pub wall_ms: u64,
     /// Counts.

@@ -30,6 +30,7 @@ mod models_cmd;
 mod notes_cmd;
 mod observe_cmd;
 mod registry_live;
+mod run_cmd;
 mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
@@ -47,6 +48,8 @@ const USAGE: &str = "\
 Usage: cerag <command>
 
 Commands:
+  run start|status|cancel|resume|drive|replay ...
+                 Manage a local offline change run
   config check [PATH] [--explain]
                  Validate PATH/.cerag.yaml and show what would be indexed
                  (--explain lists every file that is not plain source, and why)
@@ -360,6 +363,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["buildenv", rest @ ..] => buildenv_cmd::buildenv(rest),
         ["verify", rest @ ..] => verify_cmd::verify(rest),
         ["write", rest @ ..] => write_cmd::write(rest),
+        ["run", rest @ ..] => run_cmd::command(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),

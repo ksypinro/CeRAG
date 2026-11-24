@@ -13,6 +13,8 @@ publish = false
 repository = "https://github.com/ksypinro/CeRAG"
 
 [workspace.dependencies]
+cerag-agent = { path = "crates/cerag-agent" }
+cerag-policy = { path = "crates/cerag-policy" }
 cerag-core = { path = "crates/cerag-core" }
 cerag-testkit = { path = "crates/cerag-testkit" }
 cerag-telemetry = { path = "crates/cerag-telemetry" }

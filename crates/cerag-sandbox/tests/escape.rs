@@ -847,3 +847,22 @@ fn two_phase_installation_closes_the_network_for_the_build() {
         "{r:?}"
     );
 }
+
+#[test]
+fn managed_cancellation_terminates_a_running_local_command() {
+    let dev = Dev::new();
+    let mut sb = dev.open(|_| {});
+    let marker = dev.ws().join("started");
+    let result = sb
+        .exec_controlled(
+            &Command::new(["/bin/sh", "-c", ": > started; exec /bin/sleep 30"]),
+            &Limits {
+                wall: Duration::from_secs(5),
+                ..limits()
+            },
+            &|| marker.exists(),
+        )
+        .unwrap();
+    assert_eq!(result.killed, Some(Killed::Cancelled), "{result:?}");
+    assert!(!result.ok());
+}

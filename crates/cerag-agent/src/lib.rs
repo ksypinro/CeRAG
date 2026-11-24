@@ -1,4 +1,8 @@
-//! Write tools, run orchestrator and blueprints.
-//!
-//! Owned by build phase(s) BP-42 to BP-44 in `implementation-plan.md`. This crate is an
-//! empty placeholder until the owning phase lands.
+//! Local control plane for managed change runs.
+
+pub mod blueprint;
+pub mod budget;
+pub mod ci;
+pub mod dispatch;
+pub mod record;
+pub mod run;

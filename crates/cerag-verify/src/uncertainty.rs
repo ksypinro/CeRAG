@@ -122,11 +122,23 @@ pub fn statement(i: &Inputs) -> Vec<Statement> {
             Label::NotVerified,
         )),
     }
-    out.push(st(
-        "tests",
-        "every test of the base recipe's test command was selected",
-        Label::VerifiedByExecution,
-    ));
+    let full_test_command_ran = gate(GateId::G4).is_some_and(|result| {
+        matches!(result.status, Status::Passed | Status::Warning | Status::Failed)
+            && result.details["selection"]["scope"] == "the full test command from the base recipe"
+    });
+    out.push(if full_test_command_ran {
+        st(
+            "tests",
+            "every test of the base recipe's test command was selected",
+            Label::VerifiedByExecution,
+        )
+    } else {
+        st(
+            "tests",
+            "execution of the full test command was not established",
+            Label::NotVerified,
+        )
+    });
     // Derived from the changed lines.
     let added: Vec<(&str, &str)> = i
         .patch
