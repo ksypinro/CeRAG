@@ -1,5 +1,6 @@
 //! Local run entry points for the two managed drivers.
 
+use crate::policy_gate::{self, Action as PolicyAction, Caller, Resource};
 use cerag_agent::blueprint::{
     Action, Blueprint, FIX_DEFECT, FIX_DEFECT_V2, GENERAL_CHANGE, GENERAL_CHANGE_V2,
 };
@@ -24,9 +25,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 mod change_eval;
+mod detection;
 mod intent;
 mod planning;
 mod reproduction;
+pub(crate) mod review;
 mod verification;
 use verification::{dynamic_build, execution_available, verify};
 
@@ -52,11 +55,19 @@ struct Start {
     #[serde(default)]
     require_approval: bool,
     #[serde(default)]
+    require_proposal_approval: bool,
+    #[serde(default)]
     ci: bool,
     #[serde(default)]
     allow_draft: bool,
     #[serde(default)]
     acceptance: Vec<cerag_agent::record::Criterion>,
+    #[serde(default = "local_tenant")]
+    tenant: String,
+    #[serde(default)]
+    proposal_repo: Option<String>,
+    #[serde(default)]
+    injection_classifier_replies: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     conventions: cerag_tools::context_files::Policy,
     #[serde(default)]
@@ -75,11 +86,21 @@ struct Config {
     limits: Usage,
     defect: bool,
     require_approval: bool,
+    #[serde(default)]
+    require_proposal_approval: bool,
     ci: bool,
     allow_draft: bool,
     conventions: cerag_tools::context_files::Policy,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     intent_replies: Vec<String>,
+    #[serde(default)]
+    proposal_repo: Option<String>,
+    #[serde(default)]
+    injection_classifier_replies: std::collections::BTreeMap<String, String>,
+}
+
+fn local_tenant() -> String {
+    "local".into()
 }
 
 #[derive(Deserialize)]
@@ -141,7 +162,7 @@ fn dir(id: &str) -> Result<PathBuf, String> {
     Ok(cerag_daemon::paths::home().join("runs").join(id))
 }
 
-fn open(id: &str) -> Result<Journal, String> {
+pub(crate) fn open(id: &str) -> Result<Journal, String> {
     Journal::open(&dir(id)?).map_err(string_error)
 }
 
@@ -171,6 +192,36 @@ fn active_blueprint(log: &Journal) -> Result<Blueprint, String> {
 fn start(id: &str, request: Start) -> Result<Value, String> {
     let path = dir(id)?;
     let repository = request.repository.canonicalize().map_err(string_error)?;
+    let proposal_repo = request
+        .proposal_repo
+        .map(|name| {
+            let input = cerag_core::trust::Labeled::system(name);
+            cerag_policy::flow::repository(&input).map(str::to_ascii_lowercase)
+        })
+        .transpose()?;
+    if proposal_repo.is_some() {
+        cerag_policy::flow::base_branch(&cerag_core::trust::Labeled::system(request.target.clone()))?;
+    }
+    let home = cerag_daemon::paths::home();
+    let tenant = &request.tenant;
+    if request.injection_classifier_replies.len() > 32
+        || request
+            .injection_classifier_replies
+            .values()
+            .any(|reply| reply.len() > 256)
+    {
+        return Err("recorded injection classifier fixture exceeds the local limit".into());
+    }
+    if tenant.is_empty()
+        || policy_gate::write_disabled(&home, tenant, &repository.to_string_lossy())?
+        || proposal_repo
+            .as_deref()
+            .map(|repo| policy_gate::write_disabled(&home, tenant, repo))
+            .transpose()?
+            .unwrap_or(false)
+    {
+        return Err("run intake denied by write-disabled policy or invalid tenant".into());
+    }
     let repo = Repo::open(&repository).map_err(string_error)?;
     let base = repo.resolve(&request.target).map_err(string_error)?;
     let yaml = if let Some(file) = request.blueprint_file {
@@ -237,6 +288,9 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
         limits: budget::offline_limits(),
         defect: request.defect,
         require_approval: request.require_approval,
+        require_proposal_approval: request.require_proposal_approval,
+        proposal_repo,
+        injection_classifier_replies: request.injection_classifier_replies,
         ci: request.ci,
         allow_draft: request.allow_draft,
         conventions: request.conventions,
@@ -254,7 +308,7 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
             task,
             requester: request.requester,
             repository,
-            scope: "local".into(),
+            scope: request.tenant,
             target: request.target,
             base,
             generation: request.generation,
@@ -270,6 +324,20 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
     .map_err(string_error)?;
     let blueprint = artifact(&log, "blueprint", &json!(yaml))?;
     let mut entries = vec![blueprint];
+    entries.extend(detection::observation(
+        &log,
+        "ingestion",
+        "task",
+        &json!(log.manifest().task),
+    )?);
+    if let Some(intake) = &intake {
+        entries.extend(detection::observation(
+            &log,
+            "ingestion",
+            "intake",
+            &json!(intake),
+        )?);
+    }
     if compiled.version == 2 {
         entries.push(artifact(
             &log,
@@ -340,7 +408,7 @@ fn status(log: &Journal) -> Result<Value, String> {
     Ok(snapshot)
 }
 
-fn document(log: &Journal, kind: &str) -> Result<Value, String> {
+pub(crate) fn document(log: &Journal, kind: &str) -> Result<Value, String> {
     let content = log
         .entries()
         .iter()
@@ -353,7 +421,7 @@ fn document(log: &Journal, kind: &str) -> Result<Value, String> {
     serde_json::from_slice(&log.load(content).map_err(string_error)?).map_err(string_error)
 }
 
-fn artifact(log: &Journal, kind: &str, payload: &Value) -> Result<Entry, String> {
+pub(crate) fn artifact(log: &Journal, kind: &str, payload: &Value) -> Result<Entry, String> {
     let value = serde_json::to_vec(payload).map_err(string_error)?;
     Ok(Entry::Artifact {
         kind: kind.into(),
@@ -368,7 +436,7 @@ fn transition(event: Event, reason: impl Into<String>) -> Entry {
     }
 }
 
-fn checkpoint(log: &Journal) -> Option<(&str, &cerag_agent::record::Blob)> {
+pub(crate) fn checkpoint(log: &Journal) -> Option<(&str, &cerag_agent::record::Blob)> {
     log.entries().iter().rev().find_map(|entry| match entry {
         Entry::Checkpoint { workspace, patch, .. } => Some((workspace.as_str(), patch)),
         _ => None,
@@ -549,6 +617,25 @@ fn run_effect(
     sandbox: bool,
     action: impl FnOnce(&Journal, &mut Session) -> Result<Effect, String>,
 ) -> Result<Value, String> {
+    if (!matches!(
+        name,
+        "open"
+            | "workspace"
+            | "model"
+            | "search"
+            | "symbol"
+            | "references"
+            | "outline"
+            | "impact"
+            | "tests"
+            | "context_pack"
+            | "repo_map"
+            | "plan_research"
+    ) || latest_intent(log).is_some())
+        && write_disabled(log)?
+    {
+        return Err("policy denied by write-disabled".into());
+    }
     let configuration = cfg(log)?;
     recover(log, &configuration)?;
     let limits = &configuration.limits;
@@ -597,6 +684,13 @@ fn run_effect(
                 Ok(effect) => (Ok(effect.value), effect.events),
                 Err(error) => (Err(error), Vec::new()),
             };
+            if reserved.contains_key(&Dimension::ToolCalls) || name == "plan_research" {
+                let output = match &value {
+                    Ok(value) => value.clone(),
+                    Err(error) => json!(error),
+                };
+                events.extend(detection::observation(log, "tool-result", name, &output)?);
+            }
             if value.is_err() && matches!(name, "edit" | "format" | "rebase") {
                 restore(log)?;
             }
@@ -697,6 +791,7 @@ fn prepare(log: &mut Journal) -> Result<Value, String> {
             } else {
                 conventions(log, &meta.repo)
             };
+            let detections = detection::observation(log, "ingestion", "conventions", &conventions)?;
             let build = json!({"base":meta.base,"available":dynamic_build(log,&meta)?});
             Ok(Effect {
                 value: json!({"workspace":meta.id,"conventions":conventions}),
@@ -708,7 +803,10 @@ fn prepare(log: &mut Journal) -> Result<Value, String> {
                         Event::WorkspaceReady,
                         "workspace pinned and convention availability recorded",
                     ),
-                ],
+                ]
+                .into_iter()
+                .chain(detections)
+                .collect(),
             })
         },
     )
@@ -832,6 +930,51 @@ fn reproducible(log: &Journal) -> Result<(), String> {
     Ok(())
 }
 
+fn write_disabled(log: &Journal) -> Result<bool, String> {
+    let manifest = log.manifest();
+    let config = cfg(log)?;
+    let home = cerag_daemon::paths::home();
+    let local = policy_gate::write_disabled(&home, &manifest.scope, &manifest.repository.to_string_lossy())?;
+    Ok(local
+        || config
+            .proposal_repo
+            .as_deref()
+            .map(|repo| policy_gate::write_disabled(&home, &manifest.scope, repo))
+            .transpose()?
+            .unwrap_or(false))
+}
+
+fn admission(
+    log: &mut Journal,
+    caller: Caller<'_>,
+    action: PolicyAction<'_>,
+    write: bool,
+) -> Result<(), String> {
+    let repository = log.manifest().repository.to_string_lossy().into_owned();
+    let resource = Resource::local(&repository, write && write_disabled(log)?);
+    policy_gate::admit(log, caller, action, resource)
+}
+
+fn agent_admission(log: &mut Journal, name: &str, capability: bool, write: bool) -> Result<(), String> {
+    admission(
+        log,
+        Caller::Agent { capability },
+        PolicyAction::Agent { name, write },
+        write,
+    )
+}
+
+fn operator_admission(log: &mut Journal, name: &str) -> Result<policy_gate::Operator, String> {
+    let operator = policy_gate::operator(&cerag_daemon::paths::home());
+    admission(
+        log,
+        Caller::Operator(operator.as_ref().ok()),
+        PolicyAction::Operator(name),
+        true,
+    )?;
+    operator
+}
+
 fn managed_tool(log: &mut Journal, name: &str, args: Value) -> Result<Value, String> {
     let caps = caps(log)?;
     let mut result = managed_tool_with(log, &caps, name, args)?;
@@ -856,7 +999,16 @@ fn managed_tool_with(
             .remove("action");
         return managed_tool_with(log, caps, "open", args);
     }
-    let (tool, mut bound) = dispatch::authorize(caps, name, &args)?;
+    let (tool, mut bound) = dispatch::bind(caps, name, &args)?;
+    if tool == Tool::Edit {
+        let _: Vec<cerag_write::edit::Op> = data(bound["operations"].clone())?;
+    }
+    agent_admission(
+        log,
+        tool.name(),
+        caps.allows(caps.scope(), tool),
+        matches!(tool, Tool::Edit | Tool::Check | Tool::RequestProposal),
+    )?;
     let agent_usage = [(Dimension::ToolCalls, 1)].into();
     match tool {
         Tool::Check => check(log, agent_usage),
@@ -1070,6 +1222,9 @@ fn propose(log: &mut Journal) -> Result<Value, String> {
         return Err("proposal needs full independent verification of the reviewed candidate".into());
     }
     budget::observe_cancel(log)?;
+    if write_disabled(log)? {
+        return Err("policy denied by write-disabled".into());
+    }
     let candidate = log.run().candidate().ok_or("missing verified candidate")?.clone();
     let meta = workspace(log, &session(log, Box::new(StaticRunner)))?;
     let patch = session(log, Box::new(StaticRunner)).workspaces.diff(&meta)?;
@@ -1087,6 +1242,13 @@ fn propose(log: &mut Journal) -> Result<Value, String> {
         return Err("attestation is for a different candidate".into());
     }
     let config = cfg(log)?;
+    if config.require_proposal_approval
+        && !document(log, "proposal_approval").is_ok_and(|approval| approval["seal"] == seal["report"])
+    {
+        return Ok(
+            json!({"status":"proposal approval required","candidate":candidate,"state":log.run().state()}),
+        );
+    }
     if config.ci
         && let Some(last) = ci::last_reservation(log)?
     {
@@ -1113,8 +1275,8 @@ fn propose(log: &mut Journal) -> Result<Value, String> {
     let proposal = format!("p-{}", &candidate.patch[..12]);
     let mut body = json!({"proposal":proposal,"candidate":candidate,"status":"verified local proposal",
         "host_published":false,"created_ms":unix_ms()?});
+    body["plan"] = document(log, "plan")?;
     if active_blueprint(log)?.version == 2 {
-        body["plan"] = document(log, "plan")?;
         body["plan_checks"] = document(log, "plan_checks")?;
         body["intent"] = document(log, "intent")?;
     }
@@ -1360,7 +1522,7 @@ fn drive_chat(
             break;
         }
         let mut prompt = json!({"status":status(log)?, "conventions":document(log,"conventions").ok(),
-            "latest_result":results.last()});
+            "latest_result":results.last(), "review_feedback":document(log, "review_feedback").ok()});
         if active_blueprint(log)?.version == 2 {
             prompt["instructions"] = document(log, "reference_instructions")?;
             prompt["task"] = json!(log.manifest().task);
@@ -1390,6 +1552,9 @@ fn drive_chat(
             log,
             data(serde_json::from_str(reply.as_str().ok_or("missing reply")?).map_err(string_error)?)?,
         )?);
+        if cfg(log)?.require_proposal_approval && log.run().state() == State::Propose {
+            break;
+        }
         if matches!(
             log.run().state(),
             State::Stopped
@@ -1485,8 +1650,16 @@ fn execute(args: &[&str]) -> Result<Value, String> {
             Ok(json!({"cancel_requested":true}))
         }
         ["status", id] => status(&open(id)?),
-        ["resume", id] => resume(&mut open(id)?),
-        ["rebase", id, base] => rebase(&mut open(id)?, base),
+        ["resume", id] => {
+            let mut log = open(id)?;
+            agent_admission(&mut log, "resume", true, true)?;
+            resume(&mut log)
+        }
+        ["rebase", id, base] => {
+            let mut log = open(id)?;
+            operator_admission(&mut log, "rebase")?;
+            rebase(&mut log, base)
+        }
         ["report", id] => document(&open(id)?, "run_report"),
         [
             "show",
@@ -1498,7 +1671,9 @@ fn execute(args: &[&str]) -> Result<Value, String> {
             | "reproduction"
             | "intent"
             | "conflicting_test"
-            | "missing_information"),
+            | "missing_information"
+            | "review_feedback"
+            | "policy_decision"),
         ] => document(&open(id)?, kind),
         ["plan-schema"] => serde_json::from_str(CHANGE_PLAN_SCHEMA).map_err(string_error),
         ["eval", "--intent"] => intent::evidence(),
@@ -1516,26 +1691,25 @@ fn execute(args: &[&str]) -> Result<Value, String> {
         }
         ["approve-plan", id] => {
             let mut log = open(id)?;
+            operator_admission(&mut log, "approve_plan")?;
             budget::observe_cancel(&mut log)?;
             log.transition(Event::PlanApproved, "operator approved plan")
                 .map_err(string_error)?;
             prepare(&mut log)
         }
-        ["review", id, decision] => {
-            let mut log = open(id)?;
-            budget::observe_cancel(&mut log)?;
-            let event = match *decision {
-                "approve" => Event::Stopped(Stop::Success),
-                "reject" => Event::Stopped(Stop::Rejected),
-                "revise" => Event::RevisionRequested,
-                _ => return Err("expected approve, reject or revise".into()),
-            };
-            log.transition(event, "operator review").map_err(string_error)?;
-            status(&log)
+        ["approve-proposal", id] => review::approve_proposal(&mut open(id)?),
+        ["review", id, decision, rest @ ..] if rest.len() <= 1 => review::record(
+            &mut open(id)?,
+            decision,
+            rest.first().map(|file| review::Feedback::Text(file)),
+        ),
+        ["review", id, "revise", "--comments", file] => {
+            review::record(&mut open(id)?, "revise", Some(review::Feedback::Comments(file)))
         }
         ["ci-result", id, file] => {
             let mut log = open(id)?;
             let mut result: ResultEvent = input(file)?;
+            operator_admission(&mut log, "ci_result")?;
             result.excerpt = cerag_sandbox::output::redact(&result.excerpt);
             complete_ci(&mut log, result)
         }

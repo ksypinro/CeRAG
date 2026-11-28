@@ -1,6 +1,6 @@
 //! Intake and planning against the run's pinned repository generation.
 
-use super::{Effect, Plan, artifact, conventions, data, document, run_effect, string_error};
+use super::{Effect, Plan, agent_admission, artifact, conventions, data, document, run_effect, string_error};
 use cerag_agent::budget::{Dimension, Usage};
 use cerag_agent::record::{Criterion, Entry, Journal};
 use cerag_agent::run::State;
@@ -220,6 +220,12 @@ pub(super) fn read(log: &mut Journal, name: &str, args: Value) -> Result<Value, 
     {
         return Err("read scope is controller-owned".into());
     }
+    let definition = cerag_tools::tools::definitions(cerag_tools::Profile::Full)
+        .into_iter()
+        .find(|tool| tool.name == name)
+        .ok_or("read schema unavailable")?;
+    cerag_tools::schema::validate(&definition.input, &args).map_err(|e| e.message)?;
+    agent_admission(log, name, true, false)?;
     run_effect(
         log,
         name,
@@ -271,6 +277,7 @@ pub(super) fn research(log: &mut Journal, request: Research) -> Result<Value, St
     }
     let args =
         json!({"target":request.target,"sibling_query":request.sibling_query,"helpers":request.helpers});
+    agent_admission(log, "plan_research", true, false)?;
     run_effect(log, "plan_research", &args, Usage::new(), false, |log, _| {
         let (api, reference) = api(log)?;
         let call = |name, args| query(&api, log, &reference, name, args).map(|env| env.results);

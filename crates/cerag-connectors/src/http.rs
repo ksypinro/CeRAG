@@ -126,13 +126,26 @@ const ETAG_ENTRIES: usize = 4096;
 impl Client {
     /// A client trusting the platform's roots and, if given, `extra_ca`.
     pub fn new(extra_ca: Option<&std::path::Path>) -> Result<Self, HttpError> {
+        Self::build(extra_ca, true)
+    }
+
+    /// A client for privileged writes that refuses HTTP redirects.
+    pub fn for_writes() -> Result<Self, HttpError> {
+        Self::build(None, false)
+    }
+
+    fn build(extra_ca: Option<&std::path::Path>, redirects: bool) -> Result<Self, HttpError> {
         let tls = tls::client_config(extra_ca).map_err(|e| HttpError::Transport(e.to_string()))?;
-        let http = reqwest::blocking::Client::builder()
+        let mut builder = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(60))
             .user_agent(concat!("cerag/", env!("CARGO_PKG_VERSION")))
-            .tls_backend_preconfigured(tls)
-            .build()
-            .map_err(|e| HttpError::Transport(e.to_string()))?;
+            .tls_backend_preconfigured(tls);
+        if !redirects {
+            builder = builder
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never());
+        }
+        let http = builder.build().map_err(|e| HttpError::Transport(e.to_string()))?;
         Ok(Self {
             http,
             etags: Mutex::new(BTreeMap::new()),
@@ -152,12 +165,28 @@ impl Client {
 
     /// GET with `headers`, conditional on the last ETag for `url`, waiting out rate limits.
     pub fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<Response, HttpError> {
-        self.send(reqwest::Method::GET, url, headers, None)
+        self.send(reqwest::Method::GET, url, headers, None, true)
     }
 
     /// POST a JSON body.
     pub fn post(&self, url: &str, headers: &[(&str, String)], body: &Value) -> Result<Response, HttpError> {
-        self.send(reqwest::Method::POST, url, headers, Some(body))
+        self.send(reqwest::Method::POST, url, headers, Some(body), true)
+    }
+
+    /// POST or PATCH a JSON body once. The caller must reauthorize before retrying.
+    pub fn write_once(
+        &self,
+        update: bool,
+        url: &str,
+        headers: &[(&str, String)],
+        body: &Value,
+    ) -> Result<Response, HttpError> {
+        let method = if update {
+            reqwest::Method::PATCH
+        } else {
+            reqwest::Method::POST
+        };
+        self.send(method, url, headers, Some(body), false)
     }
 
     fn send(
@@ -166,6 +195,7 @@ impl Client {
         url: &str,
         headers: &[(&str, String)],
         body: Option<&Value>,
+        retry: bool,
     ) -> Result<Response, HttpError> {
         let mut waited = Duration::ZERO;
         loop {
@@ -211,7 +241,7 @@ impl Client {
                     from_cache: true,
                 });
             }
-            if let Some(wait) = rate_limit_wait(status, &hdrs) {
+            if retry && let Some(wait) = rate_limit_wait(status, &hdrs) {
                 self.count(|s| s.rate_limited += 1);
                 if waited + wait > self.max_wait {
                     return Err(HttpError::RateLimited {

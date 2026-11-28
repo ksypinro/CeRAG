@@ -24,7 +24,7 @@ type AnchoredOp = (Anchor, Option<Anchor>, String, bool);
 
 /// One operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
     /// Replace the single occurrence of `old` with `new`.
     Replace {

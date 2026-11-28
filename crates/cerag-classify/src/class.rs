@@ -36,6 +36,8 @@ pub const HAS_SECRETS: u32 = 1 << 12;
 pub const UNICODE_HAZARD: u32 = 1 << 13;
 /// At least one line is longer than the display cap.
 pub const LONG_LINES: u32 = 1 << 14;
+/// Suspected prompt injection observed at ingestion. Advisory only.
+pub const SUSPECTED_INJECTION: u32 = 1 << 15;
 /// A Git LFS pointer, not the real content (ING-007).
 pub const LFS_POINTER: u32 = 1 << 31;
 
@@ -56,6 +58,7 @@ pub const NAMES: &[(u32, &str)] = &[
     (HAS_SECRETS, "has-secrets"),
     (UNICODE_HAZARD, "unicode-hazard"),
     (LONG_LINES, "long-lines"),
+    (SUSPECTED_INJECTION, "suspected-injection"),
     (LFS_POINTER, "lfs-pointer"),
 ];
 

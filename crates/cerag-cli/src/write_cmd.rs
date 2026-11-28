@@ -28,12 +28,20 @@ pub(crate) fn session(repo: &Path) -> Result<Session, String> {
     let name = cerag_tools::engine::RepoTarget::local(&repo)
         .map_err(|e| e.to_string())?
         .name;
-    let s = Session::new(&home, &repo, Box::new(runner)).with_overlay(move |m| {
-        let idx = crate::index_cmd::open()?;
-        let wt = cerag_git::Repo::open(&m.dir).map_err(|e| e.to_string())?;
-        cerag_daemon::overlay::update(&wt, &idx, &name, &m.id)?;
-        Ok(cerag_catalog::overlay_ref(&m.id))
-    });
+    let repository = repo.to_string_lossy().into_owned();
+    let s = Session::new(&home, &repo, Box::new(runner))
+        .with_write_admission(move || {
+            if crate::policy_gate::write_disabled(&home, "local", &repository)? {
+                return Err("policy denied by write-disabled".into());
+            }
+            Ok(())
+        })
+        .with_overlay(move |m| {
+            let idx = crate::index_cmd::open()?;
+            let wt = cerag_git::Repo::open(&m.dir).map_err(|e| e.to_string())?;
+            cerag_daemon::overlay::update(&wt, &idx, &name, &m.id)?;
+            Ok(cerag_catalog::overlay_ref(&m.id))
+        });
     Ok(match crate::registry_live::Live::new() {
         Ok(l) => s.with_registry(l),
         Err(_) => s,

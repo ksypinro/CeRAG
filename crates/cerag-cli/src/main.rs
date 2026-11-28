@@ -29,6 +29,8 @@ mod issues_cmd;
 mod models_cmd;
 mod notes_cmd;
 mod observe_cmd;
+mod policy_gate;
+mod propose_cmd;
 mod registry_live;
 mod run_cmd;
 mod sandbox_cmd;
@@ -49,6 +51,8 @@ Usage: cerag <command>
 
 Commands:
   run start|status|cancel|resume|drive|replay ...
+  propose drill RUN --repo OWNER/NAME --host github
+  propose drill RUN --repo OWNER/NAME --host fake --bare DIR
                  Manage a local offline change run
   config check [PATH] [--explain]
                  Validate PATH/.cerag.yaml and show what would be indexed
@@ -364,6 +368,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["verify", rest @ ..] => verify_cmd::verify(rest),
         ["write", rest @ ..] => write_cmd::write(rest),
         ["run", rest @ ..] => run_cmd::command(rest),
+        ["propose", rest @ ..] => propose_cmd::command(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),
         ["context-files", rest @ ..] => notes_cmd::context_files(rest),

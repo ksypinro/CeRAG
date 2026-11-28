@@ -10,7 +10,7 @@ BP-43 adds a local controller to the write profile. The controller pins a Git co
 | Recorded CI | `cerag run ci-result ID EVENT.json` |
 | Replay | `cerag run replay ID` |
 
-Keep external agents off the operator's shell account because either can issue operator commands or write the run directory as the same OS user.
+BP-45 requires operator authentication for approval, review, rebase and CI events. Keep external agents off the controller account and expose only the managed tools. See [proposal policy and review](proposer-policy.md) for operator setup and publication.
 
 The start file gives `mode` (`reference` or `external`), `task`, `requester`, `repository`, and `target`. Optional fields include `defect`, `require_approval`, `ci`, `allow_draft`, `generation`, `acceptance`, a protected-ref `conventions` policy, and `blueprint_file` for an operator-supplied YAML file. The run retains that file’s validated contents. The tool profile for a managed run is scoped to the assigned workspace. The original BP-42 profile remains available through its standalone entry points.
 
