@@ -1,8 +1,8 @@
 //! Verification and report preparation for the local orchestrator.
 
 use super::{
-    Effect, Plan, Review, artifact, cfg, data, document, failure, run_effect, string_error, transition,
-    workspace,
+    Effect, Review, active_blueprint, artifact, cfg, data, document, failure, intent, planning, run_effect,
+    string_error, transition, workspace,
 };
 use cerag_agent::budget::Usage;
 use cerag_agent::record::{Entry, Journal};
@@ -202,7 +202,13 @@ fn verify_candidate(
     let name = if full { "verify" } else { "check" };
     let meta = workspace(log, writer)?;
     let config = cfg(log)?;
-    let plan: Plan = data(document(log, "plan")?)?;
+    let plan = planning::scope_plan(log)?;
+    let version = active_blueprint(log)?.version;
+    let plan_checks = if version == 2 {
+        document(log, "plan_checks")?
+    } else {
+        Value::Null
+    };
     let patch = writer.workspaces.diff(&meta)?;
     let candidate = Candidate::new(&meta.base, &patch);
     if log.run().candidate() != Some(&candidate) {
@@ -267,6 +273,13 @@ fn verify_candidate(
     {
         gates.retain(|gate| *gate != GateId::G4);
     }
+    let max_lines = plan_checks["limits"]["lines"].as_u64().unwrap_or(400) as usize;
+    let max_files = plan_checks["limits"]["files"].as_u64().unwrap_or(20) as usize;
+    let protected = if version == 2 {
+        data(plan_checks["protected_paths"].clone())?
+    } else {
+        vec![]
+    };
     let result = writer.verify_input(&Input {
         repo: meta.repo,
         base: meta.base,
@@ -279,9 +292,9 @@ fn verify_candidate(
         dispositions: None,
         plan: Some(cerag_verify::scope::Plan {
             paths: plan.paths,
-            max_changed_lines: 400,
-            max_changed_files: 20,
-            protected: vec![],
+            max_changed_lines: max_lines,
+            max_changed_files: max_files,
+            protected,
         }),
         task: log.manifest().task.clone(),
         scope_functions: vec![],
@@ -305,7 +318,7 @@ fn verify_candidate(
     if !full {
         events.push(artifact(log, "test_selection", &target_evidence)?);
     }
-    let failed = report
+    let mut failed = report
         .gates
         .iter()
         .filter(|gate| gate.status == cerag_verify::Status::Failed)
@@ -315,9 +328,27 @@ fn verify_candidate(
             cerag_verify::extras::distill(&diagnostics.to_string(), "verifier", 35, 4096).excerpt
         })
         .collect::<Vec<_>>();
-    let checks_passed = report.verdict != Verdict::Fail
+    let plan_issues = if version == 2 {
+        planning::candidate_issues(log, &patch, &report)?
+    } else {
+        vec![]
+    };
+    failed.extend(plan_issues.iter().cloned());
+    let verdict = if plan_issues.is_empty() {
+        report.verdict
+    } else {
+        Verdict::Fail
+    };
+    let checks_passed = verdict != Verdict::Fail
         && !report.runs.iter().any(|run| run.code.is_none() || run.killed)
         && (!execution || full || report.runs.iter().all(|run| run.code == Some(0)));
+    let intent = if full && version == 2 {
+        let result = intent::evaluate_candidate(log, &candidate, &patch, &report)?;
+        events.push(artifact(log, "intent", &result)?);
+        result
+    } else {
+        Value::Null
+    };
     if full {
         let review: Review = data(document(log, "review")?)?;
         let discrepancies = review
@@ -340,17 +371,36 @@ fn verify_candidate(
         let flakiness = local_test_history(log, &report_value)?;
         report_value = json!({"candidate":candidate,"report":report_value,"agent_summary":review.summary,"flakiness":flakiness,
     "discrepancies":discrepancies,"execution_available":execution});
+        if version == 2 {
+            report_value["plan_checks"] = plan_checks;
+            report_value["plan_issues"] = json!(plan_issues);
+            report_value["elevated_review"] = json!(
+                report.elevated_review
+                    || !report.api.is_empty()
+                    || report_value["plan_checks"]["flags"]
+                        .as_array()
+                        .is_some_and(|flags| !flags.is_empty())
+            );
+            report_value["intent"] = intent.clone();
+        }
         events.push(artifact(log, "run_report", &report_value)?);
     }
     if checks_passed && (!full || (execution && report.verdict == Verdict::Pass)) {
         events.push(transition(
             if full {
-                Event::Verified(candidate)
+                Event::Verified(candidate.clone())
             } else {
-                Event::Checked(candidate)
+                Event::Checked(candidate.clone())
             },
             "checks completed for current candidate",
         ));
+        if full && intent["veto"] == true {
+            events.extend(intent::veto(log, candidate, &intent)?);
+            return Ok(Effect {
+                value: json!({"intent":intent}),
+                events,
+            });
+        }
         if full {
             let bytes = serde_json::to_vec(&report).map_err(string_error)?;
             let statement = cerag_verify::attest::statement(
@@ -396,7 +446,7 @@ fn verify_candidate(
         events.extend(failure(log, name, &evidence)?);
     }
     Ok(Effect {
-        value: json!({"verdict":report.verdict,"execution_available":execution,"failed":failed}),
+        value: json!({"verdict":verdict,"execution_available":execution,"failed":failed}),
         events,
     })
 }
@@ -405,7 +455,7 @@ fn verify_candidate(
 mod tests {
     use super::*;
     use crate::run_cmd::{Config, active_blueprint, propose, record_checkpoint, session, workspace_id};
-    use cerag_agent::blueprint::GENERAL_CHANGE;
+    use cerag_agent::blueprint::{GENERAL_CHANGE, GENERAL_CHANGE_V2};
     use cerag_agent::budget;
     use cerag_agent::record::Manifest;
     use cerag_agent::run::Mode;
@@ -415,6 +465,20 @@ mod tests {
 
     #[test]
     fn a_trusted_fixture_proposal_attests_the_current_candidate_and_preserves_its_report() {
+        trusted_proposal(false);
+    }
+
+    #[test]
+    fn v2_proposal_carries_the_plan_and_advisory_intent() {
+        trusted_proposal(true);
+    }
+
+    fn trusted_proposal(structured: bool) {
+        let blueprint = if structured {
+            GENERAL_CHANGE_V2
+        } else {
+            GENERAL_CHANGE
+        };
         let root = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         fixture(Lang::Python, repo.path());
@@ -430,6 +494,7 @@ mod tests {
             ci: false,
             allow_draft: false,
             conventions: Default::default(),
+            intent_replies: vec![json!({"beyond_scope":true,"reason":"scripted concern"}).to_string()],
         };
         let manifest = Manifest {
             id: "seal-fixture".into(),
@@ -442,17 +507,28 @@ mod tests {
             base: base.clone(),
             generation: Some("fixture-gen".into()),
             models: vec!["recorded".into()],
-            blueprint_hash: blake3::hash(GENERAL_CHANGE.as_bytes()).to_hex().to_string(),
+            blueprint_hash: blake3::hash(blueprint.as_bytes()).to_hex().to_string(),
             configuration: serde_json::to_value(config).unwrap(),
             acceptance: vec![],
         };
         let mut log = Journal::create(root.path(), manifest).unwrap();
         let mut writer = session(&log, Box::new(HostRunner));
         let meta = writer.create_managed(&workspace_id(&log), &base).unwrap();
-        let plan = json!({"paths":["mathx.py","tests/test_mathx.py"],"justification":"add tests for the new double helper"});
+        let plan = if structured {
+            json!({"version":2,"affected_components":[],"edits":[{
+              "file":"mathx.py","symbol":"double","reason":"add the helper","citations":[],
+              "new_functions":["double"]
+            }],"tests":[{
+              "file":"tests/test_mathx.py","name":"test_double","action":"add",
+              "reason":"check the new helper","citations":[]
+            }],"new_dependencies":[],"risks":[],"out_of_scope":[]})
+        } else {
+            json!({"paths":["mathx.py","tests/test_mathx.py"],"justification":"add tests for the new double helper"})
+        };
         for (kind, value) in [
-            ("blueprint", json!(GENERAL_CHANGE)),
-            ("plan", plan),
+            ("blueprint", json!(blueprint)),
+            ("plan", plan.clone()),
+            ("plan_checks", json!({"flags":[],"protected_paths":[]})),
             ("review", json!({"summary":"Added double and its test"})),
         ] {
             let entry = artifact(&log, kind, &value).unwrap();
@@ -490,6 +566,11 @@ mod tests {
         log.commit(verified.events).unwrap();
         let body = propose(&mut log).unwrap();
         assert_eq!(body["state"], "await_human_review");
+        if structured {
+            assert_eq!(body["proposal"]["plan"], plan);
+            assert_eq!(body["proposal"]["intent"]["beyond_scope"], true);
+            assert_eq!(body["proposal"]["intent"]["veto"], false);
+        }
         let seal = document(&log, "seal").unwrap();
         let signature: attest::Envelope = serde_json::from_value(seal["attestation"].clone()).unwrap();
         let key = attest::raw_from_pem(seal["public_key_pem"].as_str().unwrap()).unwrap();

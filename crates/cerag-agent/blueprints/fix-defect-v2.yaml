@@ -1,0 +1,16 @@
+blueprint: fix-defect
+version: 2
+tools: [workspace, open, edit, check, propose]
+nodes:
+  - {id: plan, kind: agent, goal: "Plan the change", output: plan}
+  - {id: validate, kind: deterministic, do: validate_plan}
+  - {id: workspace, kind: deterministic, do: create_workspace}
+  - {id: conventions, kind: deterministic, do: load_conventions}
+  - {id: reproduce, kind: agent, goal: "Reproduce the defect or record why it is unavailable", output: reproduction}
+  - {id: edit, kind: agent, goal: "Implement the plan", output: edit}
+  - {id: format, kind: deterministic, do: format}
+  - {id: check, kind: deterministic, do: check, on_fail: edit, max_loops: 4}
+  - {id: review, kind: agent, goal: "Review the current diff against the plan", output: self_review}
+  - {id: verify, kind: deterministic, do: verify, on_fail: edit, max_loops: 4}
+  - {id: intent, kind: deterministic, do: intent, on_fail: edit, max_loops: 1}
+  - {id: propose, kind: deterministic, do: propose}
