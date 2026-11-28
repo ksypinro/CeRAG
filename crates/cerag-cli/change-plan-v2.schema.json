@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CERAG change plan, version 2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "affected_components", "edits", "tests", "new_dependencies", "risks", "out_of_scope"],
+  "properties": {
+    "version": { "const": 2 },
+    "affected_components": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "citations"],
+        "properties": {
+          "file": { "$ref": "#/$defs/text" },
+          "symbol": { "$ref": "#/$defs/optionalText" },
+          "project": { "$ref": "#/$defs/optionalText" },
+          "citations": { "$ref": "#/$defs/citations" }
+        }
+      }
+    },
+    "edits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "symbol", "reason", "citations", "new_functions"],
+        "properties": {
+          "file": { "$ref": "#/$defs/text" },
+          "symbol": { "$ref": "#/$defs/text" },
+          "reason": { "$ref": "#/$defs/text" },
+          "citations": { "$ref": "#/$defs/citations" },
+          "new_functions": { "$ref": "#/$defs/list" },
+          "public_api": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "before": { "$ref": "#/$defs/optionalText" },
+              "after": { "$ref": "#/$defs/optionalText" }
+            }
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "name", "action", "reason", "citations"],
+        "properties": {
+          "file": { "$ref": "#/$defs/text" },
+          "name": { "$ref": "#/$defs/text" },
+          "action": { "enum": ["add", "change"] },
+          "reason": { "$ref": "#/$defs/text" },
+          "citations": { "$ref": "#/$defs/citations" }
+        }
+      }
+    },
+    "new_dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "justification"],
+        "properties": {
+          "name": { "$ref": "#/$defs/text" },
+          "justification": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "risks": { "$ref": "#/$defs/list" },
+    "out_of_scope": { "$ref": "#/$defs/list" }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "optionalText": { "type": ["string", "null"], "minLength": 1 },
+    "list": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "citations": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } }
+  }
+}

@@ -1,6 +1,8 @@
 //! Local run entry points for the two managed drivers.
 
-use cerag_agent::blueprint::{Action, Blueprint, FIX_DEFECT, GENERAL_CHANGE};
+use cerag_agent::blueprint::{
+    Action, Blueprint, FIX_DEFECT, FIX_DEFECT_V2, GENERAL_CHANGE, GENERAL_CHANGE_V2,
+};
 use cerag_agent::budget::{self, Dimension, Progress, Repair, Usage};
 use cerag_agent::ci::{self, ResultEvent};
 use cerag_agent::dispatch;
@@ -21,10 +23,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+mod change_eval;
+mod intent;
+mod planning;
+mod reproduction;
 mod verification;
 use verification::{dynamic_build, execution_available, verify};
 
-const USAGE: &str = "usage: cerag run start ID CONFIG.json | status ID | cancel ID | resume ID | drive ID REPLIES.json | call ID TOOL JSON | ci-result ID FILE | replay ID";
+const USAGE: &str = "usage: cerag run start ID CONFIG.json | status ID | cancel ID | resume ID | drive ID REPLIES.json | action ID FILE | call ID TOOL JSON | show ID KIND | ci-result ID FILE | replay ID | eval --out DIR";
+const REFERENCE_INSTRUCTIONS: &str = include_str!("../reference-agent-v1.md");
+const CHANGE_PLAN_SCHEMA: &str = include_str!("../change-plan-v2.schema.json");
 const MAX_EXCHANGE: usize = 256 << 10;
 
 #[derive(Deserialize)]
@@ -51,6 +59,14 @@ struct Start {
     acceptance: Vec<cerag_agent::record::Criterion>,
     #[serde(default)]
     conventions: cerag_tools::context_files::Policy,
+    #[serde(default)]
+    intake: Option<planning::Intake>,
+    #[serde(default)]
+    intake_reply: Option<String>,
+    #[serde(default)]
+    plan_version: Option<u32>,
+    #[serde(default)]
+    intent_replies: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -62,6 +78,8 @@ struct Config {
     ci: bool,
     allow_draft: bool,
     conventions: cerag_tools::context_files::Policy,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    intent_replies: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -131,8 +149,14 @@ fn cfg(log: &Journal) -> Result<Config, String> {
     data(log.manifest().configuration.clone())
 }
 
-fn blueprint(defect: bool) -> &'static str {
-    if defect { FIX_DEFECT } else { GENERAL_CHANGE }
+fn blueprint(defect: bool, version: u32) -> Result<&'static str, String> {
+    match (defect, version) {
+        (true, 1) => Ok(FIX_DEFECT),
+        (false, 1) => Ok(GENERAL_CHANGE),
+        (true, 2) => Ok(FIX_DEFECT_V2),
+        (false, 2) => Ok(GENERAL_CHANGE_V2),
+        _ => Err("unsupported planning version".into()),
+    }
 }
 
 fn active_blueprint(log: &Journal) -> Result<Blueprint, String> {
@@ -152,7 +176,15 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
     let yaml = if let Some(file) = request.blueprint_file {
         std::fs::read_to_string(file).map_err(string_error)?
     } else {
-        blueprint(request.defect).to_owned()
+        let version =
+            request
+                .plan_version
+                .unwrap_or(if request.intake.is_some() || request.intake_reply.is_some() {
+                    2
+                } else {
+                    1
+                });
+        blueprint(request.defect, version)?.to_owned()
     };
     if yaml.len() > MAX_EXCHANGE {
         return Err("blueprint exceeds the local size limit".into());
@@ -161,6 +193,46 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
     if (compiled.blueprint == "fix-defect") != request.defect {
         return Err("blueprint does not match the requested task type".into());
     }
+    if request
+        .plan_version
+        .is_some_and(|version| version != compiled.version)
+    {
+        return Err("plan version must match the blueprint version".into());
+    }
+    if compiled.version == 1
+        && (request.intake.is_some() || request.intake_reply.is_some() || !request.intent_replies.is_empty())
+    {
+        return Err("structured intake and intent replies require a version-two blueprint".into());
+    }
+    if request.intake.is_some() && request.intake_reply.is_some() {
+        return Err("supply one intake source".into());
+    }
+    let task = cerag_sandbox::output::redact(&request.task);
+    let intake = if let Some(reply) = request.intake_reply {
+        Some(planning::intake(&mut Recorded([reply].into()), &task)?)
+    } else {
+        request.intake
+    };
+    let missing = compiled.version == 2
+        && (task.trim().is_empty() || intake.as_ref().is_none_or(planning::Intake::missing));
+    if compiled.version == 2 && !missing && request.generation.as_deref().is_none_or(str::is_empty) {
+        return Err("version-two planning requires the target's indexed generation ID".into());
+    }
+    let acceptance = if let Some(intake) = &intake {
+        if !request.acceptance.is_empty() {
+            return Err("put acceptance criteria in the intake for version-two runs".into());
+        }
+        intake
+            .acceptance
+            .iter()
+            .map(|item| cerag_agent::record::Criterion {
+                id: item.id.clone(),
+                text: cerag_sandbox::output::redact(&item.text),
+            })
+            .collect()
+    } else {
+        request.acceptance
+    };
     let config = Config {
         limits: budget::offline_limits(),
         defect: request.defect,
@@ -168,13 +240,18 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
         ci: request.ci,
         allow_draft: request.allow_draft,
         conventions: request.conventions,
+        intent_replies: request
+            .intent_replies
+            .into_iter()
+            .map(|reply| cerag_sandbox::output::redact(&reply))
+            .collect(),
     };
     let mut log = Journal::create(
         path.parent().ok_or("missing run root")?,
         Manifest {
             id: id.into(),
             mode: request.mode,
-            task: cerag_sandbox::output::redact(&request.task),
+            task,
             requester: request.requester,
             repository,
             scope: "local".into(),
@@ -187,16 +264,33 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
             },
             blueprint_hash: blake3::hash(yaml.as_bytes()).to_hex().to_string(),
             configuration: serde_json::to_value(config).map_err(string_error)?,
-            acceptance: request.acceptance,
+            acceptance,
         },
     )
     .map_err(string_error)?;
     let blueprint = artifact(&log, "blueprint", &json!(yaml))?;
-    log.commit(vec![
-        blueprint,
-        transition(Event::BeginPlan, "base and blueprint pinned at intake"),
-    ])
-    .map_err(string_error)?;
+    let mut entries = vec![blueprint];
+    if compiled.version == 2 {
+        entries.push(artifact(
+            &log,
+            "intake",
+            &serde_json::to_value(intake).map_err(string_error)?,
+        )?);
+        entries.push(artifact(
+            &log,
+            "reference_instructions",
+            &json!(REFERENCE_INSTRUCTIONS),
+        )?);
+    }
+    entries.push(if missing {
+        transition(
+            Event::Stopped(Stop::MissingInformation),
+            "blocking ambiguity or incomplete intake",
+        )
+    } else {
+        transition(Event::BeginPlan, "base and blueprint pinned at intake")
+    });
+    log.commit(entries).map_err(string_error)?;
     status(&log)
 }
 
@@ -235,10 +329,15 @@ fn status(log: &Journal) -> Result<Value, String> {
                 .and_then(|blob| log.load(blob).ok())
         })
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    Ok(
-        json!({"id":log.manifest().id,"run":log.run(),"acceptance":acceptance,"workspace":workspace,"failure_evidence":failure_evidence,
-        "usage":budget::usage(log)?, "warnings":budget::warnings(log)?, "progress":progress}),
-    )
+    let mut snapshot = json!({"id":log.manifest().id,"run":log.run(),"acceptance":acceptance,
+        "workspace":workspace,"failure_evidence":failure_evidence,
+        "usage":budget::usage(log)?, "warnings":budget::warnings(log)?, "progress":progress});
+    for kind in ["intake", "plan_checks"] {
+        if let Ok(payload) = document(log, kind) {
+            snapshot[kind] = payload;
+        }
+    }
+    Ok(snapshot)
 }
 
 fn document(log: &Journal, kind: &str) -> Result<Value, String> {
@@ -593,7 +692,11 @@ fn prepare(log: &mut Journal) -> Result<Value, String> {
                 .create_managed(&workspace_id(log), log.run().base())
                 .map_err(|e| e.message)?;
             let record = record_checkpoint(log, &meta, "")?;
-            let conventions = conventions(log, &meta.repo);
+            let conventions = if active_blueprint(log)?.version == 2 {
+                document(log, "conventions")?
+            } else {
+                conventions(log, &meta.repo)
+            };
             let build = json!({"base":meta.base,"available":dynamic_build(log,&meta)?});
             Ok(Effect {
                 value: json!({"workspace":meta.id,"conventions":conventions}),
@@ -615,40 +718,52 @@ fn plan(log: &mut Journal, args: Value) -> Result<Value, String> {
     if log.run().state() != State::Plan {
         return Err("a plan can only be submitted during planning".into());
     }
-    let plan: Plan = data(args.clone())?;
-    if plan.paths.is_empty()
-        || plan.paths.len() > 20
-        || plan.paths.iter().any(|path| {
-            path.is_empty()
-                || path.starts_with('/')
-                || path == "**"
-                || path.split('/').any(|part| part == ".." || part == ".git")
-        })
-    {
-        return Err("plan requires 1–20 scoped paths or globs".into());
-    }
     let config = cfg(log)?;
-    run_effect(log, "plan", &args, Usage::new(), false, |log, _| {
+    let version = active_blueprint(log)?.version;
+    let structured = if version == 2 {
+        Some(data::<planning::ChangePlan>(args.clone())?)
+    } else {
+        let plan: Plan = data(args.clone())?;
+        if plan.paths.is_empty()
+            || plan.paths.len() > 20
+            || plan.paths.iter().any(|path| {
+                path.is_empty()
+                    || path.starts_with('/')
+                    || path == "**"
+                    || path.split('/').any(|part| part == ".." || part == ".git")
+            })
+        {
+            return Err("plan requires 1–20 scoped paths or globs".into());
+        }
+        None
+    };
+    let result = run_effect(log, "plan", &args, Usage::new(), false, |log, _| {
+        let mut events = vec![artifact(log, "plan", &args)?];
+        let mut approval = config.require_approval;
+        if let Some(plan) = structured {
+            let checks = planning::validate(log, &plan)?;
+            approval |= checks["approval_required"] == true;
+            events.push(artifact(log, "plan_checks", &checks)?);
+        }
+        events.push(transition(
+            Event::Planned { approval },
+            "validated structured plan",
+        ));
         Ok(Effect {
-            value: json!({"planned":true}),
-            events: vec![
-                artifact(log, "plan", &args)?,
-                transition(
-                    Event::Planned {
-                        approval: config.require_approval,
-                    },
-                    "validated structured plan",
-                ),
-            ],
+            value: json!({"planned":true,"approval":approval}),
+            events,
         })
     })?;
-    if !config.require_approval {
+    if result["approval"] == false {
         prepare(log)?;
     }
     status(log)
 }
 
 fn rebase(log: &mut Journal, expected: &str) -> Result<Value, String> {
+    if active_blueprint(log)?.version == 2 {
+        return Err("start a new run with a generation and plan pinned to the new base".into());
+    }
     if log.run().state() != State::AwaitRebase {
         return Err("run is not waiting for a rebase".into());
     }
@@ -709,7 +824,10 @@ fn rebase(log: &mut Journal, expected: &str) -> Result<Value, String> {
 
 fn reproducible(log: &Journal) -> Result<(), String> {
     if cfg(log)?.defect {
-        document(log, "reproduction")?;
+        let evidence = document(log, "reproduction")?;
+        if active_blueprint(log)?.version == 2 && evidence["base"] != log.run().base() {
+            return Err("reproduction must apply to the pinned base".into());
+        }
     }
     Ok(())
 }
@@ -780,13 +898,21 @@ fn managed_tool_with(
                 let mut effect = Effect::value(value);
                 if tool == Tool::Edit {
                     let patch = writer.workspaces.diff(&meta)?;
-                    let plan: Plan = data(document(log, "plan")?)?;
+                    let plan = planning::scope_plan(log)?;
                     let changed = cerag_verify::patch::parse(&patch);
+                    let strict = active_blueprint(log)?.version == 2;
+                    let allowed = |path: &str| {
+                        plan.paths.iter().any(|pattern| {
+                            if strict {
+                                pattern == path
+                            } else {
+                                cerag_verify::scope::glob(pattern, path)
+                            }
+                        })
+                    };
                     if changed.files.iter().any(|file| {
-                        !plan
-                            .paths
-                            .iter()
-                            .any(|pattern| cerag_verify::scope::glob(pattern, file.path()))
+                        !allowed(file.path())
+                            || strict && file.old_path.as_deref().is_some_and(|path| !allowed(path))
                     }) {
                         return Err("edit touched a path outside the approved plan".into());
                     }
@@ -985,8 +1111,13 @@ fn propose(log: &mut Journal) -> Result<Value, String> {
         }
     }
     let proposal = format!("p-{}", &candidate.patch[..12]);
-    let body = json!({"proposal":proposal,"candidate":candidate,"status":"verified local proposal",
+    let mut body = json!({"proposal":proposal,"candidate":candidate,"status":"verified local proposal",
         "host_published":false,"created_ms":unix_ms()?});
+    if active_blueprint(log)?.version == 2 {
+        body["plan"] = document(log, "plan")?;
+        body["plan_checks"] = document(log, "plan_checks")?;
+        body["intent"] = document(log, "intent")?;
+    }
     let artifact = artifact(log, "proposal", &body)?;
     let reservation = ci::propose(log, candidate, proposal, config.ci, vec![artifact])?;
     Ok(json!({"proposal":body,"ci_reservation":reservation,"state":log.run().state()}))
@@ -1004,8 +1135,19 @@ struct Diagnosis {
 #[serde(tag = "op", content = "args", rename_all = "snake_case", deny_unknown_fields)]
 enum AgentAction {
     Plan(Value),
-    Reproduce {
-        evidence: String,
+    Reproduce(Value),
+    Research(planning::Research),
+    Read {
+        name: String,
+        args: Value,
+    },
+    ConflictingTest {
+        file: String,
+        test: String,
+        reason: String,
+    },
+    MissingInformation {
+        questions: Vec<String>,
     },
     Tool {
         name: String,
@@ -1031,9 +1173,25 @@ fn agent_action(log: &mut Journal, action: AgentAction) -> Result<Value, String>
     match action {
         AgentAction::Plan(value) => plan(log, value),
         AgentAction::Tool { name, args } => managed_tool(log, &name, args),
-        AgentAction::Reproduce { evidence }
-            if cfg(log)?.defect && log.run().state() == State::Edit && !evidence.trim().is_empty() =>
-        {
+        AgentAction::Research(request) if active_blueprint(log)?.version == 2 => {
+            planning::research(log, request)
+        }
+        AgentAction::Read { name, args } if active_blueprint(log)?.version == 2 => {
+            planning::read(log, &name, args)
+        }
+        AgentAction::Reproduce(args) if active_blueprint(log)?.version == 2 => {
+            reproduction::reproduce(log, args)
+        }
+        AgentAction::Reproduce(args) if cfg(log)?.defect && log.run().state() == State::Edit => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct LegacyReproduction {
+                evidence: String,
+            }
+            let LegacyReproduction { evidence } = data(args)?;
+            if evidence.trim().is_empty() {
+                return Err("reproduction evidence is required".into());
+            }
             run_effect(log, "reproduction", &json!({}), Usage::new(), false, |log, _| {
                 let result = json!({"agent_observation":cerag_sandbox::output::redact(&evidence)});
                 Ok(Effect {
@@ -1041,6 +1199,33 @@ fn agent_action(log: &mut Journal, action: AgentAction) -> Result<Value, String>
                     events: vec![artifact(log, "reproduction", &result)?],
                 })
             })
+        }
+        AgentAction::ConflictingTest { file, test, reason }
+            if active_blueprint(log)?.version == 2
+                && matches!(log.run().state(), State::Plan | State::Edit | State::Diagnose)
+                && cerag_git::check_path(&file).is_ok()
+                && !test.trim().is_empty()
+                && !reason.trim().is_empty() =>
+        {
+            stop_with(
+                log,
+                Stop::Blocked,
+                "conflicting_test",
+                json!({"file":file,"test":test,"reason":reason}),
+            )
+        }
+        AgentAction::MissingInformation { questions }
+            if active_blueprint(log)?.version == 2
+                && log.run().state() == State::Plan
+                && !questions.is_empty()
+                && questions.iter().all(|question| !question.trim().is_empty()) =>
+        {
+            stop_with(
+                log,
+                Stop::MissingInformation,
+                "missing_information",
+                json!({"questions":questions}),
+            )
         }
         AgentAction::DelegateOpen { paths, path } => {
             let parent = caps(log)?;
@@ -1070,7 +1255,7 @@ fn agent_action(log: &mut Journal, action: AgentAction) -> Result<Value, String>
         AgentAction::Diagnose(value) => {
             let diagnosis: Diagnosis = data(value.clone())?;
             let mut history = progress(log)?;
-            let plan: Plan = data(document(log, "plan")?)?;
+            let plan = planning::scope_plan(log)?;
             let target_allowed = plan
                 .paths
                 .iter()
@@ -1144,26 +1329,62 @@ fn agent_action(log: &mut Journal, action: AgentAction) -> Result<Value, String>
     }
 }
 
+fn stop_with(log: &mut Journal, reason: Stop, kind: &str, payload: Value) -> Result<Value, String> {
+    run_effect(log, kind, &payload, Usage::new(), false, |log, _| {
+        Ok(Effect {
+            events: vec![
+                artifact(log, kind, &payload)?,
+                transition(Event::Stopped(reason), kind),
+            ],
+            value: payload.clone(),
+        })
+    })
+}
+
 fn drive(log: &mut Journal, replies: Vec<String>) -> Result<Value, String> {
     if log.manifest().mode != Mode::Reference {
         return Err("run mode is external".into());
     }
-    let mut model = Recorded(replies.into());
+    let lengths = replies.iter().map(String::len).collect::<Vec<_>>();
+    drive_chat(log, &mut Recorded(replies.into()), lengths)
+}
+
+fn drive_chat(
+    log: &mut Journal,
+    model: &mut dyn Chat,
+    reply_byte_limits: impl IntoIterator<Item = usize>,
+) -> Result<Value, String> {
     let mut results = Vec::new();
-    let count = model.0.len();
-    for _ in 0..count {
-        let prompt = json!({"status":status(log)?, "conventions":document(log,"conventions").ok(),
-            "latest_result":results.last()})
-        .to_string();
-        let known_reply = model.0.front().ok_or("missing recorded reply")?;
-        let tokens = (prompt.len() + known_reply.len()) as u64;
+    for reply_limit in reply_byte_limits {
+        if log.run().state() == State::Stopped {
+            break;
+        }
+        let mut prompt = json!({"status":status(log)?, "conventions":document(log,"conventions").ok(),
+            "latest_result":results.last()});
+        if active_blueprint(log)?.version == 2 {
+            prompt["instructions"] = document(log, "reference_instructions")?;
+            prompt["task"] = json!(log.manifest().task);
+            if log.run().state() == State::Plan {
+                prompt["plan_schema"] = serde_json::from_str(CHANGE_PLAN_SCHEMA).map_err(string_error)?;
+            }
+            prompt["plan"] = document(log, "plan").unwrap_or(Value::Null);
+            prompt["intent"] = document(log, "intent").unwrap_or(Value::Null);
+        }
+        let prompt = prompt.to_string();
+        let tokens = prompt.len().saturating_add(reply_limit) as u64;
         let reply = run_effect(
             log,
             "model",
             &json!({"prompt":prompt}),
             [(Dimension::ModelTokens, tokens), (Dimension::MicroUsd, 0)].into(),
             false,
-            |_, _| Ok(Effect::value(json!(model.complete(&prompt)?))),
+            |_, _| {
+                let reply = model.complete(&prompt)?;
+                if reply.len() > reply_limit {
+                    return Err("reference model reply exceeded its reserved size".into());
+                }
+                Ok(Effect::value(json!(reply)))
+            },
         )?;
         results.push(agent_action(
             log,
@@ -1267,6 +1488,21 @@ fn execute(args: &[&str]) -> Result<Value, String> {
         ["resume", id] => resume(&mut open(id)?),
         ["rebase", id, base] => rebase(&mut open(id)?, base),
         ["report", id] => document(&open(id)?, "run_report"),
+        [
+            "show",
+            id,
+            kind @ ("intake"
+            | "plan"
+            | "plan_checks"
+            | "conventions"
+            | "reproduction"
+            | "intent"
+            | "conflicting_test"
+            | "missing_information"),
+        ] => document(&open(id)?, kind),
+        ["plan-schema"] => serde_json::from_str(CHANGE_PLAN_SCHEMA).map_err(string_error),
+        ["eval", "--intent"] => intent::evidence(),
+        ["eval", "--out", out] => change_eval::eval(Path::new(out)),
         ["drive", id, file] => drive(&mut open(id)?, input(file)?),
         ["action", id, file] => {
             let mut log = open(id)?;

@@ -49,15 +49,73 @@ impl Fixture {
         path
     }
 
-    fn cerag(&self, args: &[&str], success: bool) -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_cerag"))
+    fn command(&self, args: &[&str]) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_cerag"))
             .args(args)
             .env("CERAG_HOME", &self.home)
             .env("CERAG_NO_DAEMON", "1")
             .env_remove("CERAG_RECORD")
             .env_remove("CERAG_LOG")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn planning() -> (Self, String) {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        cerag_verify::corpus::fixture(cerag_verify::corpus::Lang::Python, &repo);
+        let config = repo.join(".cerag.yaml");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str("change:\n  max_changed_files: 1\n  protected_paths: [mathx.py]\n");
+        std::fs::write(&config, text).unwrap();
+        std::fs::write(
+            repo.join("CODEOWNERS"),
+            "/mathx.py @org/math\n/tests/ @org/test\n",
+        )
+        .unwrap();
+        for args in [
+            vec!["add", ".cerag.yaml", "CODEOWNERS"],
+            vec!["commit", "-qm", "plan policy"],
+        ] {
+            let out = cerag_git::git_command(Some(&repo))
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        }
+        let fixture = Self {
+            home: root.path().join("cerag"),
+            root,
+            repo,
+        };
+        let output = fixture.command(&["index", path(&fixture.repo)]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let generation = String::from_utf8(output.stdout)
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .to_owned();
+        (fixture, generation)
+    }
+
+    fn cerag(&self, args: &[&str], success: bool) -> Value {
+        let out = self.command(args);
         assert_eq!(
             out.status.success(),
             success,
@@ -370,4 +428,156 @@ fn managed_mcp_lists_and_enforces_the_same_run_tools() {
     assert_eq!(denied["result"]["isError"], true, "{denied}");
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+fn structured_start(fixture: &Fixture, id: &str, mode: &str, generation: &str, defect: bool) {
+    let config = fixture.file("planning.json", json!({
+        "task":"Make clamp reject inverted bounds",
+        "requester":"fixture","repository":fixture.repo,"target":"HEAD","mode":mode,
+        "generation":generation,"defect":defect,"allow_draft":true,
+        "intake":{"restatement":"Reject inverted clamp bounds","acceptance":[{"id":"rule","text":"Reject inverted bounds"}],"ambiguities":[]},
+        "intent_replies":[r#"{"beyond_scope":true,"reason":"recorded overreach finding"}"#]
+    }));
+    let started = fixture.cerag(&["run", "start", id, path(&config)], true);
+    assert_eq!(started["run"]["state"], "plan");
+    assert_eq!(started["acceptance"]["rule"][1], "pending");
+}
+
+fn research_action() -> Value {
+    json!({"op":"research","args":{"target":"mathx.py","sibling_query":"is_even","helpers":[]}})
+}
+
+fn structured_plan(research: &Value) -> Value {
+    let result = research["context"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["data"]["path"] == "mathx.py")
+        .unwrap();
+    let citation = &result["citation"];
+    json!({
+        "version":2,
+        "affected_components":[{"file":"mathx.py","symbol":null,"project":null,"citations":[citation]}],
+        "edits":[{"file":"mathx.py","symbol":"clamp","reason":"Reject inverted bounds",
+            "citations":[citation],"new_functions":[],"public_api":null}],
+        "tests":[],"new_dependencies":[],"risks":[],"out_of_scope":["README.md"]
+    })
+}
+
+#[test]
+fn v2_plan_validates_pinned_evidence_and_waits_for_oversize_approval() {
+    let (fixture, generation) = Fixture::planning();
+    structured_start(&fixture, "planning", "external", &generation, false);
+    let research = fixture.action("planning", research_action());
+    assert!(research["conventions"]["configuration"]["tooling"].is_array());
+    assert!(research["conventions"]["test_template"].is_object());
+    let mut plan = structured_plan(&research);
+    let rejects = |plan: &Value| {
+        let request = fixture.file("rejected-plan.json", json!({"op":"plan","args":plan}));
+        fixture.cerag(&["run", "action", "planning", path(&request)], false);
+    };
+    plan["edits"][0]["unknown"] = json!(true);
+    rejects(&plan);
+    plan = structured_plan(&research);
+    plan["edits"][0]["citations"] = json!(["mathx.py:10000-10001"]);
+    rejects(&plan);
+    plan = structured_plan(&research);
+    plan["edits"][0]["new_functions"] = json!(["new_helper"]);
+    rejects(&plan);
+    plan = structured_plan(&research);
+    plan["edits"][0]["public_api"] =
+        json!({"before":"def clamp(x, lo, hi):","after":"def clamp(x, low, high):"});
+    plan["tests"] = json!([{"file":"tests/test_mathx.py","name":"test_inverted","action":"add",
+        "reason":"Check the new error","citations":[research["conventions"]["test_template"]["citation"]]}]);
+    let result = fixture.action("planning", json!({"op":"plan","args":plan}));
+    assert_eq!(result["run"]["state"], "await_plan_approval");
+    assert_eq!(result["plan_checks"]["counts"]["files"], 2);
+    assert_eq!(result["plan_checks"]["counts"]["teams"], 2);
+    let flags = result["plan_checks"]["flags"].as_array().unwrap();
+    for kind in ["public_api", "protected_path", "ownership_boundary"] {
+        assert!(flags.iter().any(|flag| flag["kind"] == kind), "{flags:?}");
+    }
+    fixture.cerag(&["write", "edit", EDIT, "--run", "planning"], false);
+    let prepared = fixture.cerag(&["run", "approve-plan", "planning"], true);
+    assert!(prepared["workspace"].is_string());
+    assert_eq!(fixture.cerag(&["run", "show", "planning", "plan"], true), plan);
+    fixture.cerag(&["run", "replay", "planning"], true);
+}
+
+#[test]
+fn v2_reference_reports_conflicts_and_preserves_intake_criteria() {
+    let (fixture, generation) = Fixture::planning();
+    structured_start(&fixture, "conflict", "reference", &generation, false);
+    let replies = fixture.file("stop-replies.json", json!([
+        r#"{"op":"acceptance","args":{"id":"rule","status":"in_progress"}}"#,
+        r#"{"op":"conflicting_test","args":{"file":"tests/test_mathx.py","test":"test_mean","reason":"The task conflicts with the existing contract"}}"#
+    ]));
+    let result = fixture.cerag(&["run", "drive", "conflict", path(&replies)], true);
+    assert_eq!(result["status"]["run"]["stop"], "blocked");
+    assert_eq!(
+        result["status"]["acceptance"]["rule"],
+        json!(["Reject inverted bounds", "in_progress"])
+    );
+    assert!(result["status"]["workspace"].is_null());
+    assert_eq!(
+        fixture.cerag(&["run", "show", "conflict", "conflicting_test"], true)["test"],
+        "test_mean"
+    );
+    let replay = fixture.cerag(&["run", "replay", "conflict"], true);
+    assert!(replay.is_object());
+}
+
+#[test]
+fn v2_incomplete_intake_stops_before_planning() {
+    let fixture = Fixture::new();
+    let config = fixture.file(
+        "missing.json",
+        json!({
+            "task":"Change an unspecified value","requester":"fixture","repository":fixture.repo,
+            "target":"HEAD","mode":"reference","plan_version":2,
+            "intake_reply":json!({"restatement":"Change a value","acceptance":[{"id":"task","text":"Specify the value"}],
+                "ambiguities":[{"question":"Which value?","blocking":true,"assumption":null}]}).to_string()
+        }),
+    );
+    let result = fixture.cerag(&["run", "start", "missing", path(&config)], true);
+    assert_eq!(result["run"]["stop"], "missing_information");
+    assert_eq!(result["intake"]["ambiguities"][0]["question"], "Which value?");
+    assert!(result["workspace"].is_null());
+}
+
+#[test]
+fn v2_reference_defect_requires_reproduction_and_records_advisory_intent() {
+    let (fixture, generation) = Fixture::planning();
+    structured_start(&fixture, "defect", "reference", &generation, true);
+    let record = |actions: Vec<Value>| {
+        let file = fixture.file(
+            "defect-replies.json",
+            json!(actions.iter().map(Value::to_string).collect::<Vec<_>>()),
+        );
+        fixture.cerag(&["run", "drive", "defect", path(&file)], true)
+    };
+    let research = record(vec![research_action()]);
+    let plan = structured_plan(&research["results"][0]);
+    let planned = record(vec![json!({"op":"plan","args":plan})]);
+    assert_eq!(planned["status"]["run"]["state"], "edit");
+    let edit = json!({"op":"tool","args":{"name":"edit","args":{"operations":[
+        {"op":"replace","path":"mathx.py","old":"def clamp(x, lo, hi):\n",
+            "new":"def clamp(x, lo, hi):\n    if lo > hi:\n        raise ValueError('inverted range')\n"}
+    ]}}});
+    let early = fixture.file("early-reply.json", json!([edit.to_string()]));
+    fixture.cerag(&["run", "drive", "defect", path(&early)], false);
+    let result = record(vec![
+        json!({"op":"reproduce","args":{"kind":"unavailable","reason":"Fixture build validation is absent"}}),
+        edit,
+        json!({"op":"tool","args":{"name":"check","args":{}}}),
+        json!({"op":"review","args":{"summary":"Reviewed the guard against the pinned plan"}}),
+        json!({"op":"tool","args":{"name":"propose","args":{}}}),
+    ]);
+    assert_eq!(result["results"][0]["status"], "unavailable");
+    assert_eq!(result["status"]["run"]["state"], "diagnose", "{result}");
+    let report = fixture.cerag(&["run", "report", "defect"], true);
+    assert_eq!(report["intent"]["beyond_scope"], true);
+    assert_eq!(report["intent"]["veto"], false);
+    assert_eq!(report["execution_available"], false);
+    assert_eq!(report["elevated_review"], true);
 }

@@ -601,6 +601,17 @@ impl Session {
             .map(Some)
     }
 
+    /// Runs the pinned targeted test action when available, or the pinned full test suite.
+    pub fn run_managed_tests(&mut self, m: &Meta, paths: &[String]) -> Result<Option<Value>, Failure> {
+        if let Some(run) = self.run_targeted(m, paths)? {
+            return Ok(Some(run));
+        }
+        if !self.recipe(m).contains_key("test") {
+            return Ok(None);
+        }
+        self.run_in(m, &json!({"action":"test"})).map(Some)
+    }
+
     fn run_in(&mut self, m: &Meta, a: &Value) -> Result<Value, Failure> {
         let files: Vec<String> = a
             .get("files")

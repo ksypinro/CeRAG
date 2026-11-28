@@ -9,6 +9,11 @@ pub const FIX_DEFECT: &str = include_str!("../blueprints/fix-defect.yaml");
 /// Default general-change blueprint.
 pub const GENERAL_CHANGE: &str = include_str!("../blueprints/general-change.yaml");
 
+/// Defect blueprint with reviewed planning evidence and an intent stage.
+pub const FIX_DEFECT_V2: &str = include_str!("../blueprints/fix-defect-v2.yaml");
+/// General-change blueprint with reviewed planning evidence and an intent stage.
+pub const GENERAL_CHANGE_V2: &str = include_str!("../blueprints/general-change-v2.yaml");
+
 /// A controller-owned action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -25,6 +30,8 @@ pub enum Action {
     Check,
     /// Run all applicable independent verification.
     Verify,
+    /// Compare the verified candidate to the task and plan.
+    Intent,
     /// Prepare a local proposal.
     Propose,
 }
@@ -63,7 +70,7 @@ enum Kind {
     Agent,
 }
 
-/// A checked version-one blueprint.
+/// A checked versioned blueprint.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Blueprint {
@@ -85,7 +92,7 @@ impl Blueprint {
     /// Parses and validates the success path and bounded repair edges.
     pub fn parse(yaml: &str) -> Result<Self, String> {
         let bp: Self = serde_norway::from_str(yaml).map_err(|e| e.to_string())?;
-        if bp.version != 1 || !matches!(bp.blueprint.as_str(), "fix-defect" | "general-change") {
+        if !matches!(bp.version, 1 | 2) || !matches!(bp.blueprint.as_str(), "fix-defect" | "general-change") {
             return Err("unsupported blueprint or version".into());
         }
         let tools = bp
@@ -96,7 +103,7 @@ impl Blueprint {
         if tools.len() != bp.tools.len() {
             return Err("duplicate blueprint tools".into());
         }
-        const MANDATORY: &[Stage] = &[
+        let mut mandatory = vec![
             Stage::Agent(Output::Plan),
             Stage::Host(Action::ValidatePlan),
             Stage::Host(Action::CreateWorkspace),
@@ -106,8 +113,11 @@ impl Blueprint {
             Stage::Host(Action::Check),
             Stage::Agent(Output::SelfReview),
             Stage::Host(Action::Verify),
-            Stage::Host(Action::Propose),
         ];
+        if bp.version == 2 {
+            mandatory.push(Stage::Host(Action::Intent));
+        }
+        mandatory.push(Stage::Host(Action::Propose));
         let mut stages = Vec::new();
         let mut ids = BTreeSet::new();
         let mut repair = None;
@@ -126,7 +136,9 @@ impl Blueprint {
             match (&stage, &node.on_fail, node.max_loops) {
                 (Stage::Host(Action::Check | Action::Verify), Some(target), Some(bound))
                     if (1..=32).contains(&bound) && repair == Some(target.as_str()) => {}
-                (_, None, None) => {}
+                (Stage::Host(Action::Intent), Some(target), Some(1))
+                    if bp.version == 2 && node.id == "intent" && repair == Some(target.as_str()) => {}
+                (stage, None, None) if *stage != Stage::Host(Action::Intent) => {}
                 _ => return Err(format!("invalid repair edge on node {}", node.id)),
             }
             if stage == Stage::Agent(Output::Edit) {
@@ -141,7 +153,7 @@ impl Blueprint {
                 stages.push(stage);
             }
         }
-        if stages != MANDATORY || (bp.blueprint == "fix-defect" && !reproduced) {
+        if stages != mandatory || (bp.blueprint == "fix-defect" && !reproduced) {
             return Err("blueprint bypasses or reorders mandatory stages".into());
         }
         Ok(bp)
@@ -152,7 +164,7 @@ impl Blueprint {
         self.tools.iter().filter_map(|name| Tool::resolve(name)).collect()
     }
 
-    /// Tighter limit for a configured check or verify repair edge.
+    /// Tighter limit for a configured check, verify or intent repair edge.
     pub fn repair_limit(&self, action: Action) -> Option<u32> {
         self.nodes
             .iter()

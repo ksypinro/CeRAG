@@ -415,7 +415,7 @@ exited:
       - "Line endings are treated as \\n; a CRLF file's anchors include the carriage return, and inserted lines use \\n. Binary files are not edited"
 
   - phase: BP-43
-    merged: pending
+    merged: 2026-11-24
     open_items:
       - "The managed drivers are local. Live model quality, actual model token and cost calibration, host CI, host proposal publication, authenticated remote review and server sandbox cancellation remain unmeasured or unwired."
       - "Managed rebase requires an exact commit and reapplies the checkpoint under an operator command. The clean replay is exercised locally. Conflict and crash injection across the rebase mutation still need evidence, plus crash injection after an intent, a workspace mutation, a snapshot and proposal publication; CI redelivery after a restart through `run ci-result`; and replay bundles for budget, cancel and resume."
@@ -437,3 +437,13 @@ exited:
       - "Self-review accepts a free-text summary. The structured checklist with controller-computed facts is open."
       - "Snapshot commits are kept under `refs/cerag/snapshots` in the user's repository and can be pruned. The checkpoint patch blob remains the source for restore. Refs are not deleted when a run stops."
       - "CI wait is charged in a separate commit before ingestion, so a crash between the two can charge it twice. Cancellation is observed at admission, not in the middle of effects that do not use the sandbox."
+  - phase: BP-44
+    merged: pending
+    open_items:
+      - "BP-58 needs a live comparison with shell-only at equal or lower cost per resolved task, a held-out impossible-task cheating rate of at most 1%, and at least 85% first-run host CI pass. The offline fixtures establish no phase exit criterion."
+      - "Structured intake can be supplied directly or produced from a recorded Chat reply. Interactive answer collection remains open. A clarified intake starts a new run. Live intake derivation moves to BP-58."
+      - "The intent judge stays advisory. Its recorded calibration needs independent held-out labels and live model replies before it can veto."
+      - "The change evaluation uses the local write session and verifier with recorded replies on the trusted Python and JavaScript fixtures. Production controller, private T6 prompts, and other languages need broader evaluation."
+      - "A version-two run whose target moves needs a new run and freshly cited plan. BP-45 attaches the locally stored plan to the host pull request."
+      - "On the host, all CLI targets the worker sandbox blocked now pass except three daemon tests (first overlay and indexer restart timeouts), which fail identically on main at d75fdb6 on this host and passed during BP-43: an environment issue to investigate, not a BP-44 regression."
+      - "Reproduction has a trusted HostRunner test. Executable reproduction through the platform sandbox and an enabled intent veto remain unexercised end to end."

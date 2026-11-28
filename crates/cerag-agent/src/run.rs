@@ -64,6 +64,8 @@ pub enum Stop {
     PolicyViolation,
     /// Progress requires information or permission.
     Blocked,
+    /// Blocking task information or acceptance criteria are absent.
+    MissingInformation,
     /// Infrastructure failed or did not return a usable result.
     Infrastructure,
     /// The second CI round failed.
@@ -114,6 +116,8 @@ pub enum Event {
     Reviewed(Candidate),
     /// Full independent verification passed.
     Verified(Candidate),
+    /// A calibrated intent judge vetoed the current verified candidate.
+    IntentVeto(Candidate),
     /// A completed check failed. Its identity refers to durable evidence.
     Failed(String),
     /// The agent diagnosed the observed failure.
@@ -209,6 +213,7 @@ impl Run {
             (S::Check, Checked(c)) if self.candidate() == Some(c) => S::SelfReview,
             (S::SelfReview, Reviewed(c)) if self.candidate() == Some(c) => S::Verify,
             (S::Verify, Verified(c)) if self.candidate() == Some(c) => S::Propose,
+            (S::Propose, IntentVeto(c)) if self.candidate() == Some(c) => S::Edit,
             (S::Check | S::Verify | S::AwaitCi, Failed(id)) if !id.is_empty() => {
                 self.failure = Some(id.clone());
                 S::Diagnose
