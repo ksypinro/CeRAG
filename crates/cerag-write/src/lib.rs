@@ -149,6 +149,7 @@ const ACTIONS: &[&str] = &[
 
 /// Updates a workspace's overlay and returns its ref.
 type OverlayFn = dyn Fn(&Meta) -> Result<String, String> + Send + Sync;
+type WriteAdmission = dyn Fn() -> Result<(), String> + Send + Sync;
 
 /// A write session over one repository.
 pub struct Session {
@@ -160,6 +161,7 @@ pub struct Session {
     pub home: PathBuf,
     runner: Box<dyn Runner + Send>,
     overlay: Option<Box<OverlayFn>>,
+    write_admission: Option<Box<WriteAdmission>>,
     registry: Box<dyn cerag_verify::deps::Registry + Send + Sync>,
 }
 
@@ -215,6 +217,7 @@ impl Session {
             home: home.to_path_buf(),
             runner,
             overlay: None,
+            write_admission: None,
             registry: Box::new(cerag_verify::deps::Offline),
         }
     }
@@ -232,6 +235,15 @@ impl Session {
     /// The registry `propose` and `check` ask about dependencies.
     pub fn with_registry(mut self, r: impl cerag_verify::deps::Registry + Send + Sync + 'static) -> Self {
         self.registry = Box::new(r);
+        self
+    }
+
+    /// Checks the current deployment's write policy before each write-profile action.
+    pub fn with_write_admission(
+        mut self,
+        check: impl Fn() -> Result<(), String> + Send + Sync + 'static,
+    ) -> Self {
+        self.write_admission = Some(Box::new(check));
         self
     }
 
@@ -253,6 +265,15 @@ impl Session {
 
     /// Runs one tool.
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, Failure> {
+        let writes = matches!(name, "edit" | "run" | "check" | "propose")
+            || name == "workspace"
+                && matches!(
+                    args["action"].as_str(),
+                    Some("create" | "snapshot" | "restore" | "discard")
+                );
+        if writes && let Some(admit) = &self.write_admission {
+            admit().map_err(|e| fail("refused", e))?;
+        }
         match name {
             "workspace" => self.workspace(args),
             "edit" => self.edit(args),

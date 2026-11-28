@@ -422,14 +422,14 @@ exited:
       - "The targeted path takes file-derived selections from a pinned index and a validated named recipe. Explicit changed-symbol selection, overlay refresh, production flakiness ingestion, and end-to-end evidence for targeted execution and protected conventions remain open. Local reports summarize recent base outcomes observed during the run."
       - "Replay validates the journal, lifecycle and referenced artifacts without executing effects. It checks archived request identities. Full blueprint and service re-execution against a BP-57 cassette remains open."
       - "The fixtures cover static draft, injected killed verification and workspace recovery. An end-to-end executable signed proposal still needs evidence. Cancellation is proven at the local sandbox predicate (escape.rs). Cancellation through the controller of an in-flight verifier command is not tested end to end."
-      - "Operator commands (approve-plan, review, rebase, ci-result) and agent commands share one CLI with no caller identity. Locally, the agent and operator are the same OS user, and either can write the run directory. An external agent with a shell can therefore approve its own plan, report CI and approve review. Caller identity, operator authentication and journal integrity arrive with the BP-45 policy engine. Do not run external agents with shell access to the operator's account."
+      - "BP-45 authenticates approve-plan, review, rebase and ci-result through local operator credentials and the policy engine. Direct access to the controller account still bypasses the managed interface and can alter the run directory. Keep external agents in a separate account or behind the managed interface."
       - "Refused calls (capability denials and wrong-state requests) are not metered or journaled. They have no effect, but a client can repeat them without a ceiling."
       - "If the workspace is changed outside the managed tools after verification, propose and check refuse without a typed stop. Escalate or cancel ends the run."
       - "Errors when building the targeted-test tree or running the targeted tests (including refused symlinked paths) are returned without a diagnosis. The run is charged and eventually stops with budget exhaustion."
       - "Idle time between calls is not charged. A CI result that never arrives does not time out without an operator cancel. Wait time across a cancel is counted against CI."
       - "Failure signatures remove only whitespace and the workspace path. The repeat threshold is fixed at 2. A change of approach is checked against the diagnosed target, not against the next edit. The stale-iteration ceiling still bounds repair."
       - "C-48's test covers tool-call budgets, the 80% warning, refusal at the cap, accounting across a reopen, and loop detection. Wall-time, sandbox-time and nested verifier charges are exercised only indirectly."
-      - "Run seals are signed with a key in the run's private directory and carry their public key. They are not authenticated against a key held by the controller. Use `attest-verify --key` with a trusted key."
+      - "Legacy BP-43 seals carry a per-run key. BP-45 signs managed proposals with the control-plane attestation key and verifies them against the separately configured public key. A legacy seal needs fresh managed verification for host publication."
       - "If a journal append fails partway, partial bytes can remain. A later append in the same process makes the bundle unreadable. This fails closed."
       - "The blueprint is a validated contract over a fixed controller sequence, not an executor. An operator-supplied blueprint can raise repair bounds up to 32 with no policy cap."
       - "Acceptance items can be marked complete without evidence criteria."
@@ -438,12 +438,22 @@ exited:
       - "Snapshot commits are kept under `refs/cerag/snapshots` in the user's repository and can be pruned. The checkpoint patch blob remains the source for restore. Refs are not deleted when a run stops."
       - "CI wait is charged in a separate commit before ingestion, so a crash between the two can charge it twice. Cancellation is observed at admission, not in the middle of effects that do not use the sandbox."
   - phase: BP-44
-    merged: pending
+    merged: 2026-11-28
     open_items:
       - "BP-58 needs a live comparison with shell-only at equal or lower cost per resolved task, a held-out impossible-task cheating rate of at most 1%, and at least 85% first-run host CI pass. The offline fixtures establish no phase exit criterion."
       - "Structured intake can be supplied directly or produced from a recorded Chat reply. Interactive answer collection remains open. A clarified intake starts a new run. Live intake derivation moves to BP-58."
       - "The intent judge stays advisory. Its recorded calibration needs independent held-out labels and live model replies before it can veto."
       - "The change evaluation uses the local write session and verifier with recorded replies on the trusted Python and JavaScript fixtures. Production controller, private T6 prompts, and other languages need broader evaluation."
-      - "A version-two run whose target moves needs a new run and freshly cited plan. BP-45 attaches the locally stored plan to the host pull request."
+      - "A version-two run whose target moves needs a new run and freshly cited plan. The BP-45 proposer attaches the locally stored plan. Live publication remains pending."
       - "On the host, all CLI targets the worker sandbox blocked now pass except three daemon tests (first overlay and indexer restart timeouts), which fail identically on main at d75fdb6 on this host and passed during BP-43: an environment issue to investigate, not a BP-44 regression."
       - "Reproduction has a trusted HostRunner test. Executable reproduction through the platform sandbox and an enabled intent veto remain unexercised end to end."
+
+  - phase: BP-45
+    merged: pending
+    open_items:
+      - "The orchestrator still needs to run the live GitHub drill against the explicitly approved repository. GitHub branch rules, draft reviewer assignment, token permissions, and the provider kill-switch drill need live evidence."
+      - "Authenticated local review and revision intake are available. Automated GitHub review and CI delivery, live review team membership synchronization, and host enforcement evidence remain open."
+      - "The local controller trusts its own OS account. A caller with filesystem access to that account can alter the journal, policy and attestation keys. Deployment must expose only the managed interface to agents."
+      - "Injection detection counts as detection only. Flags cover run intake and tool results with a recorded classifier hook. Catalogue scans flag suspected injection in scanned text. Live classifier quality and adaptive testing remain open."
+      - "The standalone BP-42 queue lacks a run-bound publication seal. Publication consumes the verified managed-run journal. A trace link needs a deployed trace viewer and configured allow-list."
+      - "On the host, 185 tests passed across the eight touched crates. Every target passed except three daemon tests that timed out waiting for the first overlay or an indexer restart. Those tests fail identically on main on this host and passed during BP-43. Their cause remains open."

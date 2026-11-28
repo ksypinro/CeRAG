@@ -50,7 +50,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-cli/tests/agent_run.rs::c04_conventions_remain_data_and_cannot_expand_authority
     abuse_cases: [AC-04]
 
   - id: C-05
@@ -169,7 +170,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-cli/tests/agent_run.rs::managed_mcp_lists_and_enforces_the_same_run_tools
     abuse_cases: [AC-01, AC-17]
 
   - id: C-21
@@ -178,7 +180,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-cli/tests/agent_run.rs::c21_managed_dispatch_validates_schema_before_policy_and_denies_operator_impersonation
     abuse_cases: [AC-07]
 
   - id: C-22
@@ -187,7 +190,8 @@ controls:
     kind: preventive
     mechanism: deterministic
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-policy/src/flow.rs::injection_fixtures_are_denied_at_each_privileged_field
     abuse_cases: [AC-07]
 
   - id: C-23
@@ -236,7 +240,8 @@ controls:
     kind: detective
     mechanism: heuristic
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-cli/tests/agent_run.rs::c27_run_ingestion_and_tool_output_flags_are_recorded_as_detection_only
     abuse_cases: [AC-01, AC-04]
 
   - id: C-30
@@ -395,7 +400,8 @@ controls:
     kind: preventive
     mechanism: process
     phase: BP-45
-    status: planned
+    status: implemented
+    test: crates/cerag-cli/tests/agent_run.rs::c45_code_owner_review_and_the_write_switch
     abuse_cases: [AC-18]
 
   - id: C-46

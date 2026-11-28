@@ -400,6 +400,13 @@ pub fn scan_candidates(s: &ScanResult, limits: &Limits) -> Vec<Candidate> {
             format!("unicode ({} flagged characters or identifiers)", s.unicode_total),
         );
     }
+    if s.suspected_injection {
+        push(
+            class::SUSPECTED_INJECTION,
+            6,
+            "injection.instruction-override".into(),
+        );
+    }
     if s.max_line_len as usize > limits.long_line {
         push(
             class::LONG_LINES,

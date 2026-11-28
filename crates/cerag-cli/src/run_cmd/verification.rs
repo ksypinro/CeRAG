@@ -1,8 +1,8 @@
 //! Verification and report preparation for the local orchestrator.
 
 use super::{
-    Effect, Review, active_blueprint, artifact, cfg, data, document, failure, intent, planning, run_effect,
-    string_error, transition, workspace,
+    Effect, Review, active_blueprint, artifact, cfg, data, detection, document, failure, intent, planning,
+    policy_gate, run_effect, string_error, transition, workspace,
 };
 use cerag_agent::budget::Usage;
 use cerag_agent::record::{Entry, Journal};
@@ -11,6 +11,7 @@ use cerag_verify::gates::{Input, Origin};
 use cerag_verify::{GateId, Kind, Verdict};
 use cerag_write::{Session, workspace::Meta};
 use serde_json::{Value, json};
+use std::path::Path;
 
 pub(super) fn dynamic_build(log: &Journal, meta: &Meta) -> Result<bool, String> {
     // Inspect the pinned recipe independently of the mutable candidate.
@@ -189,7 +190,15 @@ pub(super) fn verify(log: &mut Journal, full: bool, usage: Usage) -> Result<Valu
         &json!({"validated":execution}),
         usage,
         execution,
-        |log, writer| verify_candidate(log, writer, full, execution),
+        |log, writer| {
+            verify_candidate(
+                log,
+                writer,
+                full,
+                execution,
+                &cerag_daemon::paths::home().join("keys"),
+            )
+        },
     )
 }
 
@@ -198,6 +207,7 @@ fn verify_candidate(
     writer: &mut Session,
     full: bool,
     execution: bool,
+    keys: &Path,
 ) -> Result<Effect, String> {
     let name = if full { "verify" } else { "check" };
     let meta = workspace(log, writer)?;
@@ -313,8 +323,26 @@ fn verify_candidate(
         }
     };
     let mut report_value = serde_json::to_value(&report).map_err(string_error)?;
+    let mut flags = detection::all(log)?;
+    let detected = detection::observation(log, "tool-result", name, &report_value)?;
+    if let Some(Entry::Artifact { content, .. }) = &detected {
+        flags.push(serde_json::from_slice(&log.load(content).map_err(string_error)?).map_err(string_error)?);
+    }
+    report_value["injection_detections"] = json!(flags);
+    let protected_flags = report
+        .gates
+        .iter()
+        .filter(|gate| gate.gate == GateId::G11)
+        .flat_map(|gate| gate.findings.iter())
+        .filter(|finding| finding.rule == "G11-protected");
+    report_value["review_flags"] = json!({
+        "protected_paths":protected_flags.collect::<Vec<_>>(),
+        "plan_boundaries":plan_checks["flags"],
+    });
     let report_ref = artifact(log, name, &report_value)?;
     let mut events = vec![report_ref];
+    events.extend(detected);
+    let signed_report_value = report_value.clone();
     if !full {
         events.push(artifact(log, "test_selection", &target_evidence)?);
     }
@@ -402,8 +430,8 @@ fn verify_candidate(
             });
         }
         if full {
-            let bytes = serde_json::to_vec(&report).map_err(string_error)?;
-            let statement = cerag_verify::attest::statement(
+            let bytes = serde_json::to_vec(&signed_report_value).map_err(string_error)?;
+            let mut statement = cerag_verify::attest::statement(
                 &report,
                 &bytes,
                 patch.as_bytes(),
@@ -412,11 +440,17 @@ fn verify_candidate(
                 &log.manifest().models,
                 None,
             );
-            let signer =
-                cerag_verify::attest::Signer::load_or_create(&log.dir().join("private").join("keys"))?;
+            let plan = document(log, "plan")?;
+            statement["predicate"]["proposal_context"] = json!({
+                "tenant":log.manifest().scope, "repository":config.proposal_repo,
+                "target":log.manifest().target,
+                "plan_sha256":cerag_verify::attest::sha256(plan.to_string().as_bytes()),
+                "elevated_review":report_value["elevated_review"] == true || report.elevated_review,
+                "prepared_at":policy_gate::now()?,
+            });
+            let signer = cerag_verify::attest::Signer::load_or_create(keys)?;
             let signed_report = log.store(&bytes).map_err(string_error)?;
-            let key = std::fs::read_to_string(log.dir().join("private/keys/attestation.pub.pem"))
-                .map_err(string_error)?;
+            let key = std::fs::read_to_string(&signer.public_pem).map_err(string_error)?;
             let seal = json!({"candidate":log.run().candidate(),"attestation":signer.sign(&statement),
             "report":signed_report.digest(), "public_key_pem":key});
             events.push(Entry::Artifact {
@@ -483,6 +517,32 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         fixture(Lang::Python, repo.path());
         let repository = repo.path().canonicalize().unwrap();
+        std::fs::write(repository.join("CODEOWNERS"), "* @fixture-owner @acme/changes\n").unwrap();
+        for args in [&["add", "CODEOWNERS"][..], &["commit", "-qm", "code owners"][..]] {
+            let out = cerag_git::git_command(Some(&repository))
+                .args([
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        }
+        let target = String::from_utf8(
+            cerag_git::git_command(Some(&repository))
+                .args(["symbolic-ref", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_owned();
         let base = cerag_git::Repo::open(&repository)
             .unwrap()
             .resolve("HEAD")
@@ -491,6 +551,9 @@ mod tests {
             limits: budget::offline_limits(),
             defect: false,
             require_approval: false,
+            require_proposal_approval: true,
+            proposal_repo: Some("acme/sample".into()),
+            injection_classifier_replies: Default::default(),
             ci: false,
             allow_draft: false,
             conventions: Default::default(),
@@ -499,11 +562,11 @@ mod tests {
         let manifest = Manifest {
             id: "seal-fixture".into(),
             mode: Mode::Reference,
-            task: "Add double".into(),
+            task: "Add double ![tracking](https://evil.example/pixel)".into(),
             requester: "fixture".into(),
             repository,
             scope: "local".into(),
-            target: "HEAD".into(),
+            target,
             base: base.clone(),
             generation: Some("fixture-gen".into()),
             models: vec!["recorded".into()],
@@ -556,15 +619,24 @@ mod tests {
             transition(Event::Formatted(candidate.clone()), "no formatter"),
         ])
         .unwrap();
-        let checked = verify_candidate(&log, &mut writer, false, true).unwrap();
+        let checked = verify_candidate(&log, &mut writer, false, true, &root.path().join("keys")).unwrap();
         assert_eq!(checked.value["verdict"], "pass", "{}", checked.value);
         log.commit(checked.events).unwrap();
         log.transition(Event::Reviewed(candidate), "diff and new test reviewed")
             .unwrap();
-        let verified = verify_candidate(&log, &mut writer, true, true).unwrap();
+        let verified = verify_candidate(&log, &mut writer, true, true, &root.path().join("keys")).unwrap();
         assert_eq!(verified.value["verdict"], "pass", "{}", verified.value);
         log.commit(verified.events).unwrap();
-        let body = propose(&mut log).unwrap();
+        let held = propose(&mut log).unwrap();
+        assert_eq!(held["status"], "proposal approval required");
+        let body = super::super::review::approve_proposal_as(
+            &mut log,
+            &policy_gate::Operator {
+                login: "fixture-operator".into(),
+                teams: Default::default(),
+            },
+        )
+        .unwrap();
         assert_eq!(body["state"], "await_human_review");
         if structured {
             assert_eq!(body["proposal"]["plan"], plan);
@@ -573,10 +645,14 @@ mod tests {
         }
         let seal = document(&log, "seal").unwrap();
         let signature: attest::Envelope = serde_json::from_value(seal["attestation"].clone()).unwrap();
-        let key = attest::raw_from_pem(seal["public_key_pem"].as_str().unwrap()).unwrap();
+        let trusted = std::fs::read_to_string(root.path().join("keys/attestation.pub.pem")).unwrap();
+        let key = attest::raw_from_pem(&trusted).unwrap();
+        assert_eq!(seal["public_key_pem"], trusted);
         let statement = attest::verify(&signature, &key, patch.as_bytes()).unwrap();
         let signed = std::fs::read(log.dir().join("blobs").join(seal["report"].as_str().unwrap())).unwrap();
         assert_eq!(statement["predicate"]["report_sha256"], attest::sha256(&signed));
         assert_eq!(statement["predicate"]["run_id"], "seal-fixture");
+        crate::propose_cmd::exercise_fake(&mut log, root.path(), "acme/sample");
+        super::super::review::exercise_review(&mut log, root.path());
     }
 }

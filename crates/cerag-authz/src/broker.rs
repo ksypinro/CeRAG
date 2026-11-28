@@ -21,6 +21,9 @@ use std::sync::Mutex;
 /// Longest a grant may live, seconds.
 pub const MAX_TTL: u64 = 900;
 
+const WRITE_PREFIX: &str = "github-write:";
+const WRITE_PERMISSIONS: [&str; 2] = ["contents:write", "pull_requests:write"];
+
 /// Permissions a grant may carry.
 pub const PERMISSIONS: &[&str] = &[
     "registry:read",
@@ -202,6 +205,21 @@ impl Broker {
         ttl: u64,
         now: u64,
     ) -> Result<String, Refused> {
+        if upstream.is_some_and(|name| name.starts_with(WRITE_PREFIX)) {
+            return Err(Refused::NotGranted("proposer-only credential".into()));
+        }
+        self.issue(op, repo, permissions, upstream, ttl, now)
+    }
+
+    fn issue(
+        &self,
+        op: &str,
+        repo: &str,
+        permissions: &[&str],
+        upstream: Option<&str>,
+        ttl: u64,
+        now: u64,
+    ) -> Result<String, Refused> {
         if repo.is_empty() || op.is_empty() {
             return Err(Refused::BadRequest(
                 "an operation and a repository are required".into(),
@@ -270,6 +288,9 @@ impl Broker {
     /// Exchanges a grant for an upstream credential: only for `registry:read` grants naming that
     /// upstream. Called by the mirror or a connector, outside any sandbox.
     pub fn credential(&self, token: &str, upstream: &str, now: u64) -> Result<Credential, Refused> {
+        if upstream.starts_with(WRITE_PREFIX) {
+            return Err(Refused::NotGranted("proposer-only credential".into()));
+        }
         let g = self.verify(token, now)?;
         if g.upstream.as_deref() != Some(upstream) {
             return Err(Refused::NotGranted(format!("not granted for {upstream}")));
@@ -290,6 +311,49 @@ impl Broker {
     /// Grants minted so far.
     pub fn audit(&self) -> Vec<Minted> {
         self.audit.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Credential broker endpoint for the isolated control-plane proposer.
+///
+/// Keep this instance and its secrets file outside the agent's account and environment.
+pub struct ProposerBroker(Broker);
+
+impl ProposerBroker {
+    /// Opens the owner-only broker secrets file in the proposer process.
+    pub fn from_file(path: &Path) -> Result<Self, String> {
+        Broker::from_file(path).map(Self)
+    }
+
+    /// Issues a one-minute grant for the exact repository's configured write credential.
+    pub fn grant(&self, repo: &str, now: u64) -> Result<String, Refused> {
+        let upstream = format!("{WRITE_PREFIX}{repo}");
+        if !matches!(self.0.secrets.get(&upstream), Some(Credential::Bearer(token)) if
+            !token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+        {
+            return Err(Refused::NotGranted("no valid repository write credential".into()));
+        }
+        self.0
+            .issue("propose", repo, &WRITE_PERMISSIONS, Some(&upstream), 60, now)
+    }
+
+    /// Exchanges a matching, unexpired proposer grant immediately before an upstream operation.
+    pub fn credential(
+        &self,
+        token: &str,
+        repo: &str,
+        permission: &str,
+        now: u64,
+    ) -> Result<Credential, Refused> {
+        if !WRITE_PERMISSIONS.contains(&permission) {
+            return Err(Refused::NotGranted("unsupported proposer permission".into()));
+        }
+        let grant = self.0.check(token, repo, permission, now)?;
+        let upstream = format!("{WRITE_PREFIX}{repo}");
+        if grant.op != "propose" || grant.upstream.as_deref() != Some(&upstream) {
+            return Err(Refused::NotGranted("wrong proposer grant".into()));
+        }
+        self.0.secrets.get(&upstream).cloned().ok_or(Refused::Invalid)
     }
 }
 
@@ -392,6 +456,44 @@ mod tests {
         );
         let audit = serde_json::to_string(&b.audit()).unwrap();
         assert!(audit.contains("acme/web") && !audit.contains("s3cret") && !audit.contains("ghs_"));
+    }
+
+    #[test]
+    fn repository_write_secret_cannot_be_exchanged_by_read_broker() {
+        let upstream = "github-write:acme/web";
+        let broker = Broker::new([(upstream.into(), "bearer:offline_fixture".into())]).unwrap();
+        assert!(
+            broker
+                .mint("propose", "acme/web", &WRITE_PERMISSIONS, Some(upstream), 60, 0)
+                .is_err()
+        );
+        assert!(
+            broker
+                .mint("fetch", "acme/web", &["contents:read"], Some(upstream), 60, 0)
+                .is_err()
+        );
+        let internal = broker
+            .issue("fetch", "acme/web", &["contents:read"], Some(upstream), 60, 0)
+            .unwrap();
+        assert!(broker.credential(&internal, upstream, 0).is_err());
+        let proposer = ProposerBroker(broker);
+        let grant = proposer.grant("acme/web", 7).unwrap();
+        assert!(
+            proposer
+                .credential(&grant, "acme/web", "contents:write", 66)
+                .is_ok()
+        );
+        assert!(
+            proposer
+                .credential(&grant, "acme/db", "contents:write", 66)
+                .is_err()
+        );
+        assert!(
+            proposer
+                .credential(&grant, "acme/web", "contents:write", 67)
+                .is_err()
+        );
+        assert!(proposer.grant("acme/db", 7).is_err());
     }
 
     #[test]

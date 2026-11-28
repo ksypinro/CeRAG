@@ -78,6 +78,7 @@ impl Live {
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(30))
             .user_agent("cerag-verify")
+            .redirect(reqwest::redirect::Policy::none())
             .tls_backend_preconfigured(tls)
             .build()
             .map_err(|e| e.to_string())?;
@@ -118,12 +119,30 @@ impl Live {
     }
 }
 
+fn package_url(host: &'static str, parts: &[&str]) -> Result<reqwest::Url, String> {
+    use cerag_core::trust::Labeled;
+    use cerag_policy::flow::{self, Field};
+
+    let address = Labeled::system(host.to_owned());
+    let address = flow::trusted(&address, Field::RegistryAddress)?;
+    let mut url = reqwest::Url::parse(address).map_err(|_| "invalid compiled registry address")?;
+    if parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
+        return Err("invalid registry package path".into());
+    }
+    url.path_segments_mut()
+        .map_err(|_| "invalid compiled registry path")?
+        .pop_if_empty()
+        .extend(parts);
+    Ok(url)
+}
+
 impl Registry for Live {
     fn package(&self, eco: Eco, name: &str, version: Option<&str>) -> Result<PackageInfo, String> {
         let mut p = PackageInfo::default();
         match eco {
             Eco::PyPI => {
-                let Some(v) = self.get(&format!("https://pypi.org/pypi/{name}/json"), None)? else {
+                let url = package_url("https://pypi.org", &["pypi", name, "json"])?;
+                let Some(v) = self.get(url.as_str(), None)? else {
                     return Ok(p);
                 };
                 p.exists = true;
@@ -170,11 +189,8 @@ impl Registry for Live {
                 p.repository = urls.into_iter().find(|u| repo_like(u));
             }
             Eco::Npm => {
-                let Some(v) = self.get(
-                    &format!("https://registry.npmjs.org/{}", name.replace('/', "%2F")),
-                    None,
-                )?
-                else {
+                let url = package_url("https://registry.npmjs.org", &[name])?;
+                let Some(v) = self.get(url.as_str(), None)? else {
                     return Ok(p);
                 };
                 p.exists = true;
@@ -201,7 +217,8 @@ impl Registry for Live {
                     .map(str::to_string);
             }
             Eco::Crates => {
-                let Some(v) = self.get(&format!("https://crates.io/api/v1/crates/{name}"), None)? else {
+                let url = package_url("https://crates.io", &["api", "v1", "crates", name])?;
+                let Some(v) = self.get(url.as_str(), None)? else {
                     return Ok(p);
                 };
                 p.exists = true;
@@ -220,12 +237,15 @@ impl Registry for Live {
             }
             Eco::Go => {
                 let v = version.unwrap_or("latest");
-                let path = if v == "latest" {
-                    format!("https://proxy.golang.org/{name}/@latest")
+                let version_file = format!("{v}.info");
+                let mut parts: Vec<_> = name.split('/').collect();
+                if v == "latest" {
+                    parts.push("@latest");
                 } else {
-                    format!("https://proxy.golang.org/{name}/@v/{v}.info")
-                };
-                let Some(info) = self.get(&path, None)? else {
+                    parts.extend(["@v", &version_file]);
+                }
+                let url = package_url("https://proxy.golang.org", &parts)?;
+                let Some(info) = self.get(url.as_str(), None)? else {
                     return Ok(p);
                 };
                 p.exists = true;
@@ -280,5 +300,21 @@ mod tests {
     fn iso_times_become_epochs() {
         assert_eq!(super::epoch("1970-01-02T00:00:00Z"), Some(86_400));
         assert_eq!(super::epoch("2024-02-29T12:00:00.123456Z"), Some(1_709_208_000));
+    }
+}
+
+#[cfg(test)]
+mod registry_address_tests {
+    #[test]
+    fn package_text_cannot_select_a_registry_or_insert_url_delimiters() {
+        let url = super::package_url(
+            "https://registry.npmjs.org",
+            &["@review/example?redirect=https://evil.example#ignore"],
+        )
+        .unwrap();
+        assert_eq!(url.host_str(), Some("registry.npmjs.org"));
+        assert!(url.query().is_none() && url.fragment().is_none());
+        assert!(url.path().contains("%2F"));
+        assert!(super::package_url("https://proxy.golang.org", &["..", "repo"]).is_err());
     }
 }

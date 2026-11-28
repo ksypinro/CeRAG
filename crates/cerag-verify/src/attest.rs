@@ -127,6 +127,40 @@ pub fn raw_from_pem(pem: &str) -> Option<Vec<u8>> {
     (der.len() == 44).then(|| der[12..].to_vec())
 }
 
+fn install(path: &Path, bytes: &[u8], replace: bool) -> Result<(), String> {
+    use ring::rand::SecureRandom;
+    use std::fs::{self, OpenOptions};
+    use std::io::{ErrorKind, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut nonce = [0; 18];
+    ring::rand::SystemRandom::new()
+        .fill(&mut nonce)
+        .map_err(|e| e.to_string())?;
+    let staged = path.with_extension(authz_b64::encode(&nonce));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&staged)
+        .map_err(|e| e.to_string())?;
+    let result = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            if replace {
+                fs::rename(&staged, path)
+            } else {
+                match fs::hard_link(&staged, path) {
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+                    result => result,
+                }
+            }
+        });
+    let _ = fs::remove_file(&staged);
+    result.map_err(|e| e.to_string())
+}
+
 impl Signer {
     /// The key under `dir` (created owner-only on first use).
     pub fn load_or_create(dir: &Path) -> Result<Signer, String> {
@@ -137,9 +171,7 @@ impl Signer {
         if !key.exists() {
             let pk8 = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
                 .map_err(|e| e.to_string())?;
-            std::fs::write(&key, pk8.as_ref()).map_err(|e| e.to_string())?;
-            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| e.to_string())?;
+            install(&key, pk8.as_ref(), false)?;
         }
         let m = std::fs::metadata(&key).map_err(|e| e.to_string())?;
         if m.permissions().mode() & 0o077 != 0 {
@@ -148,8 +180,11 @@ impl Signer {
         let bytes = std::fs::read(&key).map_err(|e| e.to_string())?;
         let pair = Ed25519KeyPair::from_pkcs8(&bytes).map_err(|e| e.to_string())?;
         let public_pem = dir.join("attestation.pub.pem");
-        std::fs::write(&public_pem, self::public_pem(pair.public_key().as_ref()))
-            .map_err(|e| e.to_string())?;
+        install(
+            &public_pem,
+            self::public_pem(pair.public_key().as_ref()).as_bytes(),
+            true,
+        )?;
         Ok(Signer { pair, public_pem })
     }
 
@@ -253,6 +288,22 @@ pub fn statement(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_signers_use_the_same_trusted_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let ids = std::thread::scope(|scope| {
+            let signers = (0..8)
+                .map(|_| scope.spawn(|| Signer::load_or_create(path).unwrap().keyid()))
+                .collect::<Vec<_>>();
+            signers
+                .into_iter()
+                .map(|signer| signer.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(ids.iter().all(|id| id == &ids[0]));
+    }
 
     #[test]
     fn attestations_sign_and_verify_and_any_change_invalidates_them() {

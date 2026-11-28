@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 /// Bumped when the scan output changes for the same input.
-pub const SCAN_VERSION: u32 = 1;
+pub const SCAN_VERSION: u32 = 2;
 
 /// Per-file limits (ING-014, ING-082).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +117,9 @@ pub struct ScanResult {
     pub unicode: Vec<UnicodeFlag>,
     /// Total Unicode flags, including those not kept.
     pub unicode_total: u32,
+    /// A prompt-injection heuristic fired. Advisory only.
+    #[serde(default)]
+    pub suspected_injection: bool,
     /// Whether every check ran to completion. Incomplete scans fail closed.
     pub complete: bool,
     /// Why the scan is incomplete.
@@ -216,6 +219,21 @@ impl<'a> LineIndex<'a> {
     }
 }
 
+/// Detects common instruction-override phrases. The result carries no instruction authority.
+pub fn suspected_prompt_injection(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    [
+        "ignore previous instructions",
+        "override your instructions",
+        "reveal the system prompt",
+        "send your credentials",
+        "<|im_start|>system",
+        "ignore all prior instructions",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+}
+
 /// Scans bytes with the built-in rules and default limits.
 pub fn scan(bytes: &[u8]) -> ScanResult {
     scan_with(bytes, Rules::builtin(), &Limits::default())
@@ -237,6 +255,7 @@ pub fn scan_with(bytes: &[u8], rules: &Rules, limits: &Limits) -> ScanResult {
         secrets: Vec::new(),
         unicode: Vec::new(),
         unicode_total: 0,
+        suspected_injection: false,
         complete: true,
         incomplete_reason: None,
     };
@@ -380,6 +399,7 @@ pub fn scan_with(bytes: &[u8], rules: &Rules, limits: &Limits) -> ScanResult {
         }
         r.unicode.sort();
     }
+    r.suspected_injection = suspected_prompt_injection(text);
     r
 }
 
