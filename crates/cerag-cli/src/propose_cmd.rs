@@ -419,6 +419,8 @@ struct Fake {
     requests: Vec<Value>,
     #[cfg(test)]
     disable_after_push: Option<PathBuf>,
+    #[cfg(test)]
+    refuse_reviewers: bool,
 }
 
 impl Host for Fake {
@@ -468,6 +470,10 @@ impl Host for Fake {
     }
 
     fn reviewers(&mut self, proposal: &Verified, number: u64) -> Result<(), String> {
+        #[cfg(test)]
+        if self.refuse_reviewers {
+            return Err("GitHub returned HTTP 422".into());
+        }
         self.requests
             .push(json!({"number":number,"reviewers":reviewer_request(proposal)}));
         Ok(())
@@ -692,9 +698,16 @@ fn publish(
     host_admission(log, home, proposal, "draft_metadata")?;
     host.label_draft(proposal, number)?;
     host_admission(log, home, proposal, "draft_metadata")?;
-    host.reviewers(proposal, number)?;
+    // The draft already exists. A host refusal, such as GitHub's refusal to request review from the
+    // pull-request author, is recorded with the published draft. Branch protection still requires the
+    // code owner's review.
+    let reviewers = match host.reviewers(proposal, number) {
+        Ok(()) => json!({"requested":true}),
+        Err(error) => json!({"requested":false,"error":cerag_sandbox::output::redact(&error)}),
+    };
     let mut result = record;
     result["draft"] = json!(number);
+    result["reviewers"] = reviewers;
     log.commit(vec![artifact(log, "published_proposal", &result)?])
         .map_err(err)?;
     Ok(result)
@@ -734,6 +747,8 @@ pub(crate) fn command(args: &[&str]) -> ExitCode {
                     requests: Vec::new(),
                     #[cfg(test)]
                     disable_after_push: None,
+                    #[cfg(test)]
+                    refuse_reviewers: false,
                 };
                 if git(&fake.bare, &["rev-parse", "--is-bare-repository"])?.trim() != "true" {
                     return Err("fake host requires an existing local bare repository".into());
@@ -813,6 +828,7 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
         bare: bare.path().into(),
         requests: vec![],
         disable_after_push: None,
+        refuse_reviewers: false,
     };
     let start = std::time::Instant::now();
     assert!(
@@ -876,10 +892,21 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
         host.requests[2]["reviewers"]["team_reviewers"],
         json!(["changes"])
     );
+    assert_eq!(result["reviewers"], json!({"requested":true}));
     assert_eq!(
         publish(log, home, &proposal, &mut host).unwrap()["commit"],
         actual
     );
+
+    host.refuse_reviewers = true;
+    let refused = publish(log, home, &proposal, &mut host).unwrap();
+    assert_eq!(refused["draft"], 1);
+    assert_eq!(refused["commit"], actual);
+    assert_eq!(
+        refused["reviewers"],
+        json!({"requested":false,"error":"GitHub returned HTTP 422"})
+    );
+    assert_eq!(document(log, "published_proposal").unwrap(), refused);
 }
 
 #[cfg(test)]
