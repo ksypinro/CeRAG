@@ -84,7 +84,7 @@ pub(crate) fn parse_isolation() -> cerag_parse::Isolation {
 
 /// `cerag index [PATH] [--rev REV] [--ref NAME] [--name REPO]`
 pub fn index(args: &[&str]) -> ExitCode {
-    let c = match parse(args, &["rev", "ref", "embed"]) {
+    let c = match parse(args, &["rev", "ref", "embed", "precise"]) {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
@@ -164,6 +164,17 @@ pub fn index(args: &[&str]) -> ExitCode {
                 && let Err(e) = embed(&repo, &idx, g, model, &opts.ref_name)
             {
                 return fail(e);
+            }
+            if let Some(registry) = c.get("precise")
+                && let Err(e) = crate::precise_cmd::attach(
+                    &repo,
+                    &idx,
+                    &opts.repo_name,
+                    &opts.ref_name,
+                    std::path::Path::new(registry),
+                )
+            {
+                eprintln!("cerag: precise layer: {e}");
             }
             ExitCode::SUCCESS
         }

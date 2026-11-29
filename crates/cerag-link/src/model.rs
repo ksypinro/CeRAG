@@ -174,11 +174,13 @@ pub enum Rule {
     DocLink,
     /// A code span in documentation names it.
     DocMention,
+    /// A SCIP occurrence or symbol relationship.
+    Scip,
 }
 
 impl Rule {
     /// Every rule, in order (its position is its stored code).
-    pub const ALL: [Rule; 22] = [
+    pub const ALL: [Rule; 23] = [
         Rule::Structure,
         Rule::Import,
         Rule::LocalScope,
@@ -201,6 +203,7 @@ impl Rule {
         Rule::TestNaming,
         Rule::DocLink,
         Rule::DocMention,
+        Rule::Scip,
     ];
 
     /// What the rule means, for people.
@@ -234,6 +237,7 @@ impl Rule {
             Rule::DocMention => {
                 "a code span in documentation names it (a unique qualified name is resolved, a bare name a candidate)"
             }
+            Rule::Scip => "the SCIP index resolves the occurrence or declares the relationship",
         }
     }
 

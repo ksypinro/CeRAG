@@ -4,7 +4,7 @@
 use crate::model::{EdgeKind, NodeKind, Rule, Tier};
 use cerag_facts::SymbolKind;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Format version of a stored [`LinkTable`]. It changes with the table's layout; [`crate::LINK_VERSION`]
 /// changes with what the link step computes (and keys its caches).
@@ -183,6 +183,10 @@ pub struct LinkTable {
     pub stats: LinkStats,
     #[serde(skip)]
     index: HashMap<String, u32>,
+    #[serde(skip)]
+    hidden: HashSet<u32>,
+    #[serde(skip)]
+    precise_extractors: BTreeMap<u32, String>,
 }
 
 /// One edge, read from the table.
@@ -239,6 +243,22 @@ impl LinkTable {
             .enumerate()
             .map(|(i, k)| (k.clone(), i as u32))
             .collect();
+        let exact_sites: HashSet<_> = self
+            .edges
+            .tier
+            .iter()
+            .enumerate()
+            .filter(|&(_, tier)| *tier == tier_code(Tier::Exact))
+            .map(|(i, _)| site(self.edge(i as u32)))
+            .collect();
+        if !exact_sites.is_empty() {
+            self.hidden = (0..self.edges.src.len() as u32)
+                .filter(|&i| {
+                    let e = self.edge(i);
+                    e.tier < Tier::Exact && exact_sites.contains(&site(e))
+                })
+                .collect();
+        }
         self
     }
 
@@ -332,16 +352,57 @@ impl LinkTable {
         }
     }
 
-    /// A node's outgoing edges.
-    pub fn out_edges(&self, n: u32) -> impl Iterator<Item = EdgeView> + '_ {
-        let (a, b) = (self.out[n as usize], self.out[n as usize + 1]);
-        (a..b).map(move |e| self.edge(e))
+    /// Sets the SCIP tool and version for each file with exact evidence.
+    pub fn set_precise_extractors(&mut self, extractors: BTreeMap<u32, String>) {
+        self.precise_extractors = extractors;
     }
 
-    /// A node's incoming edges.
+    /// The extractor that produced this edge.
+    pub fn edge_extractor(&self, e: EdgeView) -> &str {
+        if e.tier == Tier::Exact
+            && let Some(tool) = self.precise_extractors.get(&e.file)
+        {
+            return tool;
+        }
+        &self.extractor
+    }
+
+    /// A node's visible outgoing edges.
+    pub fn out_edges(&self, n: u32) -> impl Iterator<Item = EdgeView> + '_ {
+        self.out_edges_with_hidden(n, false)
+    }
+
+    /// A node's outgoing edges, optionally including lower-tier alternatives at exact sites.
+    pub fn out_edges_with_hidden(&self, n: u32, show_hidden: bool) -> impl Iterator<Item = EdgeView> + '_ {
+        let (a, b) = (self.out[n as usize], self.out[n as usize + 1]);
+        (a..b)
+            .filter(move |e| show_hidden || !self.hidden.contains(e))
+            .map(move |e| self.edge(e))
+    }
+
+    /// A node's visible incoming edges.
     pub fn in_edges(&self, n: u32) -> impl Iterator<Item = EdgeView> + '_ {
+        self.in_edges_with_hidden(n, false)
+    }
+
+    /// A node's incoming edges, optionally including lower-tier alternatives at exact sites.
+    pub fn in_edges_with_hidden(&self, n: u32, show_hidden: bool) -> impl Iterator<Item = EdgeView> + '_ {
         let (a, b) = (self.inc[n as usize], self.inc[n as usize + 1]);
-        (a..b).map(move |i| self.edge(self.rev[i as usize]))
+        (a..b)
+            .map(|i| self.rev[i as usize])
+            .filter(move |e| show_hidden || !self.hidden.contains(e))
+            .map(move |e| self.edge(e))
+    }
+
+    pub(crate) fn extend_exact(mut self, mut exact: Vec<EdgeRow>) -> Self {
+        exact.extend((0..self.edges.src.len() as u32).map(|i| {
+            let e = self.edge(i);
+            (
+                e.src, e.dst, e.kind, e.tier, e.file, e.start, e.end, e.line, e.rule,
+            )
+        }));
+        self.set_edges(exact);
+        self.with_index()
     }
 
     /// Assembles a table from nodes and unsorted edges.
@@ -350,16 +411,60 @@ impl LinkTable {
         extractor: String,
         files: Vec<String>,
         nodes: Nodes,
-        mut edges: Vec<EdgeRow>,
+        edges: Vec<EdgeRow>,
         unresolved: Vec<Unresolved>,
         flows: Vec<Flow>,
         externals: Vec<External>,
         projects: Vec<String>,
-        mut stats: LinkStats,
+        stats: LinkStats,
     ) -> Self {
-        edges.sort_by_key(|e| (e.0, e.2, e.1, e.4, e.5));
-        edges.dedup_by_key(|e| (e.0, e.1, e.2, e.4, e.5));
-        let n = nodes.key.len();
+        let mut t = LinkTable {
+            version: TABLE_VERSION,
+            extractor,
+            files,
+            nodes,
+            edges: Default::default(),
+            out: Vec::new(),
+            rev: Vec::new(),
+            inc: Vec::new(),
+            unresolved,
+            flows,
+            cycles: Vec::new(),
+            externals,
+            packages: Vec::new(),
+            file_package: Vec::new(),
+            tests: Default::default(),
+            ownership: Default::default(),
+            projects: Default::default(),
+            configures: Vec::new(),
+            importance: Default::default(),
+            similar: Default::default(),
+            flags: Default::default(),
+            stats,
+            index: HashMap::new(),
+            hidden: HashSet::new(),
+            precise_extractors: BTreeMap::new(),
+        };
+        let mut packages = vec![String::new()];
+        for p in &projects {
+            if !packages.contains(p) {
+                packages.push(p.clone());
+            }
+        }
+        t.file_package = projects
+            .iter()
+            .map(|p| packages.iter().position(|x| x == p).unwrap_or(0) as u32)
+            .collect();
+        t.packages = packages;
+        t.set_edges(edges);
+        t.cycles = crate::traverse::import_cycles(&t);
+        t.stats.import_cycles = t.cycles.len() as u32;
+        t.with_index()
+    }
+    fn set_edges(&mut self, mut edges: Vec<EdgeRow>) {
+        edges.sort_by_key(|e| (e.0, e.2, e.1, e.4, e.5, e.3 == Tier::Exact));
+        edges.dedup_by_key(|e| (e.0, e.1, e.2, e.4, e.5, e.3 == Tier::Exact));
+        let n = self.nodes.key.len();
         let mut cols = Edges::default();
         let mut out = vec![0u32; n + 1];
         for e in &edges {
@@ -387,59 +492,75 @@ impl LinkTable {
         for i in 0..n {
             inc[i + 1] += inc[i];
         }
-        stats.edges = edges.len() as u32;
-        stats.resolved_edges = cols
+        self.stats.edges = edges.len() as u32;
+        self.stats.resolved_edges = cols
             .tier
             .iter()
             .filter(|&&t| t == tier_code(Tier::Resolved))
             .count() as u32;
-        stats.candidate_edges = cols
+        self.stats.candidate_edges = cols
             .tier
             .iter()
             .filter(|&&t| t == tier_code(Tier::Candidate))
             .count() as u32;
-        let mut t = LinkTable {
-            version: TABLE_VERSION,
-            extractor,
-            files,
-            nodes,
-            edges: cols,
-            out,
-            rev,
-            inc,
-            unresolved,
-            flows,
-            cycles: Vec::new(),
-            externals,
-            packages: Vec::new(),
-            file_package: Vec::new(),
-            tests: Default::default(),
-            ownership: Default::default(),
-            projects: Default::default(),
-            configures: Vec::new(),
-            importance: Default::default(),
-            similar: Default::default(),
-            flags: Default::default(),
-            stats,
-            index: HashMap::new(),
-        };
-        let mut packages = vec![String::new()];
-        for p in &projects {
-            if !packages.contains(p) {
-                packages.push(p.clone());
-            }
-        }
-        t.file_package = projects
-            .iter()
-            .map(|p| packages.iter().position(|x| x == p).unwrap_or(0) as u32)
-            .collect();
-        t.packages = packages;
-        t.cycles = crate::traverse::import_cycles(&t);
-        t.stats.import_cycles = t.cycles.len() as u32;
-        t.with_index()
+        self.edges = cols;
+        self.out = out;
+        self.rev = rev;
+        self.inc = inc;
     }
+}
+
+fn site(e: EdgeView) -> (u32, u32, u8) {
+    let class = match e.kind {
+        EdgeKind::Defines => 0,
+        EdgeKind::Contains => 5,
+        EdgeKind::References | EdgeKind::Calls | EdgeKind::Instantiates => 1,
+        EdgeKind::Imports => 6,
+        EdgeKind::Extends | EdgeKind::Implements | EdgeKind::Overrides => 2,
+        EdgeKind::Tests => 3,
+        EdgeKind::Documents => 4,
+    };
+    (e.file, e.start, class)
 }
 
 fn cerag_core_flag_default(name: &str) -> bool {
     cerag_core::flags::spec(name).map(|s| s.default).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exact_reference_does_not_shadow_a_syntactic_import() {
+        let mut nodes = Nodes::default();
+        for name in ["source", "original", "exact"] {
+            nodes.key.push(name.into());
+            nodes.kind.push(0);
+            nodes.file.push(0);
+            nodes.name.push(name.into());
+            nodes.qualified.push(name.into());
+            nodes.line.push(1);
+        }
+        let assemble = |kind| {
+            LinkTable::assemble(
+                "fixture".into(),
+                vec!["source.py".into()],
+                nodes.clone(),
+                vec![
+                    (0, 1, EdgeKind::Imports, Tier::Resolved, 0, 0, 2, 1, Rule::Import),
+                    (0, 2, kind, Tier::Exact, 0, 0, 2, 1, Rule::Scip),
+                ],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                LinkStats::default(),
+            )
+        };
+        assert_eq!(assemble(EdgeKind::References).out_edges(0).count(), 2);
+        let graph = assemble(EdgeKind::Imports);
+        assert_eq!(graph.out_edges(0).count(), 1);
+        assert_eq!(graph.out_edges_with_hidden(0, true).count(), 2);
+    }
 }

@@ -298,6 +298,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 nodes: 2_000,
                 time: Duration::from_millis(300),
                 min_tier: Tier::Candidate,
+                ..Limits::default()
             },
         );
         for x in tr.reached {

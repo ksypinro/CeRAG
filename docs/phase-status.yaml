@@ -457,3 +457,12 @@ exited:
       - "Injection detection counts as detection only. Flags cover run intake and tool results with a recorded classifier hook. Catalogue scans flag suspected injection in scanned text. Live classifier quality and adaptive testing remain open."
       - "The standalone BP-42 queue lacks a run-bound publication seal. Publication consumes the verified managed-run journal. A trace link needs a deployed trace viewer and configured allow-list."
       - "On the host, 185 tests passed across the eight touched crates. Every target passed except three daemon tests that timed out waiting for the first overlay or an indexer restart. Those tests fail identically on main on this host and passed during BP-43. Their cause remains open."
+  - phase: BP-46
+    merged: pending
+    open_items:
+      - "The local CLI can attach a precise generation. Server pipeline scheduling and automatic routing from overlay graph tools to a live language server remain open."
+      - "Live Rust and C-family navigation use an explicit CLI command. Python and TS/JS language servers are unavailable on the host and remain open."
+      - "The export cutoff uses verified complete function signatures for simple Rust projects. Other Rust, Python and TS/JS projects use full dependency inputs. Precise targets defined only outside indexed files remain open."
+      - "The checked SCIP fixtures matched 21/21 non-local use-and-target pairs for ingestion fidelity. An independent Rust Analyzer definition matched 1/1. Representative compiler agreement remains open."
+      - "Host indexer smoke, incremental scheduling (3, 0, 1 and 2 indexer runs for initial, no-op, private and public edits), live memory and dirty-overlay navigation passed. After the root snapshot path fix, 3/3 validated fixture projects attached. The 90% criterion is met on these three small fixtures only. Attachment on representative repositories remains open. See docs/eval/bp46/README.md."
+      - "The BP-21 measurements support the choice of language groups. The share of evaluation failures caused by graph imprecision remains unmeasured under the no-spend budget."

@@ -269,24 +269,26 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             &[
                 ("--role", "roles", Kind::List),
                 ("--min-tier", "min_tier", Kind::Str),
+                ("--show-hidden", "show_hidden", Kind::Bool),
                 ("--group-by", "group_by", Kind::Str),
                 ("--limit", "limit", Kind::Int),
             ],
             "symbol",
             "cerag references ID|NAME|PATH [--role call|reference|import|instantiate|inherit|override]... \
-[--min-tier resolved|candidate] [--group-by file|symbol|project] [--limit N] [--json]",
+[--min-tier resolved|candidate|exact] [--show-hidden] [--group-by file|symbol|project] [--limit N] [--json]",
         ),
         "graph" => (
             &[
                 ("--relation", "relation", Kind::Str),
                 ("--depth", "depth", Kind::Int),
                 ("--min-tier", "min_tier", Kind::Str),
+                ("--show-hidden", "show_hidden", Kind::Bool),
                 ("--limit", "limit", Kind::Int),
                 ("--project", "project", Kind::Str),
             ],
             "symbol",
             "cerag graph ID|NAME|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by \
-[--depth N] [--min-tier resolved|candidate] [--project P] [--limit N] [--json]",
+[--depth N] [--min-tier resolved|candidate|exact] [--show-hidden] [--project P] [--limit N] [--json]",
         ),
         "dependencies" => (
             &[
@@ -311,11 +313,12 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             &[
                 ("--depth", "depth", Kind::Int),
                 ("--min-tier", "min_tier", Kind::Str),
+                ("--show-hidden", "show_hidden", Kind::Bool),
                 ("--limit", "limit", Kind::Int),
                 ("--project", "project", Kind::Str),
             ],
             "symbol",
-            "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved] [--project P] [--limit N] [--json]",
+            "cerag impact ID|NAME|PATH [--depth N] [--min-tier candidate|resolved|exact] [--show-hidden] [--project P] [--limit N] [--json]",
         ),
         "context_pack" => (
             &[

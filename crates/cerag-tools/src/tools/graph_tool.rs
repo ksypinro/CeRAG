@@ -34,13 +34,17 @@ pub(super) fn def() -> super::ToolDef {
             "min_tier",
             enumeration(
                 "candidate adds name matches.",
-                &["resolved", "candidate"],
+                &["resolved", "candidate", "exact"],
                 "resolved",
             ),
         ),
         ("limit", integer("Nodes.", 1, 200, 50)),
         ("project", string("Only nodes in this project (name or root).")),
     ];
+    props.push((
+        "show_hidden",
+        crate::schema::boolean("Include lower-tier alternatives at exact occurrences."),
+    ));
     props.extend(common(true));
     super::ToolDef {
         name: "graph",
@@ -62,6 +66,8 @@ struct Args {
     depth: u32,
     #[serde(default)]
     min_tier: Option<String>,
+    #[serde(default)]
+    show_hidden: bool,
     #[serde(default = "fifty")]
     limit: usize,
     #[serde(default)]
@@ -149,6 +155,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         nodes: MAX_NODES,
         time: Duration::from_millis(500),
         min_tier: min,
+        show_hidden: a.show_hidden,
     };
     let scope = match graph_common::project_scope(&t, a.project.as_deref()) {
         Ok(s) => s,

@@ -18,6 +18,8 @@ pub struct Limits {
     pub time: Duration,
     /// Weakest tier followed (GRA-011).
     pub min_tier: Tier,
+    /// Include lower-tier alternatives at exact occurrences.
+    pub show_hidden: bool,
 }
 
 impl Default for Limits {
@@ -27,6 +29,7 @@ impl Default for Limits {
             nodes: 500,
             time: Duration::from_millis(500),
             min_tier: Tier::Candidate,
+            show_hidden: false,
         }
     }
 }
@@ -74,10 +77,13 @@ pub fn bfs(t: &LinkTable, start: &[u32], kinds: &[EdgeKind], dir: Direction, lim
             truncated = Some("time");
             break;
         }
-        let edges: Vec<_> = match dir {
-            Direction::Out => t.out_edges(n).collect(),
-            Direction::In => t.in_edges(n).collect(),
+        let mut edges: Vec<_> = match dir {
+            Direction::Out => t.out_edges_with_hidden(n, lim.show_hidden).collect(),
+            Direction::In => t.in_edges_with_hidden(n, lim.show_hidden).collect(),
         };
+        if edges.iter().any(|e| e.tier == Tier::Exact) {
+            edges.sort_by_key(|e| e.tier != Tier::Exact);
+        }
         for e in edges {
             if !kinds.contains(&e.kind) || e.tier < lim.min_tier {
                 continue;

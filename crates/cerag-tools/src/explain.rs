@@ -65,7 +65,7 @@ pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
                 because: e.rule.describe().into(),
                 evidence: format!("{path}:{}", e.line),
                 line: lines.get(&r.view, &path, e.line),
-                extractor: t.extractor.clone(),
+                extractor: t.edge_extractor(e).to_string(),
             });
         }
     }

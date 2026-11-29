@@ -20,6 +20,7 @@ pub mod manifest;
 pub mod migrate;
 pub mod overlay;
 pub mod packages;
+pub mod precise;
 pub mod sample;
 pub mod store;
 

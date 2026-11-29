@@ -26,13 +26,17 @@ pub(super) fn def() -> super::ToolDef {
             "min_tier",
             enumeration(
                 "resolved keeps exact links only.",
-                &["candidate", "resolved"],
+                &["candidate", "resolved", "exact"],
                 "candidate",
             ),
         ),
         ("limit", integer("Results.", 1, 200, 50)),
         ("project", string("Only results in this project (name or root).")),
     ];
+    props.push((
+        "show_hidden",
+        crate::schema::boolean("Include lower-tier alternatives at exact occurrences."),
+    ));
     props.extend(common(true));
     super::ToolDef {
         name: "impact",
@@ -53,6 +57,8 @@ struct Args {
     depth: u32,
     #[serde(default)]
     min_tier: Option<String>,
+    #[serde(default)]
+    show_hidden: bool,
     #[serde(default = "fifty")]
     limit: usize,
     #[serde(default)]
@@ -115,6 +121,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         nodes: MAX_NODES,
         time: Duration::from_millis(500),
         min_tier: min,
+        show_hidden: a.show_hidden,
     };
     let tr = traverse::bfs(&t, &start_set, &KINDS, Direction::In, lim);
     let mut notes = Vec::new();

@@ -837,6 +837,15 @@ fn ingest_stage<S: SegmentStore>(
     let mut indexes = BTreeMap::from([("lexical".to_string(), shards)]);
     indexes.extend(graph);
     let rec = rec.with_indexes(indexes);
+    // Re-indexing an unchanged commit must not move a ref back from its precise successor.
+    let rec = staged
+        .filter(|g| {
+            !lexical_only
+                && g.config_hash == rec.config_hash
+                && g.indexes.contains_key(crate::precise::INDEX)
+                && rec.indexes.iter().all(|(k, v)| g.indexes.get(k) == Some(v))
+        })
+        .unwrap_or(rec);
     // Everything the generation refers to is durable before the generation is (BP-12: one batched
     // flush instead of a sync per segment).
     store.flush()?;

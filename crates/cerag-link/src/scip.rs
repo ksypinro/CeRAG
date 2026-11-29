@@ -2,10 +2,10 @@
 //! against.
 //!
 //! SCIP (Sourcegraph's code intelligence protocol) is a protobuf format written by compiler-grade
-//! indexers: `rust-analyzer scip`, `scip-python`, `scip-typescript`, `scip-go`, `scip-java`. Only what
-//! the comparison needs is decoded: each document's path and language, and each occurrence's range,
-//! symbol and roles, with the document's position encoding. The decoder is a small protobuf reader, so
-//! no code generator or protobuf dependency is needed.
+//! indexers such as `rust-analyzer scip`, `scip-python` and `scip-typescript`. The small
+//! protobuf reader decodes what graph ingestion and accuracy measurement need.
+
+use serde::{Deserialize, Serialize};
 
 /// An occurrence's role bits (`SymbolRole`).
 pub mod role {
@@ -16,7 +16,7 @@ pub mod role {
 }
 
 /// How character offsets in a document count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Encoding {
     /// Not stated: UTF-16 code units, as the protocol's default.
     #[default]
@@ -30,7 +30,7 @@ pub enum Encoding {
 }
 
 /// One occurrence of a symbol.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Occurrence {
     /// 0-based line.
     pub line: u32,
@@ -44,6 +44,15 @@ pub struct Occurrence {
     pub symbol: String,
     /// Role bits.
     pub roles: i32,
+}
+
+/// An implementation relationship declared by the indexer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Implementation {
+    /// The implementing symbol.
+    pub symbol: String,
+    /// The symbol it implements.
+    pub target: String,
 }
 
 impl Occurrence {
@@ -64,6 +73,10 @@ pub struct Document {
     pub encoding: Encoding,
     /// Occurrences.
     pub occurrences: Vec<Occurrence>,
+    /// Embedded source, when supplied by the indexer.
+    pub text: Option<String>,
+    /// Implementation relationships for symbols defined here.
+    pub implementations: Vec<Implementation>,
 }
 
 /// A decoded index.
@@ -117,6 +130,9 @@ impl<'a> Reader<'a> {
                 .get(self.i)
                 .ok_or_else(|| ScipError("truncated varint".into()))?;
             self.i += 1;
+            if shift == 63 && byte > 1 {
+                return Err(ScipError("varint exceeds 64 bits".into()));
+            }
             v |= ((byte & 0x7f) as u64) << shift;
             if byte & 0x80 == 0 {
                 return Ok(v);
@@ -164,8 +180,16 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn string(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).into_owned()
+fn string(b: &[u8]) -> Result<String, ScipError> {
+    String::from_utf8(b.to_vec()).map_err(|_| ScipError("invalid UTF-8 string".into()))
+}
+
+fn range_value(range: &mut Vec<u32>, value: u64) -> Result<(), ScipError> {
+    if range.len() >= 4 || value > i32::MAX as u64 {
+        return Err(ScipError("invalid occurrence range".into()));
+    }
+    range.push(value as u32);
+    Ok(())
 }
 
 fn occurrence(b: &[u8]) -> Result<Occurrence, ScipError> {
@@ -178,11 +202,11 @@ fn occurrence(b: &[u8]) -> Result<Occurrence, ScipError> {
             (1, Value::Bytes(packed)) => {
                 let mut p = Reader::new(packed);
                 while !p.done() {
-                    range.push(p.varint()? as u32);
+                    range_value(&mut range, p.varint()?)?;
                 }
             }
-            (1, Value::Varint(v)) => range.push(v as u32),
-            (2, Value::Bytes(s)) => symbol = string(s),
+            (1, Value::Varint(v)) => range_value(&mut range, v)?,
+            (2, Value::Bytes(s)) => symbol = string(s)?,
             (3, Value::Varint(v)) => roles = v as i32,
             _ => {}
         }
@@ -207,14 +231,50 @@ fn occurrence(b: &[u8]) -> Result<Occurrence, ScipError> {
     })
 }
 
+fn implementations(b: &[u8], out: &mut Vec<Implementation>) -> Result<(), ScipError> {
+    let mut r = Reader::new(b);
+    let mut symbol = String::new();
+    let mut targets = Vec::new();
+    while !r.done() {
+        match r.field()? {
+            (1, Value::Bytes(s)) => symbol = string(s)?,
+            (4, Value::Bytes(rel)) => {
+                let mut rel = Reader::new(rel);
+                let mut target = String::new();
+                let mut implements = false;
+                while !rel.done() {
+                    match rel.field()? {
+                        (1, Value::Bytes(s)) => target = string(s)?,
+                        (3, Value::Varint(v)) => implements = v != 0,
+                        _ => {}
+                    }
+                }
+                if implements && !target.is_empty() {
+                    targets.push(target);
+                }
+            }
+            _ => {}
+        }
+    }
+    if !symbol.is_empty() {
+        out.extend(targets.into_iter().map(|target| Implementation {
+            symbol: symbol.clone(),
+            target,
+        }));
+    }
+    Ok(())
+}
+
 fn document(b: &[u8]) -> Result<Document, ScipError> {
     let mut r = Reader::new(b);
     let mut d = Document::default();
     while !r.done() {
         match r.field()? {
-            (1, Value::Bytes(s)) => d.path = string(s),
+            (1, Value::Bytes(s)) => d.path = string(s)?,
             (2, Value::Bytes(s)) => d.occurrences.push(occurrence(s)?),
-            (4, Value::Bytes(s)) => d.language = string(s),
+            (3, Value::Bytes(s)) => implementations(s, &mut d.implementations)?,
+            (4, Value::Bytes(s)) => d.language = string(s)?,
+            (5, Value::Bytes(s)) => d.text = Some(string(s)?),
             (6, Value::Varint(v)) => {
                 d.encoding = match v {
                     1 => Encoding::Utf8,
@@ -244,14 +304,14 @@ pub fn decode(bytes: &[u8]) -> Result<Index, ScipError> {
                             let (mut name, mut version) = (String::new(), String::new());
                             while !t.done() {
                                 match t.field()? {
-                                    (1, Value::Bytes(s)) => name = string(s),
-                                    (2, Value::Bytes(s)) => version = string(s),
+                                    (1, Value::Bytes(s)) => name = string(s)?,
+                                    (2, Value::Bytes(s)) => version = string(s)?,
                                     _ => {}
                                 }
                             }
                             idx.tool = format!("{name} {version}").trim().to_string();
                         }
-                        (3, Value::Bytes(s)) => idx.project_root = string(s),
+                        (3, Value::Bytes(s)) => idx.project_root = string(s)?,
                         _ => {}
                     }
                 }
@@ -261,6 +321,30 @@ pub fn decode(bytes: &[u8]) -> Result<Index, ScipError> {
         }
     }
     Ok(idx)
+}
+
+/// Decodes an absolute, local file URI such as the ones carried in SCIP and LSP messages.
+pub fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
+    let path = uri.strip_prefix("file://").filter(|p| p.starts_with('/'))?;
+    let mut decoded = Vec::new();
+    let mut bytes = path.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let hex = |b| char::from(b).to_digit(16);
+            let hi = bytes.next().and_then(hex)?;
+            let lo = bytes.next().and_then(hex)?;
+            decoded.push((hi * 16 + lo) as u8);
+        } else {
+            decoded.push(b);
+        }
+    }
+    let path = String::from_utf8(decoded).ok()?;
+    (!path.chars().any(char::is_control)).then(|| path.into())
+}
+
+/// Whether an index names the exact (canonical) project directory it was run in.
+pub fn root_matches(uri: &str, project: &std::path::Path) -> bool {
+    file_uri_path(uri).as_deref() == Some(project)
 }
 
 /// The UTF-8 byte offset of column `col` (in `enc`) in `line`.

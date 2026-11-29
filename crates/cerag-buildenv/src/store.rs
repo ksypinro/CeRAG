@@ -76,6 +76,16 @@ impl Store {
         }
     }
 
+    /// A project validation store within a repository. The root keeps the original store.
+    pub fn for_project(home: &Path, repo: &Path, project: &str) -> Store {
+        let mut store = Self::new(home, repo);
+        if !project.is_empty() {
+            let hash = blake3::hash(project.as_bytes()).to_hex();
+            store.dir = store.dir.join("projects").join(&hash[..20]);
+        }
+        store
+    }
+
     /// The store's directory.
     pub fn dir(&self) -> &Path {
         &self.dir
