@@ -19,6 +19,7 @@ pub mod docs;
 pub mod model;
 pub mod modules;
 pub mod owners;
+pub mod precise;
 pub mod rank;
 pub mod resolve;
 pub mod scip;

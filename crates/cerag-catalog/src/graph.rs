@@ -195,6 +195,19 @@ pub fn load<S: SegmentStore>(
     store: &S,
     generation: &crate::GenerationRecord,
 ) -> Result<Option<LinkTable>, IndexError> {
+    match crate::precise::load(store, generation) {
+        Ok(Some(table)) => return Ok(Some(table)),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(generation = %generation.id, %error, "precise graph unavailable"),
+    }
+    load_syntactic(store, generation)
+}
+
+/// Loads the generation's syntactic graph independently from its precise layer.
+pub fn load_syntactic<S: SegmentStore>(
+    store: &S,
+    generation: &crate::GenerationRecord,
+) -> Result<Option<LinkTable>, IndexError> {
     let Some(key) = generation
         .indexes
         .get(GRAPH_INDEX)

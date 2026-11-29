@@ -20,6 +20,7 @@ struct Args {
     reference: Option<String>,
     depth: u32,
     min_tier: Tier,
+    show_hidden: bool,
     limit: usize,
     max_files: usize,
     sample: usize,
@@ -38,6 +39,7 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
         reference: None,
         depth: 1,
         min_tier: Tier::Candidate,
+        show_hidden: false,
         limit: 50,
         max_files: 20,
         sample: 300,
@@ -59,6 +61,7 @@ fn parse(argv: &[&str]) -> Result<Args, String> {
             "--max-files" => a.max_files = v()?.parse().map_err(|_| "--max-files needs a number")?,
             "--sample" => a.sample = v()?.parse().map_err(|_| "--sample needs a number")?,
             "--json" => a.json = true,
+            "--show-hidden" => a.show_hidden = true,
             "--examples" => a.examples = v()?.parse().map_err(|_| "--examples needs a number")?,
             "--min-tier" => {
                 let t = v()?;
@@ -130,6 +133,7 @@ pub fn graph(argv: &[&str]) -> ExitCode {
         depth: a.depth,
         nodes: a.limit,
         min_tier: a.min_tier,
+        show_hidden: a.show_hidden,
         ..Limits::default()
     };
     // Machine-readable output stays parseable: the header goes to standard error with `--json`.
@@ -145,6 +149,15 @@ pub fn graph(argv: &[&str]) -> ExitCode {
                 "files {} · symbols {} · edges {} (resolved {}, candidate {}) · import cycles {}",
                 s.files, s.symbols, s.edges, s.resolved_edges, s.candidate_edges, s.import_cycles
             );
+            let exact = t
+                .edges
+                .tier
+                .iter()
+                .filter(|&&tier| tier == Tier::Exact as u8)
+                .count();
+            if exact != 0 {
+                println!("  {exact} exact edges");
+            }
             println!(
                 "references {}: resolved {}, candidate sets {}, locals {}, external {}, unresolved {}",
                 s.refs, s.refs_resolved, s.refs_candidate, s.refs_local, s.refs_external, s.refs_unresolved
@@ -583,6 +596,24 @@ fn accuracy(t: &LinkTable, a: &Args, scip: &str, commit: &str) -> Result<(), Str
             l.resolved.local,
             l.resolved.unjudged
         );
+        if l.exact.tp + l.exact.fp > 0 {
+            println!(
+                "exact agreement {} · precision {} · recall {} ({} matched, {} unexpected, {} missed pairs)",
+                pct(l.exact.agreement()),
+                pct(l.exact.precision()),
+                pct(l.exact.recall()),
+                l.exact.tp,
+                l.exact.fp,
+                l.exact.fn_
+            );
+            for (kind, counts) in &l.exact_by_kind {
+                println!(
+                    "  {kind:<13} precision {} over {}",
+                    pct(counts.precision()),
+                    counts.tp + counts.fp
+                );
+            }
+        }
         for (k, j) in &l.resolved_by_kind {
             println!("  {k:<13} precision {} over {}", pct(j.precision()), j.judged());
         }

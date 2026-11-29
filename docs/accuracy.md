@@ -94,7 +94,7 @@ The full reports are in `docs/eval/accuracy/*.json`.
 | unjudged edges | 63 | 14 | 55 |
 | GRA-081 met | precision yes, recall no | precision yes, recall no | no |
 
-The `exact` tier does not exist yet (no precise layer), so its agreement target is not applicable.
+BP-21 measured syntactic tiers. BP-46 adds exact-tier agreement on the local fixtures described below.
 
 ### Impact analysis (EVAL-024)
 
@@ -150,6 +150,24 @@ deferred under the cost cap. On accuracy alone, the order is:
 **Not measured:** Go, Java, Kotlin, C, C++ and C#. Their indexers (scip-go, scip-java, scip-clang,
 scip-dotnet) or runtimes (Go, a Java runtime) are not installed, and the pilot repositories are not
 available (D12).
+
+## BP-46 exact-tier agreement
+
+The owner selected Rust, Python, then TypeScript/JavaScript for rollout. The BP-21 measurements
+above cover the choice of language groups. The share of evaluation failures attributable to graph
+imprecision remains open under the no-spend budget.
+
+`cerag graph accuracy FILE.scip --json` reports exact use-and-target byte-position pairs. Agreement
+is the number of matched pairs divided by all observed or expected pairs. The comparison includes
+symbols defined in the sampled files. It excludes file-local SCIP symbols and symbols defined
+only outside those files. The per-kind exact precision also reports calls that the syntax extractor
+could identify as calls. SCIP alone cannot give a call-recall denominator.
+
+The local rollout fixtures returned 3/3 matched pairs for Rust, 8/8 for Python, 7/7 for JavaScript
+and 3/3 for TypeScript. This comparison measures ingestion fidelity against the same SCIP files used
+to build the precise layer. A separate Rust Analyzer LSP query agreed on one of one definitions.
+TypeScript has a synthetic sample in BP-46, with no pilot score. See [BP-46 evidence](eval/bp46/README.md) for exact
+commands and the validated-build attachment measurement.
 
 ## Graph statistics and alarms (GRA-083)
 

@@ -163,8 +163,8 @@ notifier writes structured log lines (`cerag::secrets`).
 
 **Not yet staged separately.** Classification, parsing, linking and the lexical layer run as one
 *index* step: the existing ingest builds them together and publishes as soon as they are ready. The
-embedding and precise-index stages arrive with BP-29 and BP-45, as later generations of the same
-commit (INC-005).
+embedding layer attaches as a later generation of the same commit (INC-005). BP-46 adds local
+precise attachment. Server scheduling for the precise layer remains open.
 
 ## The `issues` tool (tools contract 1.6.0, full profile)
 

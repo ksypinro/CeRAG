@@ -75,6 +75,8 @@ pub struct Validation {
 pub struct Options {
     /// The workspace's path on the host (for `PATH` entries).
     pub workspace: PathBuf,
+    /// Project directory relative to the sandbox workspace.
+    pub cwd: PathBuf,
     /// Host toolchains.
     pub host: crate::host::Host,
     /// Limits for install and build steps.
@@ -97,6 +99,7 @@ impl Options {
         };
         Options {
             workspace: workspace.into(),
+            cwd: PathBuf::new(),
             host: crate::host::Host::default(),
             limits: l,
             test_limits: Limits {
@@ -122,7 +125,9 @@ impl Options {
 
     /// A command for a step.
     pub fn command(&self, recipe: &Recipe, script: &str, net: Net) -> Command {
-        let mut c = Command::new(["/bin/sh", "-c", script]).env("PATH", self.path(recipe));
+        let mut c = Command::new(["/bin/sh", "-c", script])
+            .cwd(&self.cwd)
+            .env("PATH", self.path(recipe));
         for (k, v) in &self.host.env {
             c = c.env(k.clone(), v.clone());
         }

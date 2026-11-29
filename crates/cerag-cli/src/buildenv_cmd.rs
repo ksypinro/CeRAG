@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cerag buildenv detect [--repo DIR]
-       cerag buildenv validate [--repo DIR] [--rev REV] [--offline] [--loopback] [--synthesize] [--snapshot] [--attempts N]
+       cerag buildenv validate [--repo DIR] [--rev REV] [--project DIR] [--offline] [--loopback] [--synthesize] [--snapshot] [--attempts N]
        cerag buildenv status [--repo DIR]
        cerag buildenv faults [--repo DIR] --out FILE [--procedural N] [--combinations N] [--reverted N] [--seed N] [--loopback]
        cerag buildenv eval --case NAME:LANGUAGE:KIND:DIR ... --out DIR [--offline] [--loopback] [--attempts N]";
@@ -89,8 +89,21 @@ fn remove_tree(p: &Path) -> Result<(), String> {
     std::fs::remove_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// A scratch clone of `repo` at `rev`, at a stable path. Returns it and the commit.
-pub fn workspace(home: &Path, repo: &Path, rev: &str) -> Result<(PathBuf, String), String> {
+/// Locks the stable path used by a build environment.
+pub fn lock(store: &Store) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(store.dir()).map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(store.dir().join("work.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
+}
+
+/// A scratch clone of `repo` at `rev`, at the validation scope's stable path.
+pub fn workspace(store: &Store, repo: &Path, rev: &str) -> Result<(PathBuf, String), String> {
     let repo = repo
         .canonicalize()
         .map_err(|e| format!("{}: {e}", repo.display()))?;
@@ -98,21 +111,34 @@ pub fn workspace(home: &Path, repo: &Path, rev: &str) -> Result<(PathBuf, String
         Some(&repo),
         &["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
     )?;
-    let dir = Store::new(home, &repo).dir().join("work");
+    let dir = store.dir().join("work");
     remove_tree(&dir)?;
-    std::fs::create_dir_all(dir.parent().unwrap_or(home)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(store.dir()).map_err(|e| e.to_string())?;
     git(
         None,
         &[
             "clone",
             "--quiet",
             "--local",
+            "--no-hardlinks",
             "--no-checkout",
             &repo.display().to_string(),
             &dir.display().to_string(),
         ],
     )?;
-    git(Some(&dir), &["checkout", "--quiet", "--detach", &commit])?;
+    git(
+        Some(&dir),
+        &[
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.eol=lf",
+            "checkout",
+            "--quiet",
+            "--detach",
+            &commit,
+        ],
+    )?;
     Ok((dir.canonicalize().map_err(|e| e.to_string())?, commit))
 }
 
@@ -185,8 +211,9 @@ pub fn run(
     let home = cerag_daemon::paths::home();
     let host = host::detect();
     let store = Store::new(&home, &repo.canonicalize().map_err(|e| e.to_string())?);
+    let _lock = lock(&store)?;
     let snaps = Snapshots::new(&home);
-    let (ws, commit) = workspace(&home, repo, rev)?;
+    let (ws, commit) = workspace(&store, repo, rev)?;
     let detection = detect::detect(&ws);
     let key = snapshot::cache_key(&ws, &detection.recipe, &host);
     let mut sb = sandbox(&ws, &host, &detection.recipe.registries, network, loopback)?;
@@ -211,7 +238,7 @@ pub fn run(
     if good.is_none() && synthesize && !blocked {
         // Start again from a clean clone: the failed validation may have left things behind.
         drop(sb);
-        let (ws, _) = workspace(&home, repo, &commit)?;
+        let (ws, _) = workspace(&store, repo, &commit)?;
         let mut hints = out.detection.recipe.clone();
         if hints.registries.is_empty() {
             hints.registries = detect::registries_for(Some(if ws.join("Cargo.toml").exists() {
@@ -270,16 +297,89 @@ fn ws_of(home: &Path, repo: &Path) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
-fn validate_cmd(repo: &Path, args: &[&str]) -> Result<ExitCode, String> {
-    let r = run(
-        repo,
-        value(args, "--rev").unwrap_or("HEAD"),
-        !args.contains(&"--offline"),
+/// The project directory in a detached scratch clone.
+pub fn project_path(workspace: &Path, scope: &str) -> Result<PathBuf, String> {
+    let path = if scope.is_empty() {
+        workspace.to_path_buf()
+    } else {
+        cerag_git::check_path(scope).map_err(|e| format!("invalid project path: {e:?}"))?;
+        workspace.join(scope)
+    };
+    if path.canonicalize().ok().as_deref() != Some(path.as_path()) || !path.is_dir() {
+        return Err("project is not a regular directory in the checkout".into());
+    }
+    Ok(path)
+}
+
+/// Environment key that keeps path-bound project snapshots separate.
+pub fn project_key(scope: &str, dir: &Path, recipe: &Recipe, host: &host::Host) -> String {
+    let key = snapshot::cache_key(dir, recipe, host);
+    if scope.is_empty() {
+        key
+    } else {
+        let hash = blake3::hash(format!("{}\0{key}", dir.display()).as_bytes()).to_hex();
+        hash[..20].to_string()
+    }
+}
+
+fn validate_project(repo: &Path, scope: &str, args: &[&str]) -> Result<Run, String> {
+    if args.contains(&"--synthesize") {
+        return Err("--synthesize currently applies to repository-root builds".into());
+    }
+    let home = cerag_daemon::paths::home();
+    let host = host::detect();
+    let store = Store::for_project(&home, repo, scope);
+    let _lock = lock(&store)?;
+    let (ws, commit) = workspace(&store, repo, value(args, "--rev").unwrap_or("HEAD"))?;
+    let dir = project_path(&ws, scope)?;
+    let detection = detect::detect(&dir);
+    let key = project_key(scope, &dir, &detection.recipe, &host);
+    let network = !args.contains(&"--offline");
+    let mut sb = sandbox(
+        &ws,
+        &host,
+        &detection.recipe.registries,
+        network,
         args.contains(&"--loopback"),
-        args.contains(&"--synthesize"),
-        args.contains(&"--snapshot"),
-        num(args, "--attempts", 12)?,
     )?;
+    let snaps = Snapshots::new(&home);
+    snaps.restore(&key, &dir, sb.home()).map_err(|e| e.to_string())?;
+    let mut opts = options(&dir, &host, network);
+    opts.cwd = scope.into();
+    let validation = validate::validate(&mut sb, &detection.recipe, &commit, &key, &opts);
+    let snapshot = if validation.status == Status::Success && args.contains(&"--snapshot") {
+        Some(
+            snaps
+                .save(&key, &dir, sb.home(), &detection.recipe)
+                .map_err(|e| e.to_string())?
+                .key,
+        )
+    } else {
+        None
+    };
+    store.record(&validation).map_err(|e| e.to_string())?;
+    Ok(Run {
+        detection,
+        validation,
+        synthesis: None,
+        snapshot,
+    })
+}
+
+fn validate_cmd(repo: &Path, args: &[&str]) -> Result<ExitCode, String> {
+    let r = if let Some(scope) = value(args, "--project").filter(|s| *s != ".") {
+        validate_project(repo, scope, args)?
+    } else {
+        run(
+            repo,
+            value(args, "--rev").unwrap_or("HEAD"),
+            !args.contains(&"--offline"),
+            args.contains(&"--loopback"),
+            args.contains(&"--synthesize"),
+            args.contains(&"--snapshot"),
+            num(args, "--attempts", 12)?,
+        )?
+    };
     let ok = r.validation.status == Status::Success || r.synthesis.as_ref().is_some_and(|s| s.success);
     print(&r)?;
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
@@ -304,7 +404,8 @@ fn faults_cmd(repo: &Path, args: &[&str]) -> Result<ExitCode, String> {
         .rev()
         .find(|v| v.status == Status::Success)
         .ok_or("no validated recipe: run cerag buildenv validate first")?;
-    let (ws, _) = workspace(&home, repo, &v.commit)?;
+    let _lock = lock(&store)?;
+    let (ws, _) = workspace(&store, repo, &v.commit)?;
     let mut sb = sandbox(&ws, &host, &[], false, args.contains(&"--loopback"))?;
     let restored = Snapshots::new(&home)
         .restore(&v.cache_key, &ws, sb.home())
@@ -377,4 +478,71 @@ fn eval_cmd(args: &[&str]) -> Result<ExitCode, String> {
     std::fs::write(out.join("report.md"), eval::markdown(&outcomes)).map_err(|e| e.to_string())?;
     print!("{}", eval::markdown(&outcomes));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_validation_snapshot_restores_at_the_precise_project_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("state");
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git(Some(&repo), &["init", "-q"]).unwrap();
+        std::fs::write(repo.join("source.txt"), "line one\nline two\n").unwrap();
+        git(Some(&repo), &["add", "source.txt"]).unwrap();
+        git(
+            Some(&repo),
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+        )
+        .unwrap();
+        git(Some(&repo), &["config", "core.autocrlf", "true"]).unwrap();
+
+        let sandbox_home = tmp.path().join("sandbox-home");
+        std::fs::create_dir(&sandbox_home).unwrap();
+        let store = Store::new(&home, &repo);
+        let (ws, _) = workspace(&store, &repo, "HEAD").unwrap();
+        assert_eq!(
+            std::fs::read(ws.join("source.txt")).unwrap(),
+            b"line one\nline two\n"
+        );
+        std::fs::create_dir(ws.join(".venv")).unwrap();
+        std::fs::write(ws.join(".venv/marker"), "installed").unwrap();
+
+        let snaps = Snapshots::new(&home);
+        // The root validation command saves dependencies at this same workspace path.
+        snaps
+            .save(
+                "fixture",
+                &ws_of(&home, &repo).unwrap(),
+                &sandbox_home,
+                &Recipe::default(),
+            )
+            .unwrap();
+        let (ws, _) = workspace(&store, &repo, "HEAD").unwrap();
+        assert!(!ws.join(".venv").exists());
+        let project = project_path(&ws, "").unwrap();
+        assert_eq!(project.as_os_str(), ws.as_os_str());
+        let (_, same) = snaps
+            .restore("fixture", &project, &sandbox_home)
+            .unwrap()
+            .unwrap();
+        assert!(same);
+        assert_eq!(
+            std::fs::read_to_string(ws.join(".venv/marker")).unwrap(),
+            "installed"
+        );
+    }
 }

@@ -25,14 +25,18 @@ and co-change are in `crates/cerag-history` (below).
 - source, destination and type;
 - tier;
 - evidence: file, byte range and line;
-- the extractor, `cerag-link/<version>+facts/<version>`, recorded on the table;
+- the syntactic extractor recorded on the table or the pinned SCIP tool and version recorded for the evidence file;
 - the generation, by the table it belongs to.
 
 | Tier | When (GRA-010) |
 |---|---|
 | `resolved` | An import, a lexical scope, a module rule or a qualifier makes the target unique |
 | `candidate` | Several targets; a name matched anywhere in the language family; a call that dynamic dispatch may send to an override; a member of a receiver whose type is unknown (at most 20 targets) |
-| `exact` | Reserved for precise indexers (BP-45); never produced here |
+| `exact` | A SCIP indexer resolved the committed occurrence or a language server answered for a dirty overlay |
+
+The precise layer attaches to a committed generation after syntactic indexing. Queries hide weaker
+edges at a matching exact occurrence by default. See [Precise graph and live navigation](precise-graph.md)
+for local setup, limits and the explicit `show_hidden` option.
 
 **Other outputs:**
 - **Unresolved call sites:** name, qualifier and reason (`not found`, `unknown receiver`, `too many

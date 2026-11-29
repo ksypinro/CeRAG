@@ -26,10 +26,12 @@ mod fleet_cmd;
 mod graph_cmd;
 mod index_cmd;
 mod issues_cmd;
+mod live_graph;
 mod models_cmd;
 mod notes_cmd;
 mod observe_cmd;
 mod policy_gate;
+mod precise_cmd;
 mod propose_cmd;
 mod registry_live;
 mod run_cmd;
@@ -58,7 +60,7 @@ Commands:
                  Validate PATH/.cerag.yaml and show what would be indexed
                  (--explain lists every file that is not plain source, and why)
   config schema  Print the JSON Schema for .cerag.yaml
-  index [PATH] [--rev REV] [--ref NAME] [--name REPO] [--embed local[:DIMS]]
+  index [PATH] [--rev REV] [--ref NAME] [--name REPO] [--embed local[:DIMS]] [--precise FILE]
                  Publish a generation for a commit (default HEAD) and move the ref to it
   generations [PATH] [--name REPO]
                  List a repository's refs and generations
@@ -180,6 +182,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  The per-user daemon: one shared index for every agent, an indexer at background
                  priority that keeps overlays current; `service` prints a launchd or systemd unit
   graph stats|show NAME|path FROM TO|unresolved|cycles [--depth N] [--limit N]
+  graph precise --registry FILE [--repo DIR] [--ref REF]
+  graph live definition|references|hover|incoming|outgoing FILE LINE COLUMN --server FILE [--repo DIR]
                  Inspect the syntactic graph: counts, one node, a path, unresolved calls, import cycles
   doctor [PATH] [--json]
                  Check permissions, watcher limits, disk space, index health and versions
@@ -350,6 +354,9 @@ fn run(args: &[&str]) -> ExitCode {
             argv.extend_from_slice(rest);
             graph_cmd::graph(&argv)
         }
+        ["graph", "precise", rest @ ..] => precise_cmd::graph(rest),
+        ["graph", "live", rest @ ..] => live_graph::graph(rest),
+        ["__lsp-session"] => live_graph::session(),
         ["graph", rest @ ..] => tools_cmd::run("graph", rest),
         ["references", rest @ ..] => tools_cmd::run("references", rest),
         ["dependencies", rest @ ..] => tools_cmd::run("dependencies", rest),

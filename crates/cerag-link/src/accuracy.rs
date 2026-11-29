@@ -28,7 +28,7 @@
 //! apart (`related`), and precision is reported with and without it.
 
 use crate::model::{EdgeKind, Tier};
-use crate::scip::{self, Encoding};
+use crate::scip;
 use crate::table::LinkTable;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -138,6 +138,10 @@ pub struct Language {
     pub recall_code: Found,
     /// Recall over every non-local reference.
     pub recall_all: Found,
+    /// Agreement of exact use-site and target-position pairs against raw SCIP references.
+    pub exact: Retrieval,
+    /// Judged exact use edges, by graph kind.
+    pub exact_by_kind: BTreeMap<String, Retrieval>,
 }
 
 /// Impact of one method of finding the files that use a definition.
@@ -168,6 +172,18 @@ impl Retrieval {
     pub fn f1(&self) -> Option<f64> {
         let (p, r) = (self.precision()?, self.recall()?);
         (p + r > 0.0).then(|| 2.0 * p * r / (p + r))
+    }
+
+    /// Share of observed or expected pairs the two graphs have in common.
+    pub fn agreement(&self) -> Option<f64> {
+        let n = self.tp + self.fp + self.fn_;
+        (n > 0).then(|| self.tp as f64 / n as f64)
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.tp += other.tp;
+        self.fp += other.fp;
+        self.fn_ += other.fn_;
     }
 
     fn add(&mut self, found: &BTreeSet<&str>, gold: &BTreeSet<&str>) {
@@ -249,6 +265,111 @@ fn site_kind(k: EdgeKind) -> bool {
     )
 }
 
+fn compare_exact(
+    t: &LinkTable,
+    index: &scip::Index,
+    texts: &HashMap<String, (String, Vec<usize>)>,
+    languages: &HashMap<&str, String>,
+    report: &mut Report,
+) {
+    // Use raw SCIP occurrences, keyed by exact start bytes at both endpoints. Keep
+    // multiple global symbols at the same occurrence. The precise graph omits SCIP locals.
+    let mut defs = HashMap::<_, BTreeSet<_>>::new();
+    let mut uses = Vec::new();
+    for doc in &index.documents {
+        let path = doc.path.as_str();
+        let Some((text, lines)) = texts.get(path) else {
+            continue;
+        };
+        for occ in doc
+            .occurrences
+            .iter()
+            .filter(|o| !o.symbol.is_empty() && !scip::is_local(&o.symbol))
+        {
+            let line = occ.line as usize;
+            let Some(&start) = lines.get(line) else { continue };
+            let end = lines.get(line + 1).copied().unwrap_or(text.len());
+            let column = scip::byte_column(
+                text[start..end].trim_end_matches(['\n', '\r']),
+                occ.start,
+                doc.encoding,
+            );
+            let pos = (path, start + column);
+            let identity = occ.symbol.as_str();
+            if occ.is_definition() {
+                defs.entry(identity).or_default().insert(pos);
+            } else {
+                uses.push((pos, identity));
+            }
+        }
+    }
+    let mut gold = BTreeSet::new();
+    for (source, identity) in uses {
+        if let Some(targets) = defs.get(&identity) {
+            gold.extend(targets.iter().map(|&target| (source, target)));
+        }
+    }
+    let edges = (0..t.edges.src.len() as u32)
+        .map(|i| t.edge(i))
+        .filter(|e| e.tier == Tier::Exact);
+    let mut locations = HashMap::<u32, BTreeSet<_>>::new();
+    for edge in edges.clone().filter(|e| e.kind == EdgeKind::Defines) {
+        locations
+            .entry(edge.dst)
+            .or_default()
+            .insert((t.files[edge.file as usize].as_str(), edge.start as usize));
+    }
+    let mut observed = BTreeSet::new();
+    for edge in edges.filter(|e| {
+        matches!(
+            e.kind,
+            EdgeKind::Calls | EdgeKind::Instantiates | EdgeKind::References | EdgeKind::Imports
+        )
+    }) {
+        let path = t.files[edge.file as usize].as_str();
+        let Some(lang) = languages.get(path) else { continue };
+        let counts = report.languages.get_mut(lang).expect("language");
+        let stats = counts
+            .exact_by_kind
+            .entry(edge.kind.name().to_string())
+            .or_default();
+        let source = (path, edge.start as usize);
+        let file = t.node_path(edge.dst);
+        let mut target = locations.get(&edge.dst).into_iter().flatten().peekable();
+        let matched = if target.peek().is_none() {
+            let pair = (source, (file, 0));
+            observed.insert(pair);
+            gold.contains(&pair)
+        } else {
+            let mut matched = false;
+            for &target in target {
+                let pair = (source, target);
+                observed.insert(pair);
+                matched |= gold.contains(&pair);
+            }
+            matched
+        };
+        if matched {
+            stats.tp += 1;
+        } else {
+            stats.fp += 1;
+        }
+    }
+    for pair in &observed {
+        let language = &languages[pair.0.0];
+        let counts = &mut report.languages.get_mut(language).expect("language").exact;
+        if gold.contains(pair) {
+            counts.tp += 1;
+        } else {
+            counts.fp += 1;
+        }
+    }
+    for pair in gold.difference(&observed) {
+        let language = &languages[pair.0.0];
+        report.languages.get_mut(language).expect("language").exact.fn_ += 1;
+    }
+}
+
 fn lines_of(text: &str) -> Vec<usize> {
     let mut v = vec![0];
     v.extend(text.match_indices('\n').map(|(i, _)| i + 1));
@@ -328,7 +449,7 @@ pub fn compare(
             }
         }
     }
-    let _ = Encoding::Utf8;
+    compare_exact(t, idx, &texts, &doc_lang, &mut report);
     // Definitions by descriptors alone (the symbol without scheme, manager, package and version): an
     // indexer may name a reference after an installed distribution of the same package (scip-python
     // does when the sample shadows an installed package), so the full symbol has no definition here.
@@ -365,7 +486,7 @@ pub fn compare(
     let mut imports: BTreeMap<&str, Vec<RangeEdge>> = BTreeMap::new();
     for e in 0..t.edges.src.len() as u32 {
         let v = t.edge(e);
-        if !site_kind(v.kind) {
+        if !site_kind(v.kind) || v.tier == Tier::Exact {
             continue;
         }
         let path = t.files[v.file as usize].as_str();
@@ -761,6 +882,10 @@ impl Report {
             t.candidate.add(&l.candidate);
             t.recall_code.add(&l.recall_code);
             t.recall_all.add(&l.recall_all);
+            t.exact.merge(&l.exact);
+            for (kind, counts) in &l.exact_by_kind {
+                t.exact_by_kind.entry(kind.clone()).or_default().merge(counts);
+            }
             t.candidate_sets.sites += l.candidate_sets.sites;
             t.candidate_sets.contains_truth += l.candidate_sets.contains_truth;
             t.candidate_sets.targets += l.candidate_sets.targets;

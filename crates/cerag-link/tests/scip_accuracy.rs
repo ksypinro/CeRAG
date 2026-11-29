@@ -30,6 +30,7 @@ fn index(call_target: &str, extra: Vec<Occurrence>) -> Index {
             occ(0, 4, 6, "t python p 1 a/helper().", role::DEFINITION),
             occ(4, 4, 5, "t python p 1 a/other().", role::DEFINITION),
         ],
+        ..Document::default()
     };
     let mut b_occ = vec![
         occ(0, 14, 6, "t python p 1 a/helper().", role::IMPORT),
@@ -42,6 +43,7 @@ fn index(call_target: &str, extra: Vec<Occurrence>) -> Index {
         language: "python".into(),
         encoding: Encoding::Utf8,
         occurrences: b_occ,
+        ..Document::default()
     };
     Index {
         tool: "hand-built".into(),

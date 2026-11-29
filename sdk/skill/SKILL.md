@@ -6,7 +6,7 @@ description: Query CERAG's read tools from a script instead of one tool call at 
 # CERAG code mode
 
 Write a short script against the CERAG client library and return only what the task needs, with
-citations. The library mirrors the read tools (tools 1.9.0): `search`, `open`, `outline`,
+citations. The library mirrors the read tools (tools 1.10.0): `search`, `open`, `outline`,
 `symbol`, `references`, `graph`, `impact`, `history` and the rest, with the same arguments. Each call
 returns the tool's envelope: `results` with `citation`, `trust` and `data`.
 

@@ -30,7 +30,7 @@ cerag buildenv detect --repo DIR
 ## Validation (ING-071) and build status (ING-073)
 
 ```bash
-cerag buildenv validate --repo DIR [--rev REV] [--offline] [--loopback] [--synthesize] [--snapshot]
+cerag buildenv validate --repo DIR [--rev REV] [--project RELATIVE_DIR] [--offline] [--loopback] [--synthesize] [--snapshot]
 ```
 
 The recipe runs in a scratch clone at the commit (`$CERAG_HOME/buildenv/<repo>/work`), never in your checkout. It runs in two phases:
@@ -51,6 +51,10 @@ Results are stored per commit range in `$CERAG_HOME/buildenv/<repo>/validations.
 | unknown | Not validated yet. |
 
 **Local servers.** Many test suites start servers on localhost, and the sandbox refuses that by default. On macOS the loopback interface is shared with your machine, so letting tests serve there also lets them reach services you run on localhost. `--loopback` allows it for one run, when you accept that.
+
+For precise indexing of a nested project, `--project RELATIVE_DIR` runs detection and validation
+at that project root. The report and scratch clone belong to that scope. See
+[Precise graph and live navigation](precise-graph.md).
 
 ## Snapshots (ING-072)
 

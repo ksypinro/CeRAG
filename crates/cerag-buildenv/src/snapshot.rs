@@ -197,7 +197,7 @@ impl Snapshots {
         for d in &m.home_dirs {
             replace(&root.join("home").join(d), &home.join(d))?;
         }
-        let same = m.workspace == ws.display().to_string();
+        let same = Path::new(&m.workspace) == ws;
         if same {
             for d in &m.workspace_dirs {
                 replace(&root.join("ws").join(d), &ws.join(d))?;
@@ -247,7 +247,9 @@ mod tests {
 
         std::fs::remove_dir_all(ws.path().join(".venv")).unwrap();
         let fresh_home = tempfile::tempdir().unwrap();
-        let (_, same) = s.restore(&k2, ws.path(), fresh_home.path()).unwrap().unwrap();
+        let with_slash = ws.path().join("");
+        assert_ne!(with_slash.as_os_str(), ws.path().as_os_str());
+        let (_, same) = s.restore(&k2, &with_slash, fresh_home.path()).unwrap().unwrap();
         assert!(same);
         assert!(ws.path().join(".venv/bin/python").exists());
         assert!(fresh_home.path().join(".cache/pip/wheels/a.whl").exists());

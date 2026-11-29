@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 
 pub(super) fn def() -> super::ToolDef {
     let mut props = vec![
-        ("symbol", string("Symbol id (path#Name) or file path.")),
-        ("name", string("Symbol name, when there is no id.")),
+        ("symbol", string("Symbol ID or file.")),
+        ("name", serde_json::json!({"type": "string"})),
         (
             "roles",
             strings(
-                "Kinds of use.",
+                "Use kinds.",
                 Some(&[
                     "call",
                     "reference",
@@ -32,11 +32,7 @@ pub(super) fn def() -> super::ToolDef {
         ),
         (
             "min_tier",
-            enumeration(
-                "candidate adds name matches.",
-                &["resolved", "candidate"],
-                "resolved",
-            ),
+            enumeration("Weakest tier.", &["resolved", "candidate", "exact"], "resolved"),
         ),
         (
             "group_by",
@@ -44,11 +40,12 @@ pub(super) fn def() -> super::ToolDef {
         ),
         ("limit", integer("Groups.", 1, 100, 20)),
     ];
+    props.push(("show_hidden", crate::schema::boolean("Show shadowed edges.")));
     props.extend(common(true));
     super::ToolDef {
         name: "references",
         title: "Find usages",
-        description: "Lists every use of a symbol from the code graph (calls, imports, subclasses), grouped by file, with each line. Use it before changing a symbol; search only finds text. Example: {\"symbol\": \"src/a.py#Store.add\"}",
+        description: "Lists symbol uses by file, symbol or project with a role, tier and line. Use it to find calls, imports, references and subclasses before editing a symbol. Example: {\"symbol\": \"src/a.py#Store.add\"}",
         input: object(props, &[]),
         core: true,
     }
@@ -64,6 +61,8 @@ struct Args {
     roles: Vec<String>,
     #[serde(default)]
     min_tier: Option<String>,
+    #[serde(default)]
+    show_hidden: bool,
     #[serde(default)]
     group_by: Option<String>,
     #[serde(default = "twenty")]
@@ -111,19 +110,25 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let mut edges = Vec::new();
     let mut candidates_hidden = 0u32;
     for &n in &targets {
-        for e in t.in_edges(n) {
+        for e in t.in_edges_with_hidden(n, a.show_hidden) {
             if !kinds.contains(&e.kind) || e.src == n {
                 continue;
             }
             if e.tier < min {
-                candidates_hidden += 1;
+                if min != Tier::Exact {
+                    candidates_hidden += 1;
+                }
                 continue;
             }
             edges.push(e);
         }
     }
     edges.sort_by_key(|e| (std::cmp::Reverse(e.tier), e.file, e.line, e.start, e.src));
-    edges.dedup_by_key(|e| (e.file, e.start, e.src, e.kind));
+    if a.show_hidden && t.edges.tier.contains(&(Tier::Exact as u8)) {
+        edges.dedup_by_key(|e| (e.file, e.start, e.src, e.dst, e.kind, e.tier));
+    } else {
+        edges.dedup_by_key(|e| (e.file, e.start, e.src, e.kind));
+    }
     // Group: resolved uses by the requested key; candidates in their own groups after them (GRA-011).
     let key = |e: &cerag_link::table::EdgeView| -> String {
         match group_by.as_str() {

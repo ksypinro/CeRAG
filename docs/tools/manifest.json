@@ -451,7 +451,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists every use of a symbol from the code graph (calls, imports, subclasses), grouped by file, with each line. Use it before changing a symbol; search only finds text. Example: {\"symbol\": \"src/a.py#Store.add\"}",
+      "description": "Lists symbol uses by file, symbol or project with a role, tier and line. Use it to find calls, imports, references and subclasses before editing a symbol. Example: {\"symbol\": \"src/a.py#Store.add\"}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -484,15 +484,15 @@
           },
           "min_tier": {
             "default": "resolved",
-            "description": "candidate adds name matches.",
+            "description": "Weakest tier.",
             "enum": [
               "resolved",
-              "candidate"
+              "candidate",
+              "exact"
             ],
             "type": "string"
           },
           "name": {
-            "description": "Symbol name, when there is no id.",
             "type": "string"
           },
           "ref": {
@@ -502,7 +502,7 @@
             "type": "boolean"
           },
           "roles": {
-            "description": "Kinds of use.",
+            "description": "Use kinds.",
             "items": {
               "enum": [
                 "call",
@@ -516,8 +516,12 @@
             },
             "type": "array"
           },
+          "show_hidden": {
+            "description": "Show shadowed edges.",
+            "type": "boolean"
+          },
           "symbol": {
-            "description": "Symbol id (path#Name) or file path.",
+            "description": "Symbol ID or file.",
             "type": "string"
           }
         },
@@ -647,7 +651,8 @@
             "description": "candidate adds name matches.",
             "enum": [
               "resolved",
-              "candidate"
+              "candidate",
+              "exact"
             ],
             "type": "string"
           },
@@ -678,6 +683,10 @@
             "type": "string"
           },
           "require_fresh": {
+            "type": "boolean"
+          },
+          "show_hidden": {
+            "description": "Include lower-tier alternatives at exact occurrences.",
             "type": "boolean"
           },
           "symbol": {
@@ -876,7 +885,8 @@
             "description": "resolved keeps exact links only.",
             "enum": [
               "candidate",
-              "resolved"
+              "resolved",
+              "exact"
             ],
             "type": "string"
           },
@@ -892,6 +902,10 @@
             "type": "string"
           },
           "require_fresh": {
+            "type": "boolean"
+          },
+          "show_hidden": {
+            "description": "Include lower-tier alternatives at exact occurrences.",
             "type": "boolean"
           },
           "symbol": {
@@ -1323,5 +1337,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.9.0"
+  "version": "1.10.0"
 }

@@ -354,3 +354,147 @@ fn a_live_scan_has_no_graph_and_says_so() {
         s.notes
     );
 }
+
+#[test]
+fn exact_occurrences_hide_syntactic_targets_until_requested() {
+    use cerag_cas::{SegmentKey, SegmentStore};
+    use cerag_catalog::{manifest, precise};
+    use cerag_link::scip::{Document, Encoding, Index, Occurrence, role};
+
+    let (tmp, e) = project();
+    let src = tmp.path().join("src").canonicalize().unwrap();
+    let repo = cerag_git::Repo::open(&src).unwrap();
+    let reference = &opts("t").ref_name;
+    let state = e.index.catalog.resolve("t", reference).unwrap().unwrap();
+    let base = e.index.catalog.generation(&state.generation).unwrap().unwrap();
+    let files = manifest::files(&e.index.store, &base.root().unwrap())
+        .unwrap()
+        .into_iter()
+        .collect();
+    let symbol = "fixture python shop 1 tests/test_create().";
+    let name = "tests/test_api.py#test_create";
+    let fallback = "shop/api.py#create";
+    let source = "shop/api.py#bulk";
+    let doc = |path: &str, line, start, end, roles| Document {
+        path: path.into(),
+        encoding: Encoding::Utf8,
+        occurrences: vec![Occurrence {
+            line,
+            start,
+            end_line: line,
+            end,
+            symbol: symbol.into(),
+            roles,
+        }],
+        ..Document::default()
+    };
+    let mut use_doc = doc("shop/api.py", 9, 12, 18, 0);
+    use_doc.occurrences.push(Occurrence {
+        line: 4,
+        start: 4,
+        end_line: 4,
+        end: 5,
+        symbol: "local 1".into(),
+        roles: role::DEFINITION,
+    });
+    let raw = Index {
+        tool: "fixture 1".into(),
+        documents: vec![doc("tests/test_api.py", 3, 4, 15, role::DEFINITION), use_doc],
+        ..Index::default()
+    };
+    let (result, _) = precise::ingest(&repo, &e.index.store, &src, "", &files, raw).unwrap();
+    let key = SegmentKey::of_content("bp46 graph tool fixture", b"project");
+    e.index.store.put(&key, &result).unwrap();
+    precise::publish(
+        &e.index.store,
+        &e.index.catalog,
+        &base,
+        reference,
+        &[(key, result)].into(),
+        &files,
+    )
+    .unwrap();
+
+    let local = call(&e, "references", json!({"name": "s"})).unwrap_err();
+    assert_eq!(local.code, ErrorCode::NotFound);
+
+    let exact_uses = ok(&e, "references", json!({"symbol": name, "min_tier": "exact"}));
+    assert!(uses(&exact_uses).iter().any(|u| u.3 == source));
+    for show in [false, true] {
+        let refs = ok(&e, "references", json!({"symbol": fallback, "show_hidden": show}));
+        assert_eq!(uses(&refs).iter().any(|u| u.3 == source), show);
+        let graph = ok(
+            &e,
+            "graph",
+            json!({"symbol": source, "relation": "callees", "show_hidden": show}),
+        );
+        assert!(nodes(&graph).iter().any(|n| n.0 == name));
+        assert_eq!(nodes(&graph).iter().any(|n| n.0 == fallback), show);
+        let impact = ok(
+            &e,
+            "impact",
+            json!({"symbol": fallback, "depth": 1, "show_hidden": show}),
+        );
+        assert_eq!(
+            impact
+                .results
+                .iter()
+                .any(|r| matches!(&r.data, Data::Impact { id, .. } if id == source)),
+            show
+        );
+    }
+}
+
+#[test]
+fn syntactic_responses_match_the_pre_precise_output_bytes() {
+    let (_tmp, e) = project();
+    // BLAKE3 of the serialized responses from f0d4136, with only run identities
+    // replaced. The context case includes the rendered pack as well as its envelope.
+    let cases = [
+        (
+            "references",
+            json!({"name": "save", "min_tier": "candidate", "group_by": "symbol"}),
+            "73a2426027b0025785285f1903ea048ec1874b9f33382f1645fb6aceeb7e616c",
+        ),
+        (
+            "impact",
+            json!({"symbol": "shop/api.py#create", "depth": 2}),
+            "91e9910a3eec333cba6f0b033ba0cf6c3bf636a436e7ebd46d72d75242d47e63",
+        ),
+        (
+            "graph",
+            json!({"symbol": "shop/api.py#create", "relation": "callers"}),
+            "a59da28f7076ab78d1e63fcddb334369f43a8855600ddce1a42eca6e7619983d",
+        ),
+        (
+            "context_pack",
+            json!({"seeds": ["shop/api.py#create"], "budget_tokens": 2500}),
+            "fec8a6976cf19077c91a980969dd49ce2730c553d696f6883c484bb979793c03",
+        ),
+    ];
+    for (tool, args, expected) in cases {
+        let result = ok(&e, tool, args.clone());
+        let bytes = |result: &Envelope| {
+            let mut text = serde_json::to_string(result).unwrap();
+            if let Some(pack) = &result.pack {
+                text.push_str(&pack.text);
+                text = text.replace(&pack.id, "PACK").replace(&pack.snapshot, "SNAPSHOT");
+            }
+            let commit = result.scope.commit.as_deref().unwrap();
+            text.replace(commit, "COMMIT")
+                .replace(&commit[..7], "SHORT-COMMIT")
+                .replace(result.scope.generation.as_deref().unwrap(), "GENERATION")
+        };
+        let output = bytes(&result);
+        assert_eq!(
+            blake3::hash(output.as_bytes()).to_hex().as_str(),
+            expected,
+            "{tool}"
+        );
+        if tool != "context_pack" {
+            let mut args = args;
+            args["show_hidden"] = json!(true);
+            assert_eq!(bytes(&ok(&e, tool, args)), output);
+        }
+    }
+}
