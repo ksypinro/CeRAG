@@ -8,16 +8,13 @@
 //! which is BP-36's. Until then the libraries and the socket are built and tested, and agent scripts are
 //! not executed by CERAG.
 
-use crate::tools::{Profile, TOOLS_VERSION, ToolDef, definitions};
+use crate::tools::{TOOLS_VERSION, ToolDef, read_tools};
 use serde_json::Value;
 
 /// Tools the libraries cover: every read tool (all of CERAG's tools are read-only), without
 /// `find_tools`, which a script does not need.
 pub fn tools() -> Vec<ToolDef> {
-    definitions(Profile::Full)
-        .into_iter()
-        .filter(|d| d.name != crate::tools::find_tools::NAME)
-        .collect()
+    read_tools()
 }
 
 fn first_sentence(s: &str) -> String {

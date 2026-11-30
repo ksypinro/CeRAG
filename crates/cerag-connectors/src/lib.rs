@@ -9,6 +9,7 @@
 //! - [`http`]: TLS, conditional requests, pagination and rate limits.
 //! - [`tls`]: the TLS client configuration shared with server storage.
 
+mod ci;
 pub mod github;
 pub mod gitlab;
 pub mod http;
@@ -98,6 +99,12 @@ pub trait Connector: Send + Sync {
     fn issues(&self, repo: &RepoName, since: Option<u64>) -> Result<Vec<u64>, ConnectorError>;
     /// One issue with its comments.
     fn issue(&self, repo: &RepoName, number: u64) -> Result<Issue, ConnectorError>;
+    /// CI jobs for one full commit ID, with any bounded, sanitized failure excerpts.
+    fn ci_jobs(&self, _repo: &RepoName, _commit: &str) -> Result<Vec<cerag_core::ci::Job>, ConnectorError> {
+        Err(ConnectorError::Config(
+            "this connector does not expose CI jobs".into(),
+        ))
+    }
     /// How to fetch the repository.
     fn fetch_auth(&self, repo: &RepoName) -> Result<FetchAuth, ConnectorError>;
     /// Verifies a webhook delivery and normalises it.

@@ -678,7 +678,9 @@
               "overrides",
               "implementations",
               "imports",
-              "imported_by"
+              "imported_by",
+              "services",
+              "service_users"
             ],
             "type": "string"
           },
@@ -799,6 +801,17 @@
             "maximum": 3,
             "minimum": 1,
             "type": "integer"
+          },
+          "history_window": {
+            "default": 20,
+            "description": "Recent outcomes per test for flakiness.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "include_history": {
+            "description": "Include recent CI results and same-input flakiness.",
+            "type": "boolean"
           },
           "limit": {
             "default": 20,
@@ -1286,6 +1299,78 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Reads a commit's CI jobs or a specific CI run. Each job includes its status, first failing step, redacted failure excerpt and failed test names. Use it to diagnose a failed build or compare CI job states. Example: {\"run\": \"local:make-ci\", \"status\": \"failed\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "Commit SHA to inspect.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "A next_cursor.",
+            "type": "string"
+          },
+          "job": {
+            "description": "Only this exact job name.",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Maximum jobs to return.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 4000,
+            "maximum": 20000,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "require_fresh": {
+            "type": "boolean"
+          },
+          "run": {
+            "description": "Provider-prefixed CI run identifier.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Only jobs with this status.",
+            "enum": [
+              "queued",
+              "running",
+              "passed",
+              "failed",
+              "cancelled",
+              "skipped",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "cerag_builds",
+      "outputSchema": {
+        "type": "object"
+      },
+      "profiles": [
+        "progressive"
+      ],
+      "title": "Inspect CI builds and test failures"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Finds the tools that are not loaded yet (graph, impact, history, tests, context packs and more) by what you need to do, and returns their names, descriptions or full schemas. Call it when the loaded tools do not cover the task, then call the tool it returns. Example: {\"query\": \"who calls this function\", \"detail\": \"schema\"}",
       "inputSchema": {
         "additionalProperties": false,
@@ -1337,5 +1422,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.10.0"
+  "version": "1.11.0"
 }

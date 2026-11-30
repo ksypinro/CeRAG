@@ -217,6 +217,44 @@ pub struct EdgeView {
 /// An edge before assembly: (source, destination, kind, tier, file, start, end, line, rule).
 pub(crate) type EdgeRow = (u32, u32, EdgeKind, Tier, u32, u32, u32, u32, Rule);
 
+/// An edge in an independent generation layer, addressed by stable node keys.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LayerEdge {
+    /// Source key.
+    pub from: String,
+    /// Destination key.
+    pub to: String,
+    /// Relation.
+    pub kind: EdgeKind,
+    /// Confidence tier.
+    pub tier: Tier,
+    /// Evidence file path.
+    pub path: String,
+    /// Evidence range start, in bytes.
+    pub start: u32,
+    /// Evidence range end, in bytes.
+    pub end: u32,
+    /// First line of the evidence.
+    pub line: u32,
+    /// Producing rule.
+    pub rule: Rule,
+}
+
+/// A named entity added by an independent generation layer.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LayerNode {
+    /// Stable entity key.
+    pub key: String,
+    /// Repository file defining the entity.
+    pub path: String,
+    /// Displayed and qualified name.
+    pub name: String,
+    /// Line of the definition.
+    pub line: u32,
+    /// Kind of entity.
+    pub kind: SymbolKind,
+}
+
 fn tier_code(t: Tier) -> u8 {
     t as u8
 }
@@ -249,15 +287,21 @@ impl LinkTable {
             .iter()
             .enumerate()
             .filter(|&(_, tier)| *tier == tier_code(Tier::Exact))
-            .map(|(i, _)| site(self.edge(i as u32)))
+            .map(|(i, _)| self.edge(i as u32))
+            .filter(|e| e.rule.evidence_extractor().is_none())
+            .map(site)
             .collect();
         if !exact_sites.is_empty() {
             self.hidden = (0..self.edges.src.len() as u32)
                 .filter(|&i| {
                     let e = self.edge(i);
-                    e.tier < Tier::Exact && exact_sites.contains(&site(e))
+                    e.tier < Tier::Exact
+                        && e.rule.evidence_extractor().is_none()
+                        && exact_sites.contains(&site(e))
                 })
                 .collect();
+        } else {
+            self.hidden.clear();
         }
         self
     }
@@ -359,6 +403,9 @@ impl LinkTable {
 
     /// The extractor that produced this edge.
     pub fn edge_extractor(&self, e: EdgeView) -> &str {
+        if let Some(extractor) = e.rule.evidence_extractor() {
+            return extractor;
+        }
         if e.tier == Tier::Exact
             && let Some(tool) = self.precise_extractors.get(&e.file)
         {
@@ -392,6 +439,135 @@ impl LinkTable {
             .map(|i| self.rev[i as usize])
             .filter(move |e| show_hidden || !self.hidden.contains(e))
             .map(move |e| self.edge(e))
+    }
+
+    /// Adds indexed entities while keeping existing node keys and per-file identities.
+    pub fn with_entities(mut self, entities: &[LayerNode]) -> Self {
+        fn insert<T>(column: &mut Vec<T>, at: usize, values: impl IntoIterator<Item = T>) {
+            column.splice(at..at, values);
+        }
+        let missing: std::collections::BTreeSet<_> = entities
+            .iter()
+            .map(|e| &e.path)
+            .filter(|p| self.find(&crate::model::file_key(p)).is_none())
+            .collect();
+        let old_files = self.files.len();
+        let shift = missing.len();
+        let remap = |n: u32| {
+            if n >= old_files as u32 {
+                n + shift as u32
+            } else {
+                n
+            }
+        };
+        let prior: Vec<EdgeRow> = (0..self.edges.src.len() as u32)
+            .map(|i| {
+                let e = self.edge(i);
+                (
+                    remap(e.src),
+                    remap(e.dst),
+                    e.kind,
+                    e.tier,
+                    e.file,
+                    e.start,
+                    e.end,
+                    e.line,
+                    e.rule,
+                )
+            })
+            .collect();
+        if shift > 0 {
+            insert(
+                &mut self.nodes.key,
+                old_files,
+                missing.iter().map(|p| crate::model::file_key(p)),
+            );
+            insert(&mut self.nodes.kind, old_files, std::iter::repeat_n(0, shift));
+            insert(
+                &mut self.nodes.file,
+                old_files,
+                (old_files as u32)..((old_files + shift) as u32),
+            );
+            insert(
+                &mut self.nodes.name,
+                old_files,
+                missing
+                    .iter()
+                    .map(|p| p.rsplit('/').next().unwrap_or(p).to_string()),
+            );
+            insert(
+                &mut self.nodes.qualified,
+                old_files,
+                missing.iter().map(|p| p.to_string()),
+            );
+            insert(&mut self.nodes.line, old_files, std::iter::repeat_n(0, shift));
+            self.files.extend(missing.into_iter().cloned());
+            self.file_package.resize(self.files.len(), 0);
+            self.tests.file_test.resize(self.files.len(), 0);
+            self.importance.file.resize(self.files.len(), 1.0);
+            if self.importance.node.len() >= old_files {
+                insert(
+                    &mut self.importance.node,
+                    old_files,
+                    std::iter::repeat_n(1.0, shift),
+                );
+            }
+            for node in &mut self.tests.cases {
+                *node = remap(*node);
+            }
+            for edge in &mut self.unresolved {
+                edge.src = remap(edge.src);
+            }
+            for use_ in &mut self.configures {
+                use_.node = remap(use_.node);
+            }
+            for cluster in &mut self.similar.clusters {
+                for node in cluster {
+                    *node = remap(*node);
+                }
+            }
+            for (node, _) in &mut self.similar.of {
+                *node = remap(*node);
+            }
+        }
+        let files: BTreeMap<_, _> = self
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p, i as u32))
+            .collect();
+        let mut keys: HashSet<_> = self.nodes.key.iter().cloned().collect();
+        for entity in entities {
+            if keys.insert(entity.key.clone()) {
+                self.nodes.key.push(entity.key.clone());
+                self.nodes.file.push(files[&entity.path]);
+                self.nodes.name.push(entity.name.clone());
+                self.nodes.qualified.push(entity.name.clone());
+                self.nodes.line.push(entity.line);
+                self.nodes
+                    .kind
+                    .push(node_kind_code(NodeKind::Symbol(entity.kind)));
+            }
+        }
+        self.importance.node.resize(self.nodes.key.len(), 1.0);
+        self.stats.files = self.files.len() as u32;
+        self.stats.symbols = (self.nodes.key.len() - self.files.len()) as u32;
+        self.set_edges(prior);
+        self.with_index()
+    }
+
+    /// Adds a generation layer without shadowing syntactic or precise evidence.
+    pub fn with_layer(self, evidence: &[LayerEdge]) -> Self {
+        let rows = evidence
+            .iter()
+            .filter_map(|e| {
+                let src = self.find(&e.from)?;
+                let dst = self.find(&e.to)?;
+                let file = self.find(&crate::model::file_key(&e.path))?;
+                Some((src, dst, e.kind, e.tier, file, e.start, e.end, e.line, e.rule))
+            })
+            .collect();
+        self.extend_exact(rows)
     }
 
     pub(crate) fn extend_exact(mut self, mut exact: Vec<EdgeRow>) -> Self {
@@ -462,8 +638,30 @@ impl LinkTable {
         t.with_index()
     }
     fn set_edges(&mut self, mut edges: Vec<EdgeRow>) {
-        edges.sort_by_key(|e| (e.0, e.2, e.1, e.4, e.5, e.3 == Tier::Exact));
-        edges.dedup_by_key(|e| (e.0, e.1, e.2, e.4, e.5, e.3 == Tier::Exact));
+        edges.sort_by_key(|e| {
+            (
+                e.0,
+                e.2,
+                e.1,
+                e.4,
+                e.5,
+                e.3 == Tier::Exact,
+                e.8.evidence_extractor().map(|_| e.8),
+                if e.8 == Rule::Coverage { e.6 } else { 0 },
+            )
+        });
+        edges.dedup_by_key(|e| {
+            (
+                e.0,
+                e.1,
+                e.2,
+                e.4,
+                e.5,
+                e.3 == Tier::Exact,
+                e.8.evidence_extractor().map(|_| e.8),
+                if e.8 == Rule::Coverage { e.6 } else { 0 },
+            )
+        });
         let n = self.nodes.key.len();
         let mut cols = Edges::default();
         let mut out = vec![0u32; n + 1];
@@ -519,6 +717,12 @@ fn site(e: EdgeView) -> (u32, u32, u8) {
         EdgeKind::Extends | EdgeKind::Implements | EdgeKind::Overrides => 2,
         EdgeKind::Tests => 3,
         EdgeKind::Documents => 4,
+        EdgeKind::Covers
+        | EdgeKind::Service
+        | EdgeKind::TestSupport
+        | EdgeKind::Configures
+        | EdgeKind::DataStore
+        | EdgeKind::Binding => 5,
     };
     (e.file, e.start, class)
 }
@@ -562,5 +766,49 @@ mod tests {
         let graph = assemble(EdgeKind::Imports);
         assert_eq!(graph.out_edges(0).count(), 1);
         assert_eq!(graph.out_edges_with_hidden(0, true).count(), 2);
+    }
+
+    #[test]
+    fn observed_calls_coexist_with_other_evidence_at_the_same_site() {
+        let mut nodes = Nodes::default();
+        for name in ["file source.py", "syntactic", "scip", "observed"] {
+            nodes.key.push(name.into());
+            nodes.kind.push(0);
+            nodes.file.push(0);
+            nodes.name.push(name.into());
+            nodes.qualified.push(name.into());
+            nodes.line.push(1);
+        }
+        let site = |dst, tier, rule| (0, dst, EdgeKind::Calls, tier, 0, 3, 5, 1, rule);
+        let table = LinkTable::assemble(
+            "fixture".into(),
+            vec!["source.py".into()],
+            nodes,
+            vec![
+                site(1, Tier::Resolved, Rule::SameFile),
+                site(2, Tier::Exact, Rule::Scip),
+                (0, 1, EdgeKind::Calls, Tier::Resolved, 0, 8, 11, 2, Rule::SameFile),
+            ],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            LinkStats::default(),
+        );
+        let table = table.extend_exact(vec![
+            site(1, Tier::Exact, Rule::Observed),
+            site(2, Tier::Exact, Rule::Observed),
+            site(3, Tier::Exact, Rule::Observed),
+            (0, 1, EdgeKind::Calls, Tier::Exact, 0, 8, 11, 2, Rule::Observed),
+        ]);
+        let all = table.out_edges_with_hidden(0, true).collect::<Vec<_>>();
+        assert_eq!(all.len(), 7);
+        assert_eq!(table.out_edges(0).count(), 6);
+        assert_eq!(all.iter().filter(|e| e.rule == Rule::Observed).count(), 4);
+        assert!(
+            table
+                .out_edges(0)
+                .any(|e| e.rule == Rule::SameFile && e.line == 2)
+        );
     }
 }

@@ -146,6 +146,37 @@ pub struct Elided {
     pub end_line: u32,
 }
 
+/// Recent CI outcomes and their full-window counts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TestHistory {
+    /// Latest outcomes, newest first, up to five.
+    pub results: Vec<TestOutcome>,
+    /// Passes in the requested window.
+    pub passes: usize,
+    /// Failures in the requested window.
+    pub failures: usize,
+    /// Fraction of comparable pairs that disagree.
+    pub flakiness: Option<f64>,
+}
+
+/// One recent result for a test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TestOutcome {
+    /// Git commit ID.
+    pub commit: String,
+    /// Provider-prefixed CI run ID.
+    pub run: String,
+    /// Job display name.
+    pub job: String,
+    /// CI test result.
+    pub status: String,
+    /// Duration in milliseconds, if reported.
+    pub duration_ms: Option<u64>,
+    /// Whether a returned CI string matched the injection detector.
+    #[serde(default)]
+    pub suspected_injection: bool,
+}
+
 /// The payload of a result (TOOL-008). Repository-derived strings appear only here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -330,6 +361,9 @@ pub enum Data {
         tier: String,
         /// Where the edge was found: `path:line`.
         evidence: String,
+        /// Runtime evidence kind when present.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        evidence_kind: Option<String>,
     },
     /// A dependency of a file or directory (BP-15).
     Dependency {
@@ -435,6 +469,30 @@ pub enum Data {
         signals: Vec<String>,
         /// A command that runs it, when the framework allows naming one test.
         run: Option<String>,
+        /// Recent CI outcomes, if requested and available.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        history: Option<TestHistory>,
+    },
+    /// A CI job and its failures (BP-47).
+    Build {
+        /// Git commit.
+        commit: String,
+        /// CI run ID with the provider prefix.
+        run: String,
+        /// Job name.
+        job: String,
+        /// Job status.
+        status: String,
+        /// First failed step, if reported.
+        failing_step: Option<String>,
+        /// Bounded, redacted diagnostics.
+        failure_excerpt: Option<String>,
+        /// Whether a CI string matched the injection detector.
+        suspected_injection: bool,
+        /// Fully qualified names of failed tests.
+        failing_tests: Vec<String>,
+        /// Total failed tests, including omitted names.
+        failure_count: usize,
     },
     /// Code that a change to the target may affect (BP-16).
     Impact {
@@ -686,6 +744,9 @@ pub struct Use {
     pub role: String,
     /// `resolved` or `candidate`.
     pub tier: String,
+    /// Runtime evidence kind when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence_kind: Option<String>,
     /// The symbol the use is in, by id; absent at module level.
     pub from: Option<String>,
     /// The source line, redacted and display-safe; absent when the content is withheld.

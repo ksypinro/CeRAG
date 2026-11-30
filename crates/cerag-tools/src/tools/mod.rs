@@ -1,6 +1,7 @@
 //! The read tools, their pinned definitions, and dispatch (TOOL-001, TOOL-002, TOOL-020, TOOL-042,
 //! TOOL-066).
 
+mod builds;
 mod context_pack;
 mod dependencies;
 pub mod find_tools;
@@ -31,7 +32,7 @@ pub use context_pack::{FamilyTokenizer, MAX_BUDGET as CONTEXT_MAX_BUDGET, contex
 /// Version of the tool contract: names, descriptions and schemas. Any change to the manifest needs a
 /// new version (TOOL-066, INC-073, NFR-082): patch for wording, minor for added optional parameters or
 /// tools, major for anything a client could break on.
-pub const TOOLS_VERSION: &str = "1.10.0";
+pub const TOOLS_VERSION: &str = "1.11.0";
 
 /// Prefix that namespaces tool names on the protocol (SEC-043).
 pub const NAMESPACE: &str = "cerag_";
@@ -41,7 +42,7 @@ pub const NAMESPACE: &str = "cerag_";
 pub enum Profile {
     /// The small profile for agents with tight context (TOOL-001).
     Core,
-    /// Every read tool.
+    /// The default set of sixteen read tools.
     Full,
     /// The core tools and `find_tools`; every other tool is found, then callable (TOOL-062).
     Progressive,
@@ -103,6 +104,7 @@ fn table() -> Vec<(ToolDef, Run)> {
         (validate::def(), validate::run as Run),
         (issues::def(), issues::run as Run),
         (index_status::def(), index_status::run as Run),
+        (builds::def(), builds::run as Run),
         (find_tools::def(), find_tools::run as Run),
     ]
 }
@@ -127,11 +129,25 @@ pub fn definitions(profile: Profile) -> Vec<ToolDef> {
         .collect()
 }
 
+/// Definitions exposed by progressive discovery.
+pub fn discoverable() -> Vec<ToolDef> {
+    read_tools().into_iter().filter(|d| !d.core).collect()
+}
+
+/// All read operations except the discovery operation itself.
+pub fn read_tools() -> Vec<ToolDef> {
+    table()
+        .into_iter()
+        .map(|(d, _)| d)
+        .filter(|d| d.name != find_tools::NAME)
+        .collect()
+}
+
 /// Whether a profile loads a tool's definition.
 fn loaded(profile: Profile, d: &ToolDef) -> bool {
     match profile {
         Profile::Core => d.core,
-        Profile::Full => d.name != find_tools::NAME,
+        Profile::Full => d.name != find_tools::NAME && !discovery_only(d.name),
         Profile::Progressive => d.core || d.name == find_tools::NAME,
     }
 }
@@ -171,7 +187,7 @@ pub fn manifest() -> Value {
                 "annotations": annotations(),
                 "profiles": if d.core {
                     json!(["core", "full", "progressive"])
-                } else if d.name == find_tools::NAME {
+                } else if !loaded(Profile::Full, &d) {
                     json!(["progressive"])
                 } else {
                     json!(["full", "progressive"])
@@ -187,6 +203,11 @@ pub fn manifest_hash() -> String {
     blake3::hash(serde_json::to_string(&manifest()).unwrap_or_default().as_bytes())
         .to_hex()
         .to_string()
+}
+
+/// Whether a read operation is available only through the progressive profile.
+pub fn discovery_only(name: &str) -> bool {
+    operation(name) == builds::NAME
 }
 
 /// Strips the protocol namespace from a tool name.

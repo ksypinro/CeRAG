@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS generation (
@@ -79,6 +79,33 @@ CREATE TABLE IF NOT EXISTS package (
     PRIMARY KEY (ecosystem, name, version, repo, source)
 );
 CREATE INDEX IF NOT EXISTS package_repo ON package(repo, source);
+CREATE TABLE IF NOT EXISTS ci_job (
+    repo        TEXT NOT NULL,
+    commit_id   TEXT NOT NULL,
+    run         TEXT NOT NULL,
+    id          TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    started_at  INTEGER NOT NULL,
+    job         TEXT NOT NULL,
+    reports     TEXT NOT NULL,
+    PRIMARY KEY (repo, run, id)
+);
+CREATE INDEX IF NOT EXISTS ci_job_commit ON ci_job(repo, commit_id, started_at);
+CREATE TABLE IF NOT EXISTS ci_test (
+    repo        TEXT NOT NULL,
+    run         TEXT NOT NULL,
+    id          TEXT NOT NULL,
+    ordinal     INTEGER NOT NULL,
+    class       TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    path        TEXT,
+    status      TEXT NOT NULL,
+    duration_ms INTEGER,
+    PRIMARY KEY (repo, run, id, ordinal),
+    FOREIGN KEY (repo, run, id) REFERENCES ci_job(repo, run, id)
+);
+CREATE INDEX IF NOT EXISTS ci_test_name ON ci_test(repo, name);
 CREATE VIRTUAL TABLE IF NOT EXISTS artefact_fts USING fts5(
     repo UNINDEXED, kind UNINDEXED, number UNINDEXED, title, body, tokenize = 'unicode61'
 );
@@ -212,7 +239,7 @@ impl Catalog {
         })
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         f(&mut conn)
     }
@@ -605,7 +632,7 @@ impl Catalog {
     }
 
     /// Deletes everything the catalogue holds for a repository: refs, their history, observations,
-    /// generations and their pins, and artefacts (SEC-064). Segments become unreferenced and are
+    /// generations and their pins, artefacts and CI data (SEC-064). Segments become unreferenced and are
     /// reclaimed by garbage collection. Returns rows removed per table.
     pub fn purge_repo(&self, repo: &str) -> Result<std::collections::BTreeMap<String, u64>> {
         self.with(|c| {
@@ -627,6 +654,15 @@ impl Catalog {
             ] {
                 let n = tx.execute(sql, [repo])?;
                 out.insert(table.to_string(), n as u64);
+            }
+            for (table, sql) in [
+                ("ci_tests", "DELETE FROM ci_test WHERE repo = ?1"),
+                ("ci_jobs", "DELETE FROM ci_job WHERE repo = ?1"),
+            ] {
+                let n = tx.execute(sql, [repo])?;
+                if n != 0 {
+                    out.insert(table.to_string(), n as u64);
+                }
             }
             tx.commit()?;
             Ok(out)

@@ -625,6 +625,16 @@ impl Connector for GitHub {
         Ok(issue)
     }
 
+    fn ci_jobs(&self, repo: &RepoName, commit: &str) -> Result<Vec<cerag_core::ci::Job>, ConnectorError> {
+        let url = crate::ci::repository_url(&self.cfg.api, repo, false)?;
+        let headers = self.headers()?;
+        crate::ci::github(url.as_str(), commit, |url, storage| {
+            Ok(self
+                .http
+                .ci_get(url, &headers, cerag_core::ci::INPUT_CAP, storage)?)
+        })
+    }
+
     fn fetch_auth(&self, repo: &RepoName) -> Result<FetchAuth, ConnectorError> {
         let url = format!("{}/{}/{}.git", self.cfg.git_base, repo.owner, repo.name);
         let header = self.token()?.map(|t| {

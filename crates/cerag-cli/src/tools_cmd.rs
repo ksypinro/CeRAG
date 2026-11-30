@@ -43,6 +43,7 @@ struct Parsed {
     worktree: bool,
     no_daemon: bool,
     profile: Profile,
+    profile_explicit: bool,
     write: bool,
 }
 
@@ -56,6 +57,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
         worktree: false,
         no_daemon: std::env::var_os("CERAG_NO_DAEMON").is_some_and(|v| !v.is_empty() && v != "0"),
         profile: Profile::Full,
+        profile_explicit: false,
         write: false,
     };
     let mut it = argv.iter();
@@ -73,6 +75,7 @@ fn parse(argv: &[&str], flags: Flags) -> Result<Parsed, String> {
             "--repo" => p.repo = PathBuf::from(value()?),
             "--name" => p.name = Some(value()?),
             "--profile" => {
+                p.profile_explicit = true;
                 let v = value()?;
                 p.profile = Profile::parse(&v)
                     .ok_or(format!("unknown profile `{v}`; use core, full or progressive"))?;
@@ -153,7 +156,10 @@ fn remote(p: &Parsed, program: Option<PathBuf>) -> Option<RemoteApi> {
     })
 }
 
-fn execute(p: &Parsed, tool: &str, args: Value) -> ExitCode {
+fn execute(p: &mut Parsed, tool: &str, args: Value) -> ExitCode {
+    if !p.profile_explicit && cerag_tools::tools::discovery_only(tool) {
+        p.profile = Profile::Progressive;
+    }
     let layout = Layout::from_env();
     let api: Box<dyn Operations> = match remote(p, None).filter(|_| client::running(&layout).is_some()) {
         Some(r) => Box::new(r),
@@ -287,7 +293,7 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
                 ("--project", "project", Kind::Str),
             ],
             "symbol",
-            "cerag graph ID|NAME|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by \
+            "cerag graph ID|NAME|PATH --relation callers|callees|supertypes|subtypes|overrides|implementations|imports|imported_by|services|service_users \
 [--depth N] [--min-tier resolved|candidate|exact] [--show-hidden] [--project P] [--limit N] [--json]",
         ),
         "dependencies" => (
@@ -300,14 +306,27 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
             "target",
             "cerag dependencies [PROJECT|PACKAGE|PATH] [--direction out|in] [--transitive] [--no-external] [--limit N] [--json]",
         ),
+        "builds" => (
+            &[
+                ("--commit", "commit", Kind::Str),
+                ("--run", "run", Kind::Str),
+                ("--status", "status", Kind::Str),
+                ("--job", "job", Kind::Str),
+                ("--limit", "limit", Kind::Int),
+            ],
+            "",
+            "cerag builds (--commit SHA | --run ID) [--status STATUS] [--job NAME] [--limit N] [--json]",
+        ),
         "tests" => (
             &[
                 ("--depth", "depth", Kind::Int),
                 ("--limit", "limit", Kind::Int),
                 ("--project", "project", Kind::Str),
+                ("--include-history", "include_history", Kind::Bool),
+                ("--history-window", "history_window", Kind::Int),
             ],
             "symbol",
-            "cerag tests ID|NAME|PATH [--depth 1-3] [--project P] [--limit N] [--json]",
+            "cerag tests ID|NAME|PATH [--depth 1-3] [--include-history] [--project P] [--limit N] [--json]",
         ),
         "impact" => (
             &[
@@ -485,7 +504,7 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
         return print(&p, api.call(tool, &args, &CallContext::default(), None));
     }
     let args = Value::Object(p.args.clone());
-    execute(&p, tool, args)
+    execute(&mut p, tool, args)
 }
 
 fn regex_escape(s: &str) -> String {
@@ -521,7 +540,7 @@ pub fn call(argv: &[&str]) -> ExitCode {
         }
     };
     p.positional.clear();
-    execute(&p, &tool, args)
+    execute(&mut p, &tool, args)
 }
 
 /// `cerag tools [--profile core|full|progressive] [--json]`: the pinned tool definitions.

@@ -126,10 +126,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         a.common.ref_name.as_deref(),
         a.common.require_fresh,
     )?;
-    let hidden: Vec<ToolDef> = super::definitions(super::Profile::Full)
-        .into_iter()
-        .filter(|d| !d.core)
-        .collect();
+    let hidden = super::discoverable();
     let ranked = rank(&hidden, &a.query);
     let (cap, cap_note) = a.common.cap();
     let mut page = Page::new(cap, a.limit, overhead(&r.scope, &r.notes, ctx), ctx.family);

@@ -34,6 +34,9 @@ pub struct EdgeExplanation {
     pub line: Option<String>,
     /// Producing extractor and version.
     pub extractor: String,
+    /// Runtime evidence kind, when applicable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence_kind: Option<&'static str>,
 }
 
 /// Why `from` relates to `to`: every edge between them, or the shortest path when there is none.
@@ -66,10 +69,24 @@ pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
                 evidence: format!("{path}:{}", e.line),
                 line: lines.get(&r.view, &path, e.line),
                 extractor: t.edge_extractor(e).to_string(),
+                evidence_kind: match e.rule {
+                    cerag_link::model::Rule::Observed => Some("observed"),
+                    cerag_link::model::Rule::Coverage => Some("coverage"),
+                    cerag_link::model::Rule::ReportedCall => Some("reported"),
+                    _ => None,
+                },
             });
         }
     }
+    let observed = out.iter().any(|e| e.evidence_kind == Some("observed"));
+    let reported = out.iter().any(|e| e.evidence_kind == Some("reported"));
     let mut v = json!({ "generation": r.view.generation_id(), "edges": out });
+    if reported {
+        v["note"] = json!("In-process call reports are unverified.");
+    }
+    if observed {
+        v["note"] = json!(graph_common::OBSERVED_NOTE);
+    }
     if v["edges"].as_array().is_some_and(|e| e.is_empty())
         && let (Some(&x), Some(&y)) = (a.first(), b.first())
     {
@@ -80,6 +97,12 @@ pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
         let path = cerag_link::traverse::shortest_path(&t, x, y, lim)
             .0
             .unwrap_or_default();
+        if path
+            .iter()
+            .any(|&id| t.edge(id).rule == cerag_link::model::Rule::Observed)
+        {
+            v["note"] = json!(graph_common::OBSERVED_NOTE);
+        }
         v["path"] = json!(
             path.iter()
                 .map(|&id| {

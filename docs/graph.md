@@ -293,3 +293,17 @@ edges (2.3% of all edges). A full link takes 3.2 s (3.3 s before) and the indexe
   case. Parameterised and generated tests are one case each. GoogleTest cases are all named `TEST`.
 - **History** reads at most 300 commits per `diff` call and 2,000 for co-change, and parses old versions
   in the tool process with a 2-second limit, as the live scan does, not in the sandboxed parse workers.
+
+## Runtime and service attachments (BP-47)
+
+`cerag graph runtime` attaches CI line coverage to the current indexed commit.
+Use `--test PATH#NAME` for a Python or Rust case, `--test PATH` for a Node test
+file, or `--from OLD_REF` to carry unchanged lines forward from an ancestor
+attachment. `COVERS` gives inferred test-to-file and test-to-symbol links for
+reported line ranges. Python call reports carry tier `inferred` and evidence
+kind `reported`. Runtime evidence coexists with syntactic and precise evidence.
+Independent exact observation remains open. See [runtime evidence](runtime-evidence.md).
+
+`cerag graph services` adds schema entities, framework registrations, service
+and test-support links, and configuration evidence. Each attached rule carries
+its extractor version. See [services](services.md).

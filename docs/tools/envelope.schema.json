@@ -830,6 +830,13 @@
               "description": "Where the edge was found: `path:line`.",
               "type": "string"
             },
+            "evidence_kind": {
+              "description": "Runtime evidence kind when present.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "description": "Symbol id, or the path of a file.",
               "type": "string"
@@ -1143,6 +1150,17 @@
               "description": "`pytest`, `unittest`, `go`, `cargo`, `junit`, `xunit`, `nunit`, `mstest`, `jest`,\n`vitest`, `gtest`, `catch2`, or empty.",
               "type": "string"
             },
+            "history": {
+              "description": "Recent CI outcomes, if requested and available.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TestHistory"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "id": {
               "description": "Symbol id of the test case, or the test file's path for file-level frameworks.",
               "type": "string"
@@ -1188,6 +1206,73 @@
             "line",
             "framework",
             "signals"
+          ]
+        },
+        {
+          "description": "A CI job and its failures (BP-47).",
+          "type": "object",
+          "properties": {
+            "commit": {
+              "description": "Git commit.",
+              "type": "string"
+            },
+            "failing_step": {
+              "description": "First failed step, if reported.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "failing_tests": {
+              "description": "Fully qualified names of failed tests.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "failure_count": {
+              "description": "Total failed tests, including omitted names.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "failure_excerpt": {
+              "description": "Bounded, redacted diagnostics.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "job": {
+              "description": "Job name.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "build"
+            },
+            "run": {
+              "description": "CI run ID with the provider prefix.",
+              "type": "string"
+            },
+            "status": {
+              "description": "Job status.",
+              "type": "string"
+            },
+            "suspected_injection": {
+              "description": "Whether a CI string matched the injection detector.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "commit",
+            "run",
+            "job",
+            "status",
+            "suspected_injection",
+            "failing_tests",
+            "failure_count"
           ]
         },
         {
@@ -1993,6 +2078,86 @@
         "candidates"
       ]
     },
+    "TestHistory": {
+      "description": "Recent CI outcomes and their full-window counts.",
+      "type": "object",
+      "properties": {
+        "failures": {
+          "description": "Failures in the requested window.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "flakiness": {
+          "description": "Fraction of comparable pairs that disagree.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "passes": {
+          "description": "Passes in the requested window.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "results": {
+          "description": "Latest outcomes, newest first, up to five.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestOutcome"
+          }
+        }
+      },
+      "required": [
+        "results",
+        "passes",
+        "failures"
+      ]
+    },
+    "TestOutcome": {
+      "description": "One recent result for a test.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "Git commit ID.",
+          "type": "string"
+        },
+        "duration_ms": {
+          "description": "Duration in milliseconds, if reported.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "job": {
+          "description": "Job display name.",
+          "type": "string"
+        },
+        "run": {
+          "description": "Provider-prefixed CI run ID.",
+          "type": "string"
+        },
+        "status": {
+          "description": "CI test result.",
+          "type": "string"
+        },
+        "suspected_injection": {
+          "description": "Whether a returned CI string matched the injection detector.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "commit",
+        "run",
+        "job",
+        "status"
+      ]
+    },
     "TrustClass": {
       "description": "Where content came from and how much review it has had.\n\nOrdered from most to least trusted: `System > ReviewedRepo > UnreviewedRepo > ThirdParty >\nExternal`. The order among the three untrusted classes only decides which label a mixture\ncarries; all three are treated as high risk.",
       "oneOf": [
@@ -2052,6 +2217,13 @@
       "description": "One use of a symbol (BP-15).",
       "type": "object",
       "properties": {
+        "evidence_kind": {
+          "description": "Runtime evidence kind when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "from": {
           "description": "The symbol the use is in, by id; absent at module level.",
           "type": [

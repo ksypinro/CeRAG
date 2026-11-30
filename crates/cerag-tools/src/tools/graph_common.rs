@@ -9,6 +9,11 @@ use cerag_link::{EdgeKind, LinkTable, NodeKind, Tier};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub(crate) const COVERAGE_NOTE: &str =
+    "Coverage is reported by a test process or CI source and is unverified.";
+
+pub(crate) const OBSERVED_NOTE: &str = "An observed edge proves existence, not completeness.";
+
 /// The note when a view has no graph.
 pub const NO_GRAPH: &str = "this answer has no graph: a live scan has none, and generations indexed before BP-14 have none; run `cerag index` (or `cerag watch`) to build it";
 

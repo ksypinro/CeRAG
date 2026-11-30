@@ -1,7 +1,7 @@
 # Read tools, the MCP server and the CLI (BP-11, BP-15 to BP-18)
 
-What every agent sees: sixteen read-only tools behind one result envelope, eight of them in the `core`
-profile. They are served over MCP and from the shell with the same operations and schemas. BP-15 added
+The default `full` profile exposes sixteen read-only tools through one result envelope. Eight are
+in `core`. MCP and the shell use the same operations and schemas. BP-15 added
 the graph tools (`references`, `graph`, `dependencies`), use counts on `symbol`, and `explain` for people.
 BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (tools 1.2.0). BP-17 made
 `dependencies` project- and package-aware, added project scope and licences (tools 1.3.0;
@@ -12,7 +12,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `cerag-tools` | Tools, envelope, scope and freshness, router, dense retrieval, cursors, the pinned manifest |
 | `cerag-api` | The operation API both transports use: profiles, structured and text output, exit codes, spans |
 | `cerag-mcp` | MCP server on the official Rust SDK ([ADR 0015](adr/0015-mcp-sdk.md)), revisions 2026-07-28 and 2025-11-25 ([ADR 0010](adr/0010-mcp-revision.md)) |
-| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `tests`, `impact`, `repo-map`, `index-status`, `explain`, `call`, `tools`, `mcp` |
+| `cerag-cli` | `cerag search`, `open`, `tree`, `outline`, `symbol`, `references`, `history`, `graph`, `dependencies`, `tests`, `impact`, `repo-map`, `index-status`, `builds`, `explain`, `call`, `tools`, `mcp` |
 
 ## Tools
 
@@ -26,22 +26,31 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `symbol` | ● | A symbol's definition, signature, documentation, and use and caller counts, by id or name | `symbol`, `name`, `kinds`, `path`, `limit` |
 | `references` | ● | Every use of a symbol from the graph, grouped by file, enclosing symbol or package, with role, tier and line | `symbol`, `name`, `roles`, `min_tier`, `group_by`, `limit` |
 | `history` | ● | Commits that changed a target (`log`, following renames), `blame`, symbol changes per commit (`diff`), or files that change with it (`cochange`) | `target`, `mode`, `since`, `until`, `limit` |
-| `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports or imported_by, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `project`, `limit` |
+| `graph` |  | Callers, callees, supertypes, subtypes, overrides, implementations, imports, imported_by, services or service_users, to a depth | `symbol`, `name`, `relation`, `depth`, `min_tier`, `project`, `limit` |
 | `dependencies` |  | A project's projects and packages with versions, licences and declaring lines; the projects that use a package; or imports between files | `target`, `direction`, `transitive`, `external`, `limit` |
-| `tests` |  | Tests that exercise a symbol or file, ranked, with their signals and a command to run each | `symbol`, `name`, `depth`, `project`, `limit` |
+| `tests` |  | Ranked tests with static and coverage signals, run commands, and optional CI outcomes and flakiness | `symbol`, `name`, `depth`, `project`, `include_history`, `history_window`, `limit` |
 | `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `project`, `limit` |
 | `context_pack` |  | Budgeted, cited context for a task: seeds and what they connect to, fitted to a token budget, with a manifest and a snapshot token (BP-19, `docs/context.md`). With `state`, compaction to cited state instead (CTX-071, BP-34) | `task`, `task_class`, `seeds`, `focus`, `budget_tokens`, `format`, `model_family`, `snapshot`, `manifest`, `state` |
 | `validate` |  | Check every citation in an answer (commit, path, range, blob), compare quoted code, and say whether a T2 to T5 answer is grounded (BP-20, `docs/citations.md`) | `text`, `task_class` |
 | `issues` |  | Pull requests and issues synced from the code host: search, or read one in full with its reviews and comments, each entry labelled by its author's trust class (BP-23, `docs/pipeline.md`) | `query`, `number`, `kind`, `state`, `label`, `author`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
+| `builds` | discovery-only | CI job status, failing step, redacted failure excerpt and failed test names | `commit` or `run`, `status`, `job`, `limit` |
 | `find_tools` | progressive only | The tools not yet loaded that match a task, at three detail levels: name, description, or full schema (TOOL-062) | `query`, `detail`, `limit` |
 
 **Profiles.**
 - `core`: the eight core tools.
-- `full`: every read tool.
-- `progressive` (BP-32): the core tools and `find_tools`. Any tool `find_tools` returns can then be called. It loads about 3,400 tokens of definitions, against about 6,600 for `full` (`docs/eval/bp32/disclosure.md`).
+- `full`: the sixteen default read tools.
+- `progressive` (BP-32 and BP-47) lists the core tools and `find_tools`. Discovery returns the
+  non-core tools from `full` plus `builds`. All discovered tools can be called in this profile.
+  It loads about 3,400 tokens of definitions. See [the disclosure evaluation](eval/bp32/disclosure.md).
 
 `search` accepts queries of up to 32 KiB, so that a whole issue with its logs is one query (RET-064). Other strings stay capped at 4,096 bytes.
+
+`cerag builds --commit HEAD --status failed` and
+`cerag call builds '{"run":"local:make-ci-001"}'` select the progressive profile by default for
+this operation. `cerag tests TARGET --include-history` shows up to five recent outcomes and the
+counts and flakiness for the selected window. Builds and individual test history outcomes flag
+suspected prompt injection in the CI text they display. See [runtime evidence](runtime-evidence.md).
 
 **Code mode** (TOOL-061, BP-32).
 - `cerag codemode generate` writes `sdk/py/cerag_codemode.py`, `sdk/ts/cerag_codemode.ts` and the skill `sdk/skill/SKILL.md`, all from the tool schemas.
@@ -127,8 +136,8 @@ totals.
 **Token estimates** (TOOL-012). They are deterministic and deliberately high, per declared model family
 (`generic`, `claude`, `gpt`, `gemini`). Exact tokenizers arrive with the model gateway (BP-29).
 
-**Determinism** (TOOL-007). The same call against the same generation returns the same bytes; ties break
-by path and line. Only `trace_id`, freshness lag and cursor expiry depend on the clock or the caller.
+**Determinism** (TOOL-007). The same call against the same generation and CI catalogue state returns the same bytes. Ties break
+by path and line. Trace IDs, freshness lag and cursor expiry depend on the clock or the caller.
 
 **String arguments** are capped at 4,096 bytes unless a schema states its own `maxLength`
 (`validate`'s `text`: 512 KiB).

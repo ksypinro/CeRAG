@@ -15,6 +15,7 @@
 mod admin_cmd;
 mod buildenv_cmd;
 mod chunk_cmd;
+mod ci_cmd;
 mod codemode_cmd;
 mod config_cmd;
 mod daemon_cmd;
@@ -35,6 +36,7 @@ mod precise_cmd;
 mod propose_cmd;
 mod registry_live;
 mod run_cmd;
+mod runtime_cmd;
 mod sandbox_cmd;
 mod server_cmd;
 mod shadow_cmd;
@@ -216,6 +218,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
   shadow history --repo DIR --out DIR [--prs N] [--profiles B2,B4] [--load THREADS] | shadow replay
                  Shadow replay: CERAG against the files merged pull requests or captured sessions
                  touched, with a grep baseline, citation validity and shadow load (REL-002)
+  graph runtime [--ref REF] [--from OLD_REF] [--test ID]
+  graph services [--ref REF]
+  builds --commit SHA | --run ID [--status STATUS] [--job NAME]
+  ci sync --from HOST/OWNER/NAME --commit SHA
+  ci ingest --commit SHA --job NAME --status STATUS [--reports DIR]
   codemode generate [--out DIR] | codemode serve --socket PATH [--repo DIR]
   codemode run --socket PATH [--sdk DIR] [--timeout SECS] SCRIPT
                  Write the code-mode Python and TypeScript libraries and skill, serve the read
@@ -337,6 +344,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["context", rest @ ..] => tools_cmd::run("context_pack", rest),
         ["validate", rest @ ..] => tools_cmd::run("validate", rest),
         ["index-status", rest @ ..] => tools_cmd::run("index_status", rest),
+        ["builds", rest @ ..] => tools_cmd::run("builds", rest),
+        ["ci", rest @ ..] => ci_cmd::run(rest),
         ["issues", "sync", rest @ ..] => issues_cmd::sync(rest),
         ["issues", rest @ ..] => tools_cmd::run("issues", rest),
         ["call", rest @ ..] => tools_cmd::call(rest),
@@ -354,6 +363,8 @@ fn run(args: &[&str]) -> ExitCode {
             argv.extend_from_slice(rest);
             graph_cmd::graph(&argv)
         }
+        ["graph", "runtime", rest @ ..] => runtime_cmd::run(rest, false),
+        ["graph", "services", rest @ ..] => runtime_cmd::run(rest, true),
         ["graph", "precise", rest @ ..] => precise_cmd::graph(rest),
         ["graph", "live", rest @ ..] => live_graph::graph(rest),
         ["__lsp-session"] => live_graph::session(),
