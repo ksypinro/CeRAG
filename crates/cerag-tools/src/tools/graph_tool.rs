@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
 
-const RELATIONS: [&str; 8] = [
+const RELATIONS: [&str; 10] = [
     "callers",
     "callees",
     "supertypes",
@@ -22,6 +22,8 @@ const RELATIONS: [&str; 8] = [
     "implementations",
     "imports",
     "imported_by",
+    "services",
+    "service_users",
 ];
 
 pub(super) fn def() -> super::ToolDef {
@@ -91,7 +93,12 @@ const MAX_NODES: usize = 2_000;
 
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
-    let min = graph_common::min_tier(a.min_tier.as_deref())?;
+    let service = matches!(a.relation.as_str(), "services" | "service_users");
+    let min = if service && a.min_tier.is_none() {
+        Tier::Inferred
+    } else {
+        graph_common::min_tier(a.min_tier.as_deref())?
+    };
     let (dir, kinds): (Direction, Vec<EdgeKind>) = match a.relation.as_str() {
         "callers" => (Direction::In, vec![EdgeKind::Calls, EdgeKind::Instantiates]),
         "callees" => (Direction::Out, vec![EdgeKind::Calls, EdgeKind::Instantiates]),
@@ -104,6 +111,21 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         ),
         "imports" => (Direction::Out, vec![EdgeKind::Imports]),
         "imported_by" => (Direction::In, vec![EdgeKind::Imports]),
+        "services" | "service_users" => (
+            if a.relation == "services" {
+                Direction::Out
+            } else {
+                Direction::In
+            },
+            vec![
+                EdgeKind::Service,
+                EdgeKind::Binding,
+                EdgeKind::Configures,
+                EdgeKind::DataStore,
+                EdgeKind::TestSupport,
+                EdgeKind::Defines,
+            ],
+        ),
         other => {
             return Err(ToolError::param(
                 "relation",
@@ -171,6 +193,13 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let total = tr.reached.len() as u64;
     let (cap, cap_note) = a.common.cap();
     let mut notes: Vec<String> = cap_note.into_iter().collect();
+    if tr
+        .reached
+        .iter()
+        .any(|x| t.edge(x.via).rule == cerag_link::model::Rule::Observed)
+    {
+        notes.push(graph_common::OBSERVED_NOTE.into());
+    }
     if scope.is_none() {
         notes.extend(crossing);
     }
@@ -224,6 +253,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 depth: reached.depth,
                 relation: e.kind.name().into(),
                 tier: reached.tier.name().into(),
+                evidence_kind: (e.rule == cerag_link::model::Rule::Observed).then(|| "observed".into()),
                 evidence: visible(&format!("{}:{}", t.files[e.file as usize], e.line)),
             },
             line,

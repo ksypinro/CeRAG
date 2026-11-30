@@ -103,7 +103,12 @@ fn handle(api: &cerag_api::Api, allowed: &[&str], line: &str) -> Value {
 
 /// Serves the read tools for the repository at `repo` on the socket at `socket`, until killed.
 pub fn serve(socket: &Path, repo: &Path) -> Result<(), String> {
-    let api = Arc::new(crate::tools_cmd::local_api(repo, None, Profile::Full, false)?);
+    let api = Arc::new(crate::tools_cmd::local_api(
+        repo,
+        None,
+        Profile::Progressive,
+        false,
+    )?);
     if socket.exists() {
         std::fs::remove_file(socket).map_err(|e| format!("{}: {e}", socket.display()))?;
     }

@@ -33,22 +33,53 @@ fn the_progressive_profile_loads_core_and_finds_the_rest() {
         "{first}"
     );
     assert!(first["input_schema"]["properties"].is_object());
-    // Three detail levels.
-    let names = call(
-        &fx.engine,
-        Profile::Progressive,
-        "find_tools",
-        &json!({"detail": "name", "limit": 20}),
-        &ctx,
-    )
-    .unwrap();
-    assert_eq!(
-        names.results.len(),
-        definitions(Profile::Full).iter().filter(|d| !d.core).count()
-    );
-    match &names.results[0].data {
-        cerag_tools::envelope::Data::Status { status } => assert_eq!(status.as_object().unwrap().len(), 1),
-        other => panic!("{other:?}"),
+    let mut expected: Vec<_> = definitions(Profile::Full)
+        .into_iter()
+        .filter(|d| !d.core)
+        .map(|d| d.name.to_string())
+        .collect();
+    expected.push("builds".into());
+    for detail in ["name", "description", "schema"] {
+        let found = call(
+            &fx.engine,
+            Profile::Progressive,
+            "find_tools",
+            &json!({"detail": detail, "limit": 20, "max_tokens": 20000}),
+            &ctx,
+        )
+        .unwrap();
+        let entries: Vec<_> = found
+            .results
+            .iter()
+            .map(|r| match &r.data {
+                cerag_tools::envelope::Data::Status { status } => status,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let names: Vec<_> = entries.iter().map(|s| s["name"].as_str().unwrap()).collect();
+        assert_eq!(names, expected);
+        let builds = entries.last().unwrap();
+        assert_eq!(
+            builds.as_object().unwrap().len(),
+            match detail {
+                "name" => 1,
+                "description" => 3,
+                _ => 4,
+            }
+        );
+        if detail == "schema" {
+            assert!(builds["input_schema"]["properties"]["commit"].is_object());
+        }
+    }
+    for (profile, allowed) in [
+        (Profile::Progressive, true),
+        (Profile::Core, false),
+        (Profile::Full, false),
+    ] {
+        assert_eq!(
+            call(&fx.engine, profile, "builds", &json!({"run":"local:ci"}), &ctx).is_ok(),
+            allowed
+        );
     }
     // A found tool is callable in the progressive profile, not in the core one.
     assert!(call(&fx.engine, Profile::Progressive, "index_status", &json!({}), &ctx).is_ok());
@@ -60,10 +91,7 @@ fn the_progressive_profile_loads_core_and_finds_the_rest() {
 #[test]
 fn find_tools_ranks_the_labelled_tool_near_the_top() {
     let set = include_str!("../../../eval/sets/tool-selection.jsonl");
-    let hidden: Vec<cerag_tools::tools::ToolDef> = definitions(Profile::Full)
-        .into_iter()
-        .filter(|d| !d.core)
-        .collect();
+    let hidden = cerag_tools::tools::discoverable();
     let (mut n, mut top1, mut top3) = (0, 0, 0);
     for line in set.lines().filter(|l| !l.trim().is_empty()) {
         let v: Value = serde_json::from_str(line).unwrap();

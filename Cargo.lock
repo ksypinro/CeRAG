@@ -307,11 +307,15 @@ dependencies = [
  "cerag-models",
  "cerag-parse",
  "cerag-projects",
+ "cerag-sandbox",
  "cerag-telemetry",
  "cerag-testkit",
+ "regex",
+ "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_norway",
  "tempfile",
  "tracing",
  "tracing-subscriber",
@@ -390,6 +394,7 @@ name = "cerag-connectors"
 version = "0.1.0"
 dependencies = [
  "cerag-core",
+ "cerag-sandbox",
  "hmac 0.12.1",
  "reqwest",
  "ring",

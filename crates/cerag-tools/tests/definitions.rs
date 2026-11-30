@@ -70,7 +70,7 @@ fn core_profile_fits_its_token_budget() {
 
 #[test]
 fn descriptions_say_when_and_give_a_valid_example() {
-    for d in definitions(Profile::Full) {
+    for d in cerag_tools::tools::read_tools() {
         let desc = d.description;
         let (_, example) = desc
             .rsplit_once("Example: ")
@@ -139,7 +139,7 @@ fn manifest_is_pinned_to_its_version() {
 #[test]
 fn tool_selection_set_names_real_tools_with_valid_arguments() {
     let set = include_str!("../../../eval/sets/tool-selection.jsonl");
-    let defs = definitions(Profile::Full);
+    let defs = cerag_tools::tools::read_tools();
     let mut per_tool = std::collections::BTreeMap::new();
     for line in set.lines().filter(|l| !l.trim().is_empty()) {
         let v: Value = serde_json::from_str(line).unwrap();

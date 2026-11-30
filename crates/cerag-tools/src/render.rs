@@ -462,6 +462,7 @@ pub fn item(out: &mut String, it: &Item) {
             framework,
             signals,
             run,
+            history,
             ..
         } => {
             let fw = if framework.is_empty() { "test" } else { framework };
@@ -470,6 +471,67 @@ pub fn item(out: &mut String, it: &Item) {
             let _ = writeln!(out, "    signals: {}", signals.join("; "));
             if let Some(r) = run {
                 let _ = writeln!(out, "    run: {r}");
+            }
+            if let Some(history) = history {
+                let _ = writeln!(
+                    out,
+                    "    CI history · {} passes · {} failures",
+                    history.passes, history.failures
+                );
+                if let Some(rate) = history.flakiness {
+                    let _ = writeln!(out, "    flakiness {rate:.2}");
+                }
+                for result in &history.results {
+                    let duration = result
+                        .duration_ms
+                        .map(|ms| format!(" · {ms} ms"))
+                        .unwrap_or_default();
+                    let _ = writeln!(
+                        out,
+                        "    {} · {} · {}{duration}",
+                        crate::text::visible(&result.run),
+                        crate::text::visible(&result.job),
+                        result.status
+                    );
+                    if result.suspected_injection {
+                        let _ = writeln!(out, "    suspected prompt injection in CI history");
+                    }
+                }
+            }
+        }
+        Data::Build {
+            commit,
+            run,
+            job,
+            status,
+            failing_step,
+            failure_excerpt,
+            suspected_injection,
+            failing_tests,
+            failure_count,
+        } => {
+            let _ = writeln!(
+                out,
+                "{}",
+                header(it, &format!("{} · {status}", crate::text::visible(job)))
+            );
+            let _ = writeln!(out, "    {} at {commit}", crate::text::visible(run));
+            if let Some(step) = failing_step {
+                let _ = writeln!(out, "    failing step {}", crate::text::visible(step));
+            }
+            if *suspected_injection {
+                let _ = writeln!(out, "    suspected prompt injection");
+            }
+            if let Some(excerpt) = failure_excerpt {
+                for line in excerpt.lines() {
+                    let _ = writeln!(out, "    | {}", crate::text::visible(line));
+                }
+            }
+            if *failure_count > 0 {
+                let _ = writeln!(out, "    {failure_count} failed tests");
+                for name in failing_tests {
+                    let _ = writeln!(out, "    {}", crate::text::visible(name));
+                }
             }
         }
         Data::Impact {

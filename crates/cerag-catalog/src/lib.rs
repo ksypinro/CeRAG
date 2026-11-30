@@ -10,6 +10,7 @@
 pub mod artefact;
 pub mod canary;
 pub mod catalog;
+pub mod ci;
 pub mod embed;
 pub mod freshness;
 pub mod gc;
@@ -21,7 +22,9 @@ pub mod migrate;
 pub mod overlay;
 pub mod packages;
 pub mod precise;
+pub mod runtime;
 pub mod sample;
+pub mod services;
 pub mod store;
 
 pub use artefact::{Artefact, ArtefactKind, ArtefactQuery};

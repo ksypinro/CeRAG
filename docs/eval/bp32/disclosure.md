@@ -8,6 +8,9 @@
 - **`find_tools`** returns the other tools that match a description of the task, at one of three detail levels: the name, the name with its description, or the full input schema. Any tool it finds can then be called in this profile.
 - **The core profile is unchanged.** It is still at most 8 tools and 3,000 tokens (TOOL-001). To make room for `open`'s new `goal` parameter, the wording of four core descriptions was tightened; the core profile now sits at about 3,000 tokens.
 
+BP-47 extends the discovery set to the non-core tools in `full` plus `builds`. `builds`
+is discoverable at all three detail levels. The measurements below describe BP-32.
+
 ## Measured offline
 
 | | Value |

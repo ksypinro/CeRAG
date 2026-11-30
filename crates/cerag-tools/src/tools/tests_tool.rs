@@ -10,8 +10,8 @@ use super::graph_common::{self, node_id};
 use super::parse;
 use crate::common::{Common, Finish, Page, finish, overhead, resume};
 use crate::engine::{CallContext, Engine};
-use crate::envelope::{Data, Envelope, ToolError};
-use crate::schema::{common, integer, object, string};
+use crate::envelope::{Data, Envelope, TestHistory, TestOutcome, ToolError};
+use crate::schema::{boolean, common, integer, object, string};
 use crate::text::visible;
 use crate::view::View;
 use cerag_link::model::Rule;
@@ -33,6 +33,14 @@ pub(super) fn def() -> super::ToolDef {
         ("limit", integer("Tests.", 1, 100, 20)),
         ("project", string("Only tests in this project (name or root).")),
     ];
+    props.push((
+        "include_history",
+        boolean("Include recent CI results and same-input flakiness."),
+    ));
+    props.push((
+        "history_window",
+        integer("Recent outcomes per test for flakiness.", 1, 100, 20),
+    ));
     props.extend(common(true));
     super::ToolDef {
         name: "tests",
@@ -55,6 +63,9 @@ struct Args {
     limit: usize,
     #[serde(default)]
     project: Option<String>,
+    #[serde(default)]
+    include_history: bool,
+    history_window: Option<usize>,
     #[serde(default)]
     cursor: Option<String>,
     #[serde(flatten)]
@@ -82,6 +93,7 @@ pub(super) struct Hit {
 
 fn weight(rule: Rule, tier: Tier, to_file: bool) -> (f64, &'static str) {
     match (rule, tier) {
+        (Rule::Coverage, _) => (0.75, "reported coverage"),
         (Rule::TestCall, Tier::Resolved | Tier::Exact) => (1.0, "calls it (resolved)"),
         (Rule::TestCall, _) => (0.6, "calls it (candidate: name match)"),
         (Rule::TestImport, _) if to_file => (0.3, "its file imports this file"),
@@ -98,8 +110,14 @@ pub(super) fn find(t: &LinkTable, targets: &[(u32, f64, String)]) -> Vec<Hit> {
     let mut hits: HashMap<u32, Hit> = HashMap::new();
     for (n, w, how) in targets {
         let to_file = t.node_kind(*n) == NodeKind::File;
-        for e in t.in_edges(*n).filter(|e| e.kind == EdgeKind::Tests) {
-            let (sw, what) = weight(e.rule, e.tier, to_file);
+        for e in t
+            .in_edges(*n)
+            .filter(|e| e.kind == EdgeKind::Tests || (e.kind == EdgeKind::Covers && (!to_file || *w == 1.0)))
+        {
+            let (sw, mut what) = weight(e.rule, e.tier, to_file);
+            if e.kind == EdgeKind::Covers && t.node_kind(e.src) == NodeKind::File {
+                what = "reported file-level coverage";
+            }
             let s = w * sw;
             let label = if how.is_empty() {
                 what.to_string()
@@ -251,6 +269,7 @@ pub(super) fn test_item(view: &View<'_>, t: &LinkTable, h: &Hit) -> crate::envel
             framework: fw.clone(),
             signals: h.signals.iter().map(|(_, s)| visible(s)).collect(),
             run: run_command(view, t, n, &fw).map(|r| visible(&r)),
+            history: None,
         },
         line,
         line,
@@ -318,6 +337,12 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         Err(e) => return Err(e.with_scope(r.scope)),
     };
     let mut hits = find(&t, &targets);
+    if hits
+        .iter()
+        .any(|h| h.signals.iter().any(|(_, s)| s.starts_with("reported ")))
+    {
+        notes.push(graph_common::COVERAGE_NOTE.into());
+    }
     if let Some(ps) = &scope {
         hits.retain(|h| graph_common::node_project(&t, h.node).is_some_and(|p| ps.contains(&p)));
     } else {
@@ -346,7 +371,60 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     notes.extend(cap_note);
     let mut page = Page::new(cap, a.limit, overhead(&r.scope, &r.notes, ctx), ctx.family);
     for h in hits.iter().skip(offset as usize) {
-        if !page.push(test_item(&r.view, &t, h)) {
+        let mut item = test_item(&r.view, &t, h);
+        if a.include_history && t.node_kind(h.node) != NodeKind::File {
+            let n = h.node as usize;
+            let path = t.node_path(h.node);
+            let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+            let module = stem.replace('/', ".");
+            let class = t.nodes.qualified[n]
+                .rsplit_once('.')
+                .map_or(module.clone(), |(owner, _)| format!("{module}.{owner}"));
+            let history = engine
+                .index
+                .catalog
+                .ci_test_history(
+                    &r.scope.repo,
+                    path,
+                    &class,
+                    &t.nodes.name[n],
+                    a.history_window.unwrap_or(cerag_catalog::ci::HISTORY_WINDOW),
+                )
+                .map_err(ToolError::internal)?;
+            if !history.results.is_empty()
+                && let Data::Test { history: slot, .. } = &mut item.data
+            {
+                *slot = Some(TestHistory {
+                    passes: history.passes,
+                    failures: history.failures,
+                    flakiness: history.flakiness,
+                    results: history
+                        .results
+                        .into_iter()
+                        .take(5)
+                        .map(|r| {
+                            let status = r.status.name();
+                            let suspected_injection = crate::text::ci_injection([
+                                r.commit.as_str(),
+                                r.run.as_str(),
+                                r.job.as_str(),
+                                status,
+                            ]);
+                            TestOutcome {
+                                commit: r.commit,
+                                run: r.run,
+                                job: r.job,
+                                status: status.into(),
+                                duration_ms: r.duration_ms,
+                                suspected_injection,
+                            }
+                        })
+                        .collect(),
+                });
+                item.trust = cerag_core::trust::TrustClass::External;
+            }
+        }
+        if !page.push(item) {
             break;
         }
     }

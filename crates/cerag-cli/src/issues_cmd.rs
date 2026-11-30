@@ -47,37 +47,9 @@ pub fn sync(args: &[&str]) -> ExitCode {
     let Some(remote) = RepoName::parse(&from) else {
         return fail(format!("`{from}` is not HOST/OWNER/NAME"));
     };
-    let gitlab = remote.host != "github.com"
-        && (remote.host.contains("gitlab") || api.as_deref().is_some_and(|a| a.contains("/api/v4")));
-    let var = token_env.unwrap_or_else(|| if gitlab { "GITLAB_TOKEN" } else { "GITHUB_TOKEN" }.into());
-    let token = std::env::var(&var).ok().filter(|t| !t.is_empty());
-    let connector: Box<dyn Connector> = if gitlab {
-        let base = format!("https://{}", remote.host);
-        match GitLab::new(GitLabConfig {
-            host: remote.host.clone(),
-            api: api.unwrap_or_else(|| format!("{base}/api/v4")),
-            token,
-            webhook_secret: None,
-            ca_file: None,
-            git_base: base,
-        }) {
-            Ok(c) => Box::new(c),
-            Err(e) => return fail(e),
-        }
-    } else {
-        let mut cfg = GitHubConfig::github_com(match token {
-            Some(t) => GitHubAuth::Token(t),
-            None => GitHubAuth::Anonymous,
-        });
-        if remote.host != "github.com" {
-            cfg.host = remote.host.clone();
-            cfg.api = api.unwrap_or_else(|| format!("https://{}/api/v3", remote.host));
-            cfg.git_base = format!("https://{}", remote.host);
-        }
-        match GitHub::new(cfg) {
-            Ok(c) => Box::new(c),
-            Err(e) => return fail(e),
-        }
+    let connector = match connector(&remote, api.as_deref(), token_env.as_deref()) {
+        Ok(c) => c,
+        Err(e) => return fail(e),
     };
     let catalog_name = match name {
         Some(n) => n,
@@ -109,5 +81,39 @@ pub fn sync(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => fail(e),
+    }
+}
+
+/// Constructs the same credentialed code-host client for issues and CI jobs.
+pub(crate) fn connector(
+    remote: &RepoName,
+    api: Option<&str>,
+    token_env: Option<&str>,
+) -> Result<Box<dyn Connector>, cerag_connectors::ConnectorError> {
+    let gitlab = remote.host != "github.com"
+        && (remote.host.contains("gitlab") || api.is_some_and(|a| a.contains("/api/v4")));
+    let var = token_env.unwrap_or(if gitlab { "GITLAB_TOKEN" } else { "GITHUB_TOKEN" });
+    let token = std::env::var(var).ok().filter(|t| !t.is_empty());
+    let base = format!("https://{}", remote.host);
+    if gitlab {
+        Ok(Box::new(GitLab::new(GitLabConfig {
+            host: remote.host.clone(),
+            api: api.map(String::from).unwrap_or_else(|| format!("{base}/api/v4")),
+            token,
+            webhook_secret: None,
+            ca_file: None,
+            git_base: base,
+        })?))
+    } else {
+        let mut cfg = GitHubConfig::github_com(match token {
+            Some(t) => GitHubAuth::Token(t),
+            None => GitHubAuth::Anonymous,
+        });
+        if remote.host != "github.com" {
+            cfg.host = remote.host.clone();
+            cfg.api = api.map(String::from).unwrap_or_else(|| format!("{base}/api/v3"));
+            cfg.git_base = base;
+        }
+        Ok(Box::new(GitHub::new(cfg)?))
     }
 }

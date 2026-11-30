@@ -202,6 +202,19 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     }
     code.retain(|x| in_scope(x.node));
     let mut tests = tests_tool::find(&t, &targets);
+    if tr
+        .reached
+        .iter()
+        .any(|x| t.edge(x.via).rule == cerag_link::model::Rule::Observed)
+    {
+        notes.push(graph_common::OBSERVED_NOTE.into());
+    }
+    if tests
+        .iter()
+        .any(|h| h.signals.iter().any(|(_, s)| s.starts_with("reported ")))
+    {
+        notes.push(graph_common::COVERAGE_NOTE.into());
+    }
     for d in direct_tests {
         match tests.iter_mut().find(|h| h.node == d.node) {
             Some(h) => h.signals.extend(d.signals),

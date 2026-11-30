@@ -12,6 +12,7 @@
 
 pub mod anchor;
 pub mod budget;
+pub mod ci;
 pub mod config;
 pub mod flags;
 pub mod trust;

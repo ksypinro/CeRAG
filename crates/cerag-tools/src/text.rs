@@ -42,6 +42,14 @@ pub fn visible_lines(s: &str) -> String {
         .join("\n")
 }
 
+pub(crate) fn ci_injection<'a>(values: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut suspected = false;
+    for value in values {
+        suspected |= cerag_classify::scan::suspected_prompt_injection(value);
+    }
+    suspected
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

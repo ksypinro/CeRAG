@@ -197,3 +197,12 @@ step takes 2.9 s. `cerag graph projects` lists them.
 - **Configuration uses** match literal key names only; keys assembled at run time are missed.
 - **Documentation** links are resolved for Markdown only; reStructuredText and AsciiDoc are not
   chunked yet.
+
+## Configuration graph links (BP-47)
+
+The service attachment turns the existing configuration keys and their
+`CONFIGURES` readers into graph nodes and edges. It also recognizes literal
+environment lookups and common feature flag guards. A declared key is matched
+in its project when more than one project declares it. Undeclared environment
+keys can be represented by a node anchored at a read site. Each edge records
+its extractor rule and source location. See [services](services.md).

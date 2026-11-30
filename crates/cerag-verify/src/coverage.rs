@@ -49,6 +49,15 @@ console.log('CERAG-COVERAGE-BEGIN');console.log(JSON.stringify(out));console.log
 
 /// The instrumented command for a recipe's test command, or `None` when no tool fits.
 pub fn command(test: &str) -> Option<String> {
+    instrument(test, "")
+}
+
+/// Instruments one explicitly selected test. A failing runner ends the command before report collection.
+pub fn sample_command(test: &str) -> Option<String> {
+    instrument(test, " || exit $?")
+}
+
+fn instrument(test: &str, guard: &str) -> Option<String> {
     let py_post = format!("python3 -c {}", shell_quote(PY_POST));
     for (runner, module) in [
         ("python3 -m unittest", "unittest"),
@@ -60,21 +69,21 @@ pub fn command(test: &str) -> Option<String> {
             let rest = &test[i + runner.len()..];
             let py = &test[..i + runner.find(" -m").unwrap_or(0)];
             return Some(format!(
-                "rm -rf .cerag-cov; {py}{} -m trace --count --missing --coverdir .cerag-cov --ignore-dir \"$({py} -c 'import sys;print(sys.base_prefix)')\" --module {module}{rest}; {py_post}",
+                "rm -rf .cerag-cov; {py}{} -m trace --count --missing --coverdir .cerag-cov --ignore-dir \"$({py} -c 'import sys;print(sys.base_prefix)')\" --module {module}{rest}{guard}; {py_post}",
                 if py.is_empty() { "python3" } else { "" }
             ));
         }
     }
     if test.contains("node --test") || test.contains("npm test") || test.contains("npm run test") {
         return Some(format!(
-            "rm -rf .cerag-cov; NODE_V8_COVERAGE=.cerag-cov {test}; node -e {}",
+            "rm -rf .cerag-cov; NODE_V8_COVERAGE=.cerag-cov {test}{guard}; node -e {}",
             shell_quote(JS_POST)
         ));
     }
     if test.contains("cargo test") {
         let base = test.split(" -- ").next().unwrap_or(test).to_string();
         return Some(format!(
-            "rm -rf .cerag-cov; mkdir -p .cerag-cov; export RUSTFLAGS='-C instrument-coverage' LLVM_PROFILE_FILE=\"$PWD/.cerag-cov/%p-%m.profraw\" CARGO_TARGET_DIR=target/cerag-cov; {test}; \
+            "rm -rf .cerag-cov; mkdir -p .cerag-cov; export RUSTFLAGS='-C instrument-coverage' LLVM_PROFILE_FILE=\"$PWD/.cerag-cov/%p-%m.profraw\" CARGO_TARGET_DIR=target/cerag-cov; {test}{guard}; \
 T=$(dirname \"$(rustc --print target-libdir)\")/bin; \"$T/llvm-profdata\" merge -sparse .cerag-cov/*.profraw -o .cerag-cov/all.profdata && \
 OBJS=$({base} --no-run --message-format=json 2>/dev/null | python3 -c 'import sys,json\nfor l in sys.stdin:\n  try: j=json.loads(l)\n  except Exception: continue\n  e=j.get(\"executable\")\n  if e: print(\"-object\", e)'); \
 echo {BEGIN}; \"$T/llvm-cov\" export -format=lcov -instr-profile=.cerag-cov/all.profdata $OBJS 2>/dev/null; echo {END}"

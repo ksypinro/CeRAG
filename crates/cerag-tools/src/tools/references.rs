@@ -7,7 +7,7 @@ use crate::engine::{CallContext, Engine};
 use crate::envelope::{Data, Envelope, ToolError, Use};
 use crate::schema::{common, enumeration, integer, object, string, strings};
 use crate::text::visible;
-use cerag_link::{NodeKind, Tier};
+use cerag_link::{NodeKind, Tier, model::Rule};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -125,9 +125,19 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     }
     edges.sort_by_key(|e| (std::cmp::Reverse(e.tier), e.file, e.line, e.start, e.src));
     if a.show_hidden && t.edges.tier.contains(&(Tier::Exact as u8)) {
-        edges.dedup_by_key(|e| (e.file, e.start, e.src, e.dst, e.kind, e.tier));
+        edges.dedup_by_key(|e| {
+            (
+                e.file,
+                e.start,
+                e.src,
+                e.dst,
+                e.kind,
+                e.tier,
+                e.rule == Rule::Observed,
+            )
+        });
     } else {
-        edges.dedup_by_key(|e| (e.file, e.start, e.src, e.kind));
+        edges.dedup_by_key(|e| (e.file, e.start, e.src, e.kind, e.rule == Rule::Observed));
     }
     // Group: resolved uses by the requested key; candidates in their own groups after them (GRA-011).
     let key = |e: &cerag_link::table::EdgeView| -> String {
@@ -153,6 +163,9 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let total = groups.len() as u64;
     let (cap, cap_note) = a.common.cap();
     let mut notes: Vec<String> = cap_note.into_iter().collect();
+    if edges.iter().any(|e| e.rule == Rule::Observed) {
+        notes.push(graph_common::OBSERVED_NOTE.into());
+    }
     if targets.len() > 1 {
         notes.push(format!(
             "`{}` names {} symbols; uses of all of them are listed",
@@ -186,6 +199,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                     line: e.line,
                     role: graph_common::role(e.kind).into(),
                     tier: e.tier.name().into(),
+                    evidence_kind: (e.rule == Rule::Observed).then(|| "observed".into()),
                     from: (t.node_kind(e.src) != NodeKind::File).then(|| node_id(&t, e.src)),
                     text: lines.get(&r.view, p, e.line),
                 }

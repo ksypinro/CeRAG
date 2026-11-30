@@ -68,3 +68,6 @@
 {"query": "Was there a bug report about checkout timing out, and what did reviewers say?", "tool": "issues", "args": {"query": "checkout timeout"}}
 {"query": "Read pull request 482 with its review comments", "tool": "issues", "args": {"number": 482}}
 {"query": "Which merged pull requests touched the retry logic?", "tool": "issues", "args": {"query": "retry", "kind": "pull_request", "state": "merged"}}
+{"query":"Which CI build jobs failed for this commit?","tool":"builds","args":{"commit":"HEAD","status":"failed"}}
+{"query":"Show the first failing step and redacted CI log for this run","tool":"builds","args":{"run":"local:make-ci","status":"failed"}}
+{"query":"Which tests failed in the unit job in this CI build?","tool":"builds","args":{"run":"local:make-ci","job":"unit"}}

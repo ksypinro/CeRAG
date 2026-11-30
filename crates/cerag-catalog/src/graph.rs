@@ -195,6 +195,27 @@ pub fn load<S: SegmentStore>(
     store: &S,
     generation: &crate::GenerationRecord,
 ) -> Result<Option<LinkTable>, IndexError> {
+    let Some(mut table) = load_base(store, generation)? else {
+        return Ok(None);
+    };
+    match crate::runtime::load(store, generation) {
+        Ok(Some(layer)) => table = table.with_layer(&layer.edges),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(generation = %generation.id, %error, "runtime evidence unavailable"),
+    }
+    match crate::services::load(store, generation) {
+        Ok(Some(layer)) => table = layer.apply(table),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(generation = %generation.id, %error, "service evidence unavailable"),
+    }
+    Ok(Some(table))
+}
+
+/// Loads the static graph, preferring the precise graph when available.
+pub fn load_base<S: SegmentStore>(
+    store: &S,
+    generation: &crate::GenerationRecord,
+) -> Result<Option<LinkTable>, IndexError> {
     match crate::precise::load(store, generation) {
         Ok(Some(table)) => return Ok(Some(table)),
         Ok(None) => {}
@@ -217,4 +238,47 @@ pub fn load_syntactic<S: SegmentStore>(
         return Ok(None);
     };
     cerag_link::load_table(store, &key).map_err(|e| IndexError::Corrupt(e.to_string()))
+}
+
+/// Publishes one immutable graph attachment at the indexed ref's current commit.
+pub(crate) fn attach(
+    index: &crate::Index,
+    base: &crate::GenerationRecord,
+    reference: &str,
+    label: &str,
+    domain: &str,
+    layer: &impl serde::Serialize,
+) -> Result<crate::GenerationRecord, IndexError> {
+    use crate::store::{CatalogStore, adopt_if_same};
+    let key = SegmentKey::of_content(domain, &cerag_cas::payload(layer)?);
+    let keys = vec![key.to_hex()];
+    if base.indexes.get(label) == Some(&keys) {
+        return Ok(base.clone());
+    }
+    let state = index
+        .catalog
+        .resolve(&base.repo, reference)?
+        .filter(|s| s.generation == base.id)
+        .ok_or_else(|| IndexError::Corrupt("graph ref moved before attachment".into()))?;
+    index.store.put(&key, layer)?;
+    index.store.flush()?;
+    let mut next = base.clone();
+    next.parent = Some(base.id.clone());
+    next.created_at_unix = crate::catalog::now();
+    next.model_versions.insert(label.into(), key.to_hex());
+    let mut indexes = base.indexes.clone();
+    indexes.insert(label.into(), keys);
+    let next = next.with_indexes(indexes);
+    let publish = index.catalog.publish(&next, reference, Some(state.version));
+    adopt_if_same(
+        &index.catalog as &dyn CatalogStore,
+        publish,
+        &base.repo,
+        reference,
+        &next.id,
+    )?;
+    index
+        .catalog
+        .generation(&next.id)?
+        .ok_or_else(|| IndexError::Corrupt("graph attachment vanished after publication".into()))
 }

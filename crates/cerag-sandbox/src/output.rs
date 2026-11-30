@@ -96,6 +96,21 @@ pub fn redact(text: &str) -> String {
     }
 }
 
+/// Applies the CI input cap, scans for suspected injection and redacts before making an excerpt.
+pub fn ci_excerpt(raw: &str, source: &str) -> cerag_core::ci::Excerpt {
+    let over_limit = raw.len() as u64 > cerag_core::ci::INPUT_CAP;
+    let mut value = if over_limit {
+        "[output withheld: log exceeds input limit]".into()
+    } else {
+        redact(raw)
+    };
+    value.truncate(value.floor_char_boundary(4096));
+    let mut source = redact(source);
+    source.truncate(source.floor_char_boundary(512));
+    let suspected_injection = over_limit || cerag_classify::scan::suspected_prompt_injection(raw);
+    cerag_core::ci::Excerpt::redacted(value, source, suspected_injection)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

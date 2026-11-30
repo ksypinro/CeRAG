@@ -1,0 +1,3 @@
+{"language":"python","target":"py/logic.py#hidden_py","tests":["py/test_probe.py#Probe.test_selected"]}
+{"language":"javascript","target":"js/logic.js#hiddenJs","tests":["js/probe.test.js"]}
+{"language":"rust","target":"rs/src/logic.rs#hidden","tests":["rs/tests/probe.rs#selected"]}

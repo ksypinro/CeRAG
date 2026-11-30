@@ -492,6 +492,16 @@ impl Connector for GitLab {
         })
     }
 
+    fn ci_jobs(&self, repo: &RepoName, commit: &str) -> Result<Vec<cerag_core::ci::Job>, ConnectorError> {
+        let url = crate::ci::repository_url(&self.cfg.api, repo, true)?;
+        let headers = self.headers();
+        crate::ci::gitlab(url.as_str(), commit, |url, storage| {
+            Ok(self
+                .http
+                .ci_get(url, &headers, cerag_core::ci::INPUT_CAP, storage)?)
+        })
+    }
+
     fn fetch_auth(&self, repo: &RepoName) -> Result<FetchAuth, ConnectorError> {
         Ok(FetchAuth {
             url: format!("{}/{}.git", self.cfg.git_base, repo.path()),

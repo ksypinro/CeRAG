@@ -458,7 +458,7 @@ exited:
       - "The standalone BP-42 queue lacks a run-bound publication seal. Publication consumes the verified managed-run journal. A trace link needs a deployed trace viewer and configured allow-list."
       - "On the host, 185 tests passed across the eight touched crates. Every target passed except three daemon tests that timed out waiting for the first overlay or an indexer restart. Those tests fail identically on main on this host and passed during BP-43. Their cause remains open."
   - phase: BP-46
-    merged: pending
+    merged: 2026-11-29
     open_items:
       - "The local CLI can attach a precise generation. Server pipeline scheduling and automatic routing from overlay graph tools to a live language server remain open."
       - "Live Rust and C-family navigation use an explicit CLI command. Python and TS/JS language servers are unavailable on the host and remain open."
@@ -466,3 +466,11 @@ exited:
       - "The checked SCIP fixtures matched 21/21 non-local use-and-target pairs for ingestion fidelity. An independent Rust Analyzer definition matched 1/1. Representative compiler agreement remains open."
       - "Host indexer smoke, incremental scheduling (3, 0, 1 and 2 indexer runs for initial, no-op, private and public edits), live memory and dirty-overlay navigation passed. After the root snapshot path fix, 3/3 validated fixture projects attached. The 90% criterion is met on these three small fixtures only. Attachment on representative repositories remains open. See docs/eval/bp46/README.md."
       - "The BP-21 measurements support the choice of language groups. The share of evaluation failures caused by graph imprecision remains unmeasured under the no-spend budget."
+  - phase: BP-47
+    merged: pending
+    open_items:
+      - "Host adapters are verified with recorded responses. Live provider verification, hosted artifact archive ingestion, server catalogue support and portable CI backup remain open."
+      - "The local CLI attaches runtime and service evidence explicitly. Background scheduling, independently collected exact observed calls, JavaScript case identities within a file, and host sandbox validation of instrumented Python, Node and Rust remain open. In-process call reports and coverage are inferred."
+      - "The labelled local set uses three small fixtures written alongside the code. Recall improved from 0/3 to 3/3 for tests and 1/3 to 3/3 for impact. Private-set recall and pilot owners' review remain open."
+      - "The service rules cover selected literal forms. Remote schema references, dynamic registrations, full DI and ORM discovery, cross-repository links and additional frameworks remain open."
+      - "T5 debugging with CI data remains open under the $20 cap. Model spending was $0."

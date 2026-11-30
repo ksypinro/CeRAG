@@ -71,11 +71,23 @@ pub enum EdgeKind {
     Tests,
     /// A documentation section (or file) to the code, file or document it links to or names (ING-033).
     Documents,
+    /// A test executes a line range.
+    Covers,
+    /// A client uses a service surface, or a surface implements a schema operation.
+    Service,
+    /// A test uses a fixture, mock or shared helper.
+    TestSupport,
+    /// Code reads a configuration key or flag.
+    Configures,
+    /// Code uses a table, model or migration.
+    DataStore,
+    /// A binding or FFI declaration links to its definition.
+    Binding,
 }
 
 impl EdgeKind {
     /// Every kind, in order.
-    pub const ALL: [EdgeKind; 11] = [
+    pub const ALL: [EdgeKind; 17] = [
         EdgeKind::Contains,
         EdgeKind::Defines,
         EdgeKind::Imports,
@@ -87,6 +99,12 @@ impl EdgeKind {
         EdgeKind::Overrides,
         EdgeKind::Tests,
         EdgeKind::Documents,
+        EdgeKind::Covers,
+        EdgeKind::Service,
+        EdgeKind::TestSupport,
+        EdgeKind::Configures,
+        EdgeKind::DataStore,
+        EdgeKind::Binding,
     ];
 
     /// Upper-case name as in GRA-002.
@@ -103,6 +121,12 @@ impl EdgeKind {
             EdgeKind::Overrides => "OVERRIDES",
             EdgeKind::Tests => "TESTS",
             EdgeKind::Documents => "DOCUMENTS",
+            EdgeKind::Covers => "COVERS",
+            EdgeKind::Service => "SERVICE",
+            EdgeKind::TestSupport => "TEST_SUPPORT",
+            EdgeKind::Configures => "CONFIGURES",
+            EdgeKind::DataStore => "DATA_STORE",
+            EdgeKind::Binding => "BINDING",
         }
     }
 
@@ -176,11 +200,53 @@ pub enum Rule {
     DocMention,
     /// A SCIP occurrence or symbol relationship.
     Scip,
+    /// A python profile hook recorded the call.
+    Observed,
+    /// A coverage report records execution of these lines.
+    Coverage,
+    /// Both endpoints identify the same schema operation.
+    SchemaIdentity,
+    /// An http method and literal route match.
+    RouteString,
+    /// Publisher and subscriber use the same literal topic.
+    TopicString,
+    /// A framework registration names the handler.
+    FrameworkRoute,
+    /// A test requests a declared fixture.
+    Fixture,
+    /// A mock names a symbol or module.
+    Mock,
+    /// A test calls a helper in test code.
+    TestHelper,
+    /// A literal config or environment read names the indexed key.
+    ConfigRead,
+    /// A model or query uses a literal table name.
+    TableName,
+    /// An interface or native binding names the target.
+    ForeignBinding,
+    /// Flask binds a literal route to this function.
+    FlaskRoute,
+    /// Express binds a literal route to this handler.
+    ExpressRoute,
+    /// Spring maps an annotation to this method.
+    SpringRoute,
+    /// Net/http registers a literal route.
+    GoHttpRoute,
+    /// Axum binds a literal route to this handler.
+    AxumRoute,
+    /// A literal registration declares this surface.
+    Surface,
+    /// This schema declares the named entity.
+    SchemaEntity,
+    /// An untrusted in-process trace claims this call.
+    ReportedCall,
+    /// A repository-authored schema annotation declares the relationship.
+    SchemaDeclaration,
 }
 
 impl Rule {
     /// Every rule, in order (its position is its stored code).
-    pub const ALL: [Rule; 23] = [
+    pub const ALL: [Rule; 44] = [
         Rule::Structure,
         Rule::Import,
         Rule::LocalScope,
@@ -204,6 +270,27 @@ impl Rule {
         Rule::DocLink,
         Rule::DocMention,
         Rule::Scip,
+        Rule::Observed,
+        Rule::Coverage,
+        Rule::SchemaIdentity,
+        Rule::RouteString,
+        Rule::TopicString,
+        Rule::FrameworkRoute,
+        Rule::Fixture,
+        Rule::Mock,
+        Rule::TestHelper,
+        Rule::ConfigRead,
+        Rule::TableName,
+        Rule::ForeignBinding,
+        Rule::FlaskRoute,
+        Rule::ExpressRoute,
+        Rule::SpringRoute,
+        Rule::GoHttpRoute,
+        Rule::AxumRoute,
+        Rule::Surface,
+        Rule::SchemaEntity,
+        Rule::ReportedCall,
+        Rule::SchemaDeclaration,
     ];
 
     /// What the rule means, for people.
@@ -238,6 +325,56 @@ impl Rule {
                 "a code span in documentation names it (a unique qualified name is resolved, a bare name a candidate)"
             }
             Rule::Scip => "the SCIP index resolves the occurrence or declares the relationship",
+            Rule::Observed => "an independent observer recorded the call",
+            Rule::ReportedCall => "a test-controlled Python report claims this call",
+            Rule::SchemaDeclaration => "a repository-authored schema annotation declares this relationship",
+            Rule::Coverage => "a coverage report claims execution of these lines",
+            Rule::SchemaIdentity => "both endpoints identify the same schema operation",
+            Rule::RouteString => "an HTTP method and literal route match",
+            Rule::TopicString => "publisher and subscriber use the same literal topic",
+            Rule::FrameworkRoute => "a framework registration names the handler",
+            Rule::Fixture => "a test requests a declared fixture",
+            Rule::Mock => "a mock names a symbol or module",
+            Rule::TestHelper => "a test calls a helper in test code",
+            Rule::ConfigRead => "a literal config or environment read names the indexed key",
+            Rule::TableName => "a model or query uses a literal table name",
+            Rule::ForeignBinding => "an interface or native binding names the target",
+            Rule::FlaskRoute => "Flask binds a literal route to this function",
+            Rule::ExpressRoute => "Express binds a literal route to this handler",
+            Rule::SpringRoute => "Spring maps an annotation to this method",
+            Rule::GoHttpRoute => "net/http registers a literal route",
+            Rule::AxumRoute => "axum binds a literal route to this handler",
+            Rule::Surface => "a literal registration declares this surface",
+            Rule::SchemaEntity => "this schema declares the named entity",
+        }
+    }
+
+    /// Extractor identity for an attached evidence rule.
+    pub fn evidence_extractor(self) -> Option<&'static str> {
+        match self {
+            Rule::Observed => Some("cerag-python-profile/1"),
+            Rule::ReportedCall => Some("cerag-python-report/1"),
+            Rule::SchemaDeclaration => Some("cerag-schema-declaration/1"),
+            Rule::Coverage => Some("cerag-line-coverage/2"),
+            Rule::SchemaIdentity => Some("cerag-service-schema/2"),
+            Rule::RouteString => Some("cerag-http-literal/2"),
+            Rule::TopicString => Some("cerag-topic-literal/2"),
+            Rule::FrameworkRoute => Some("cerag-framework-registration/1"),
+            Rule::Fixture => Some("cerag-pytest-fixtures/1"),
+            Rule::Mock => Some("cerag-mock-target/1"),
+            Rule::TestHelper => Some("cerag-test-helpers/1"),
+            Rule::ConfigRead => Some("cerag-config-read/1"),
+            Rule::TableName => Some("cerag-table-name/1"),
+            Rule::ForeignBinding => Some("cerag-binding/1"),
+            Rule::FlaskRoute => Some("flask-routes/2"),
+            Rule::ExpressRoute => Some("express-routes/2"),
+            Rule::SpringRoute => Some("spring-routes/2"),
+            Rule::GoHttpRoute => Some("go-net-http/2"),
+            Rule::AxumRoute => Some("axum-routes/2"),
+            Rule::Surface => Some("cerag-service-surface/1"),
+            Rule::SchemaEntity => Some("cerag-schema-entity/1"),
+
+            _ => None,
         }
     }
 
