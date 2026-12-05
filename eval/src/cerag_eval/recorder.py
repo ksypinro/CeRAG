@@ -26,6 +26,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -176,6 +177,8 @@ class Bundle:
         return sorted(read_jsonl(self.dir / "cassette" / "index.jsonl"), key=_order)
 
     def tool_exchange(self, h: str) -> dict[str, Any] | None:
+        if not isinstance(h, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", h):
+            return None
         p = self.dir / "cassette" / "tools" / f"{h}.json"
         return json.loads(p.read_text()) if p.exists() else None
 

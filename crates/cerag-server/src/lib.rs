@@ -30,6 +30,7 @@ pub mod crypt;
 pub mod fleet;
 pub mod gateway;
 pub mod governance;
+pub mod hybrid;
 pub mod jetstream;
 pub mod ops;
 pub mod pg;

@@ -125,6 +125,7 @@ pub struct Engine {
     pub embedders: Vec<Arc<dyn cerag_models::EmbeddingProvider>>,
     /// A reranker for Concept and Change routes (RET-042); none by default.
     pub reranker: Option<Arc<dyn cerag_models::Reranker>>,
+    pub(crate) trace_ranker: Option<cerag_models::trace_ranker::TraceRanker>,
     /// Which vector store holds a generation's vectors.
     pub dense_backend: crate::dense::Backend,
     /// Retrieval layers that can be switched off or on for ablations (RET-040).
@@ -236,6 +237,8 @@ impl Engine {
                 Arc::new(cerag_models::adapters::local::HashEmbedder::new(256))
                     as Arc<dyn cerag_models::Reranker>
             }),
+            trace_ranker: std::env::var_os("CERAG_RANKER_DIR")
+                .and_then(|root| cerag_models::trace_ranker::TraceRanker::active(&PathBuf::from(root))),
             dense_backend: crate::dense::Backend::Auto,
             layers: RetrievalLayers::default(),
             capture: Some(crate::capture::Capture::from_env()),

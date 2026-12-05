@@ -123,3 +123,11 @@ measured.
   their utility, not personalised ranking.
 - Symbol-level personalised ranking is not computed: the walk is over files, and symbols within a
   file are ordered by global importance.
+
+## Trace-trained ranking experiment
+
+The BP-48 proxy scores candidates in the existing rerank stage when a matching
+local model is explicitly promoted. The default profile keeps its existing
+order. The local [ablation](eval/bp48/README.md) rejected the candidate on
+held-out packages. [Trace rankers](trace-rankers.md) describes the local
+pointer, guardrails and synthetic interleaving.
