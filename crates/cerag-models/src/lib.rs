@@ -26,6 +26,7 @@ pub mod gateway;
 pub mod http;
 pub mod mock;
 pub mod pipeline;
+pub mod trace_ranker;
 
 use serde::{Deserialize, Serialize};
 

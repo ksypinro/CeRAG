@@ -141,3 +141,11 @@ holds the cap ($20 by default, implementation plan Section 1.5) and every paid m
 `cargo test -p cerag-tools --release --test recorder -- --ignored --nocapture` on the test fixture
 (calls of about 1 ms, Apple M1): the default ring mode is within measurement noise of the recorder
 turned off (−3.7% at p50); bundle mode adds about 85 µs per call.
+
+## Governed training and audit exports
+
+BP-48 reads recorder bundles through the evaluation harness. A trusted
+collector supplies the tenant, repository, user and session in the manifest.
+The export checks repository opt-in, grants and the 30-day window and derives
+behaviour labels without copying transcript text. See
+[trace rankers](trace-rankers.md) for the dataset and failure-audit workflow.

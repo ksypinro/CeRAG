@@ -389,3 +389,260 @@ fn watch_makes_saves_searchable_and_snapshots_restore() {
     let (ok, out) = cerag(&home, &["restore", "99", "--repo", repo], false);
     assert!(!ok && out.contains("no snapshot 99"), "{out}");
 }
+
+#[test]
+fn hybrid_snapshot_reuses_only_path_obfuscated_per_file_segments() {
+    use cerag_cas::SegmentStore;
+    use cerag_server::hybrid::{Manifest, tag_path};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home, snapshot, key_file) = (
+        tmp.path().join("src"),
+        tmp.path().join("home"),
+        tmp.path().join("hybrid"),
+        tmp.path().join("key"),
+    );
+    let name = "github.com/fixture/project";
+    let key = cerag_cas::SegmentKey([7; 32]);
+    std::fs::write(&key_file, key.to_hex()).unwrap();
+    std::fs::create_dir_all(src.join("confidential")).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::fs::write(src.join("confidential/reusable.rs"), "fn example() {}\n").unwrap();
+    std::fs::write(src.join("confidential/.env"), "PRIVATE=hidden\n").unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-qm", "base"]);
+    let (ok, out) = cerag(&home, &["index", src.to_str().unwrap(), "--name", name], false);
+    assert!(ok, "{out}");
+    let generation = generation_of(&out);
+    let (ok, out) = cerag(
+        &home,
+        &[
+            "hybrid",
+            "publish",
+            "--repo",
+            name,
+            "--root",
+            src.to_str().unwrap(),
+            "--key",
+            key_file.to_str().unwrap(),
+            "--out",
+            snapshot.to_str().unwrap(),
+            "--tenant",
+            "fixture",
+            "--generation",
+            &generation,
+        ],
+        false,
+    );
+    assert!(ok, "{out}");
+    assert_eq!(out.trim(), "published 1 eligible files");
+    let metadata = std::fs::read_to_string(snapshot.join("manifest.json")).unwrap();
+    for private in ["confidential", "reusable.rs", ".env", "PRIVATE"] {
+        assert!(!metadata.contains(private));
+        assert!(!out.contains(private));
+    }
+    let manifest: Manifest = serde_json::from_str(&metadata).unwrap();
+    let tag = tag_path(&key.0, name, "confidential/reusable.rs").unwrap();
+    let index = cerag_catalog::Index::open(home.join("index")).unwrap();
+    let original = index
+        .file(&generation, "confidential/reusable.rs")
+        .unwrap()
+        .unwrap();
+    let objects = cerag_cas::LocalStore::open(snapshot.join("segments")).unwrap();
+    assert!(!manifest.files[&tag].segments.is_empty());
+    for key in &manifest.files[&tag].segments {
+        let segment_name = &original.segments.iter().find(|(_, k)| k == key).unwrap().0;
+        assert_ne!(segment_name, cerag_catalog::ingest::LEXICAL_SEGMENT);
+        assert_eq!(objects.get_raw(key).unwrap(), index.store.get_raw(key).unwrap());
+    }
+}
+
+#[test]
+fn an_explicit_local_ranker_promotion_reaches_search_and_rolls_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, home, models, candidate) = (
+        tmp.path().join("src"),
+        tmp.path().join("home"),
+        tmp.path().join("models"),
+        tmp.path().join("candidate.json"),
+    );
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        src.join("cache.rs"),
+        "fn cache_file() { /* parse cached file */ }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("parser.rs"),
+        "fn parse_file() { /* parse cached file */ }\n",
+    )
+    .unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-qm", "base"]);
+    let repo = "github.com/fixture/rank";
+    let (ok, out) = cerag(&home, &["index", src.to_str().unwrap(), "--name", repo], false);
+    assert!(ok, "{out}");
+    let search = |name| {
+        let output = Command::new(env!("CARGO_BIN_EXE_cerag"))
+            .args([
+                "search",
+                "parse cached file",
+                "--no-daemon",
+                "--json",
+                "--repo",
+                src.to_str().unwrap(),
+                "--name",
+                name,
+            ])
+            .env("CERAG_HOME", &home)
+            .env("CERAG_RANKER_DIR", &models)
+            .env_remove("CERAG_RERANKER")
+            .env_remove("CERAG_LOG")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let before = search(repo);
+    assert!(before["results"].as_array().unwrap().len() >= 2);
+    assert!(!before.to_string().contains("reranked #"));
+    std::fs::write(
+        &candidate,
+        r#"{"schema":1,"provider":"local","id":"cerag-trace-linear",
+        "version":"123456789012345678901234","tenant":"local","repos":["github.com/fixture/rank"],
+        "weights":[1,0,0,0]}"#,
+    )
+    .unwrap();
+    let (ok, out) = cerag(
+        &home,
+        &[
+            "rank",
+            "promote",
+            models.to_str().unwrap(),
+            candidate.to_str().unwrap(),
+        ],
+        false,
+    );
+    assert!(ok, "{out}");
+    assert!(search(repo).to_string().contains("reranked #"));
+    assert!(
+        !search("github.com/fixture/other")
+            .to_string()
+            .contains("reranked #")
+    );
+    let (ok, out) = cerag(&home, &["rank", "rollback", models.to_str().unwrap()], false);
+    assert!(ok, "{out}");
+    assert_eq!(search(repo)["results"], before["results"]);
+}
+
+#[test]
+#[ignore = "host loopback listener is required for a hybrid CLI transfer"]
+fn hybrid_pull_caches_only_proven_segments_over_http() {
+    use cerag_cas::{LocalStore, SegmentKey, SegmentStore};
+    use cerag_server::hybrid::{self, File, Manifest, Principal, Scope, Service};
+    use std::fs;
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    let snapshot = tmp.path().join("snapshot");
+    let home = tmp.path().join("home");
+    let key_file = tmp.path().join("key");
+    let path_key = SegmentKey([5; 32]);
+    let contents = b"fn held() {}";
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("held.rs"), contents).unwrap();
+    fs::write(root.join("modified.rs"), b"modified").unwrap();
+    fs::write(&key_file, path_key.to_hex()).unwrap();
+    let scope = Scope {
+        repo: "github.com/fixture/hybrid".into(),
+        generation: "g-hybrid".into(),
+    };
+    let blob = SegmentKey(*blake3::hash(contents).as_bytes());
+    let stored = LocalStore::open(snapshot.join("segments")).unwrap();
+    let objects = [SegmentKey([1; 32]), SegmentKey([2; 32]), SegmentKey([3; 32])];
+    let mut files = std::collections::BTreeMap::new();
+    for (i, path) in ["held.rs", "modified.rs", "absent.rs"].into_iter().enumerate() {
+        let tag = hybrid::tag_path(&path_key.0, &scope.repo, path).unwrap();
+        stored.put(&objects[i], &i).unwrap();
+        files.insert(
+            tag,
+            File {
+                blob,
+                segments: vec![objects[i]],
+            },
+        );
+    }
+    stored.flush().unwrap();
+    fs::create_dir(snapshot.join("blobs")).unwrap();
+    fs::write(snapshot.join("blobs").join(blob.to_hex()), contents).unwrap();
+    fs::write(
+        snapshot.join("manifest.json"),
+        serde_json::to_vec(&Manifest {
+            version: 1,
+            tenant: "fixture".into(),
+            scope: scope.clone(),
+            files,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let service = Arc::new(Service::open(&snapshot, "fixture").unwrap());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = runtime.block_on(async { tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap() });
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let repo = scope.repo.clone();
+    let router = service.router(Arc::new(cerag_authz::audit::MemoryAudit::default()), move |req| {
+        (req.headers().get("authorization")? == "Bearer fixture").then(|| Principal {
+            user: "fixture".into(),
+            tenant: "fixture".into(),
+            access: cerag_authz::ReadScope::only([repo.clone()]),
+        })
+    });
+    let server = runtime.spawn(hybrid::serve(listener, router));
+    let out = Command::new(env!("CARGO_BIN_EXE_cerag"))
+        .env("CERAG_HOME", &home)
+        .env("CERAG_HYBRID_TOKEN", "fixture")
+        .env_remove("CERAG_LOG")
+        .args([
+            "hybrid",
+            "pull",
+            "--url",
+            &address,
+            "--repo",
+            &scope.repo,
+            "--generation",
+            &scope.generation,
+            "--root",
+            root.to_str().unwrap(),
+            "--key",
+            key_file.to_str().unwrap(),
+            "--file",
+            "held.rs",
+            "--file",
+            "modified.rs",
+            "--file",
+            "absent.rs",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        "reused segments for 1/3 requested files"
+    );
+    let index = cerag_catalog::Index::open(home.join("index")).unwrap();
+    assert_eq!(index.store.get::<usize>(&objects[0]).unwrap(), Some(0));
+    assert!(!index.store.contains(&objects[1]).unwrap());
+    assert!(!index.store.contains(&objects[2]).unwrap());
+    server.abort();
+}

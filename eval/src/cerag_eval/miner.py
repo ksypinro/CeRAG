@@ -171,3 +171,19 @@ def split_patch(patch: str) -> tuple[str, str]:
         current.append(line)
     flush()
     return "".join(code), "".join(tests)
+
+
+def trace_regression_task(cluster: str, repo: str, review: dict[str, Any], reviewer: str) -> dict[str, Any]:
+    """Create a T1 regression candidate from a human-audited trace cluster."""
+    from .tasks import TaskRecord
+
+    candidate = {
+        "id": cluster,
+        "class": "T1",
+        "repo": repo,
+        "base_commit": review["base_commit"],
+        "task": review["task"],
+        "gold_context": [{**location, "verified_by_human": True} for location in review["gold_context"]],
+        "created_from": {"trace_cluster": cluster, "audit_id": review["audit_id"], "reviewer": reviewer},
+    }
+    return TaskRecord.from_dict(candidate).to_dict()

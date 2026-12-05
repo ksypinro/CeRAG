@@ -25,6 +25,7 @@ mod eval_cmd;
 mod explain_cmd;
 mod fleet_cmd;
 mod graph_cmd;
+mod hybrid_cmd;
 mod index_cmd;
 mod issues_cmd;
 mod live_graph;
@@ -34,6 +35,7 @@ mod observe_cmd;
 mod policy_gate;
 mod precise_cmd;
 mod propose_cmd;
+mod rank_cmd;
 mod registry_live;
 mod run_cmd;
 mod runtime_cmd;
@@ -78,6 +80,10 @@ Commands:
                  Load a dump into an empty catalogue (a fresh CERAG_HOME)
   catalog migrate POSTGRES_URL TENANT
                  Create a tenant's schema and apply the server catalogue's migrations
+  rank promote MODEL_DIR ARTIFACT | rank rollback MODEL_DIR
+                 Move the local trace ranker pointer for new engines
+  hybrid publish|serve|pull ...
+                 Reuse per-file segments with path obfuscation and proof of possession
   server run --config FILE
                  The event pipeline: webhook gateway, workers and reconciliation (BP-23)
   server migrate --config FILE
@@ -318,6 +324,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["catalog", "backup", rest @ ..] => index_cmd::backup(rest),
         ["catalog", "restore", rest @ ..] => index_cmd::restore(rest),
         ["catalog", "migrate", rest @ ..] => index_cmd::migrate(rest),
+        ["rank", rest @ ..] => rank_cmd::run(rest),
+        ["hybrid", rest @ ..] => hybrid_cmd::run(rest),
         ["server", "run", rest @ ..] => server_cmd::run(rest),
         ["server", "migrate", rest @ ..] => server_cmd::migrate(rest),
         ["server", "gc", rest @ ..] => server_cmd::gc(rest),

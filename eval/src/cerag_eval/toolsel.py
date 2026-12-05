@@ -52,8 +52,10 @@ FULL_ONLY = ("graph", "dependencies", "tests", "impact", "context_pack", "valida
 def load_set(path: Path | str, profile: str = "core") -> list[Item]:
     """The labelled items whose right tool is in `profile` (`core`: the eight core tools; `full`: also
     `graph`, `dependencies`, `tests`, `impact`, `context_pack`, `validate`, `issues` and `index_status`)."""
-    known = CORE_TOOLS + FULL_ONLY
-    wanted = known if profile == "full" else CORE_TOOLS
+    stable = CORE_TOOLS + FULL_ONLY
+    # BP-47 added a discovery-only tool to the shared fixture, outside the fixed profiles.
+    known = stable + ("builds",)
+    wanted = stable if profile == "full" else CORE_TOOLS
     items = []
     for i, d in enumerate(read_jsonl(path), start=1):
         if d.get("tool") not in known:

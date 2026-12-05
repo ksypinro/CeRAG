@@ -868,7 +868,14 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     }
     // Reranking (RET-042): the top 100 fused candidates of Concept, Change and Issue routes, 20 kept
     // first. Never for Path, Identifier, Literal or Regex routes.
-    if let Some(rr) = &engine.reranker
+    let trained = engine
+        .trace_ranker
+        .as_ref()
+        .filter(|model| ctx.scope == cerag_authz::ReadScope::All && model.allows("local", &r.scope.repo));
+    let reranker = trained
+        .map(|rr| rr as &dyn cerag_models::Reranker)
+        .or(engine.reranker.as_deref());
+    if let Some(rr) = reranker
         && (matches!(plan.class, QueryClass::Concept | QueryClass::Change)
             || (plan.class == QueryClass::Issue && engine.layers.issue_models))
         && hits.len() > 1
@@ -877,7 +884,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             // A long issue is cut to its head: rerankers bound the query with each document.
             rerank(
                 engine,
-                rr.as_ref(),
+                rr,
                 &r.view,
                 &r.scope.repo,
                 router::head(&query, 2_000),

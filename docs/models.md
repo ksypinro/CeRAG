@@ -182,3 +182,9 @@ approved_on = "2026-11-01"
 
 No model provider was called and no model weights were downloaded. Hosted adapters were tested against
 local servers speaking their protocols.
+
+## Trace-trained proxy reranker
+
+BP-48 adds the local versioned `cerag-trace-linear` reranker. It uses the
+existing `Reranker` interface and a side-by-side model directory. The fixture
+ablation rejected it. See [trace training and rollout](trace-rankers.md).
