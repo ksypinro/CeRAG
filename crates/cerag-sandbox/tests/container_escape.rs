@@ -358,9 +358,26 @@ fn writes_links_and_copies_stay_in_the_workspace() {
         .unwrap();
     assert!(sh(&mut sb, "test -s sub/hosts").ok());
     // Writing the host through the copy-out of a crafted archive is refused by tar.
-    assert!(sh(&mut sb, "mkdir -p evil && ln -s /tmp evil/escape").ok());
+    // The probe name is unique to this run, so a stray file in the host's /tmp cannot fail the check.
+    let probe = format!(
+        "cerag-escape-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    assert!(!Path::new("/tmp").join(&probe).exists());
+    assert!(
+        sh(
+            &mut sb,
+            &format!("mkdir -p evil && ln -s /tmp evil/escape && echo x > /tmp/{probe}")
+        )
+        .ok()
+    );
     let _ = sb.copy_out(Path::new("evil"), out.path());
-    assert!(!out.path().join("evil/escape/x").exists());
+    assert!(!out.path().join("evil/escape").join(&probe).exists());
+    assert!(!Path::new("/tmp").join(&probe).exists());
     let snap = sb.snapshot().unwrap();
     assert!(sh(&mut sb, "rm -f README.md && echo junk > ~/junk").ok());
     sb.restore(&snap).unwrap();
