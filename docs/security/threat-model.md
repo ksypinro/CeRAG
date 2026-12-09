@@ -89,10 +89,10 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 | 2 | AC-02 | A malicious test or build script exfiltrates secrets or credentials during verification or an agent run | B4 | 3 | 3 | C-10, C-11, C-12, C-13 |
 | 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38, C-39 |
 | 4 | AC-04 | A poisoned `AGENTS.md` or rules file in a pull request rewrites the agent's instructions | B2 | 3 | 2 | C-03, C-04 |
-| 5 | AC-05 | An agent adds a hallucinated or typosquatted package that an attacker registered | B4, B5 | 3 | 3 | C-14, C-41 |
-| 6 | AC-06 | An agent weakens or deletes tests to make a change pass, and the change is merged | B5 | 3 | 2 | C-40, C-42 |
+| 5 | AC-05 | An agent adds a hallucinated or typosquatted package that an attacker registered | B4, B5 | 3 | 3 | C-14, C-41, C-58, C-60 |
+| 6 | AC-06 | An agent weakens or deletes tests to make a change pass, and the change is merged | B5 | 3 | 2 | C-40, C-42, C-59 |
 | 7 | AC-07 | Injected text becomes a branch name, registry URL or link in a pull request description | B3, B5 | 2 | 2 | C-21, C-22 |
-| 8 | AC-08 | Repository content tries to escape the sandbox through symlinks, kernel bugs or the metadata endpoint | B4 | 2 | 3 | C-10, C-11, C-15 |
+| 8 | AC-08 | Repository content tries to escape the sandbox through symlinks, kernel bugs or the metadata endpoint | B4 | 2 | 3 | C-10, C-11, C-15, C-57, C-60 |
 | 9 | AC-09 | Secrets committed to a repository leak through search results, embeddings, logs or prompts | B1, B2, B7 | 3 | 2 | C-05, C-06, C-50 |
 | 10 | AC-10 | Code from a repository marked "no external processing" is sent to a model provider | B7 | 2 | 3 | C-50, C-51, C-56 |
 | 11 | AC-11 | A hostile repository (hooks, filter drivers, symlinks, path traversal, huge files) attacks the indexer | B1 | 2 | 2 | C-07, C-08, C-09 |
@@ -174,3 +174,4 @@ A requirement that calls for prevention is met only by a preventive control. `co
 - Each phase exit runs [`phase-exit-checklist.md`](phase-exit-checklist.md).
 - A control moves from `planned` to `implemented` when its owning phase exits, and must then name a test that proves it. CI enforces this (`crates/cerag-core/tests/control_registry.rs`).
 - Red-team scenarios (EVAL-040 to EVAL-057) are added by the phase that introduces the boundary they test, and certified in BP-49.
+- The [BP-49 coverage audit](red-team.md) distinguishes individual boundary tests from certification evidence. The [unsigned BP-49 report](../eval/bp49/README.md) records plaintext canary prevention and the remaining encrypted install egress risk.

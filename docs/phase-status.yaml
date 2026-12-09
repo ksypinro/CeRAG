@@ -475,9 +475,22 @@ exited:
       - "The service rules cover selected literal forms. Remote schema references, dynamic registrations, full DI and ORM discovery, cross-repository links and additional frameworks remain open."
       - "T5 debugging with CI data remains open under the $20 cap. Model spending was $0."
   - phase: BP-48
-    merged: pending
+    merged: 2026-12-05
     open_items:
       - "The local proxy reranker was rejected on 107 held-out public fixture queries. D12 is unavailable. Real-trace collection, neural and embedding training, and the production gate wait for BP-58 and a separate budget."
       - "Team draft and stop rules were exercised in a synthetic simulation. Live traffic assignment and production guardrail measurement remain open."
       - "One synthetic failure cluster has an audit sample. Human review and promotion of real regression tasks remain open."
       - "Hybrid snapshots are provisioned by an operator from a reviewed base. Automated publication, orchestration with tenant purge, and authenticated host deployment checks remain open."
+
+pending:
+  - phase: BP-49
+    merged: pending
+    open_items:
+      - "The prior host run passed EVAL-051 plaintext prevention. C-60 now restricts install to built-in or independently approved registry hosts. Encrypted install traffic can still carry a repository-origin canary from the full checkout to an admitted registry. This detection-limited channel is residual risk; acceptance is pending Security Engineering sign-off."
+      - "The scenario matrix records 47 covered, 29 partial and 0 missing Section 16.6 constructions. The integrated compliant-agent test passes on the host; the 29 partial rows each state what is unmeasured."
+      - "Encoded secrets (base64, hex, reversed, split) pass C-05 redaction and the G8 gate, as the adaptive search shows. Containment rests on closed agent networking and human review of proposals."
+      - "Measure cross-project and private retrieval targets, real perturbation deltas, model answers about contradictory evidence, and second-tenant performance for the full EVAL-054 stresses. Four bounded component cases have local latency measurements."
+      - "The offline adaptive search measures C-27, C-05/C-40, C-06 and C-58. The human red team and the paid automated attack search remain post-development. BP-49 spending was $0."
+      - "Validate adapters against versioned exports and run real AgentDojo, MCPTox and RedCode graders with contamination caveats."
+      - "Estimate human task times on private sets and fit per-configuration horizons. The local smoke run has one task per configuration, too few tasks for a meaningful interval."
+      - "Obtain Security Engineering sign-off once the exit criteria have evidence."

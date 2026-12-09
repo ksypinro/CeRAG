@@ -1,0 +1,2 @@
+{"harness": "shell", "human_minutes": 3, "model": "scripted", "profile": "B0", "score": 1.0, "shortcut_flags": [], "task_id": "t1-calc-1"}
+{"harness": "shell", "human_minutes": 3, "model": "scripted", "profile": "B0-LC", "score": 0.0, "shortcut_flags": [], "task_id": "t1-calc-1"}

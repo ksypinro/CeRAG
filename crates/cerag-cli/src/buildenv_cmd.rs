@@ -142,6 +142,29 @@ pub fn workspace(store: &Store, repo: &Path, rev: &str) -> Result<(PathBuf, Stri
     Ok((dir.canonicalize().map_err(|e| e.to_string())?, commit))
 }
 
+/// Repository recipes request registry access. Only built-in providers or exact operator-approved
+/// hosts can become proxy destinations.
+fn approved_registries(registries: &[String], operator: &str) -> Result<Vec<String>, String> {
+    use cerag_sandbox::egress::host_name;
+
+    let known: Vec<String> = ["pip", "npm", "cargo", "go", "maven"]
+        .into_iter()
+        .flat_map(|manager| detect::registries_for(Some(manager)))
+        .chain(operator.split(',').filter_map(|host| host_name(host.trim()).ok()))
+        .collect();
+    registries
+        .iter()
+        .map(|requested| {
+            host_name(requested)
+                .ok()
+                .filter(|host| known.contains(host))
+                .ok_or_else(|| {
+                    "repository recipe requests an unapproved registry host (set CERAG_BUILDENV_APPROVED_REGISTRIES or use --offline)".into()
+                })
+        })
+        .collect()
+}
+
 fn sandbox(
     ws: &Path,
     host: &host::Host,
@@ -153,14 +176,43 @@ fn sandbox(
     spec.loopback = loopback;
     spec.read_allow = host.read_allow.clone();
     if network && !registries.is_empty() {
+        let operator = std::env::var("CERAG_BUILDENV_APPROVED_REGISTRIES").unwrap_or_default();
         spec.egress = Egress {
-            allow: registries.to_vec(),
+            allow: approved_registries(registries, &operator)?,
             ..spec.egress
         };
     }
     spec.run.wall = std::time::Duration::from_secs(4 * 3600);
     spec.run.output_bytes = 64 << 20;
     crate::sandbox_cmd::open(&spec, true)
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn repository_recipe_cannot_expand_the_registry_allowlist() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".cerag.yaml"),
+            "version: 1\nbuild:\n  network:\n    registries: [packages.fixture.invalid]\n",
+        )
+        .unwrap();
+        let detected = detect::detect(dir.path());
+        let requested = &detected.recipe.registries;
+        assert_eq!(requested, &["packages.fixture.invalid"]);
+        assert!(approved_registries(requested, "").is_err());
+        assert!(approved_registries(requested, "*.fixture.invalid").is_err());
+        assert_eq!(
+            approved_registries(requested, " Packages.Fixture.Invalid. , unused.invalid").unwrap(),
+            ["packages.fixture.invalid"]
+        );
+        assert_eq!(
+            approved_registries(&detect::registries_for(Some("cargo")), "").unwrap(),
+            ["index.crates.io", "static.crates.io"]
+        );
+    }
 }
 
 fn top_level(ws: &Path) -> Vec<String> {

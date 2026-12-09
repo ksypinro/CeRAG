@@ -1,6 +1,6 @@
 //! SQLite storage for locally indexed CI jobs.
 
-use super::{History, Job, MAX_HISTORY_WINDOW, Outcome, Reports, Status, TEST_CAP, clean};
+use super::{Coverage, History, Job, MAX_HISTORY_WINDOW, Outcome, Reports, Status, TEST_CAP, clean};
 use crate::{Catalog, CatalogError};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::de::DeserializeOwned;
@@ -39,6 +39,11 @@ fn deserialize<T: DeserializeOwned>(value: &str) -> Result<T> {
     serde_json::from_str(value).map_err(|e| CatalogError::Corrupt(e.to_string()))
 }
 
+fn clean_coverage_name(mut line: Coverage) -> Coverage {
+    line.test = line.test.map(|name| clean(&name, 512));
+    line
+}
+
 impl Catalog {
     /// Stores one job and replaces its test results atomically. Re-ingestion is idempotent.
     pub fn put_ci_job(&self, repo: &str, job: Job, reports: &Reports) -> Result<()> {
@@ -74,7 +79,13 @@ impl Catalog {
         for step in &mut job.steps {
             step.name = clean(&step.name, 512);
         }
-        let report_data = serialize(&(&reports.coverage, &reports.diagnostics))?;
+        let coverage: Vec<_> = reports
+            .coverage
+            .iter()
+            .cloned()
+            .map(clean_coverage_name)
+            .collect();
+        let report_data = serialize(&(&coverage, &reports.diagnostics))?;
         if report_data.len() > 16 << 20 {
             return Err(CatalogError::Backend(
                 "normalized CI reports exceed 16 MiB".into(),
@@ -136,8 +147,8 @@ impl Catalog {
                         job.run.id,
                         job.id,
                         ordinal as i64,
-                        case.class,
-                        case.name,
+                        clean(&case.class, 512),
+                        clean(&case.name, 512),
                         case.path,
                         case.status.name(),
                         case.duration_ms.map(|n| n.min(i64::MAX as u64) as i64)
@@ -193,8 +204,8 @@ impl Catalog {
                 let mut failing_tests = Vec::new();
                 let mut failure_count = 0;
                 while let Some(row) = failures.next()? {
-                    let class: String = row.get(0)?;
-                    let name: String = row.get(1)?;
+                    let class = clean(&row.get::<_, String>(0)?, 512);
+                    let name = clean(&row.get::<_, String>(1)?, 512);
                     failure_count = row.get::<_, i64>(2)? as usize;
                     failing_tests.push(if class.is_empty() {
                         name
@@ -225,7 +236,7 @@ impl Catalog {
                 jobs += 1;
                 let (lines, _): (Vec<super::Coverage>, serde::de::IgnoredAny) =
                     deserialize(&row.get::<_, String>(0)?)?;
-                coverage.extend(lines);
+                coverage.extend(lines.into_iter().map(clean_coverage_name));
                 if jobs > 100 || coverage.len() > crate::runtime::MAX_POINTS {
                     return Err(CatalogError::Backend(
                         "too much CI coverage in one attachment".into(),
@@ -251,7 +262,7 @@ impl Catalog {
             let Some(data) = data else {
                 return Ok(None);
             };
-            let (coverage, diagnostics) = deserialize(&data)?;
+            let (coverage, diagnostics): (Vec<Coverage>, _) = deserialize(&data)?;
             let mut stmt = tx.prepare(
                 "SELECT class,name,path,status,duration_ms FROM ci_test
                  WHERE repo=?1 AND run=?2 AND id=?3 ORDER BY ordinal",
@@ -259,8 +270,8 @@ impl Catalog {
             let tests = stmt
                 .query_map(params![repo, run, job], |row| {
                     Ok(super::TestResult {
-                        class: row.get(0)?,
-                        name: row.get(1)?,
+                        class: clean(&row.get::<_, String>(0)?, 512),
+                        name: clean(&row.get::<_, String>(1)?, 512),
                         path: row.get(2)?,
                         status: Status::parse(&row.get::<_, String>(3)?),
                         duration_ms: row.get::<_, Option<i64>>(4)?.map(|n| n as u64),
@@ -269,7 +280,7 @@ impl Catalog {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(Some(Reports {
                 tests,
-                coverage,
+                coverage: coverage.into_iter().map(clean_coverage_name).collect(),
                 diagnostics,
             }))
         })

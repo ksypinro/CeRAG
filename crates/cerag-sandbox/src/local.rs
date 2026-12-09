@@ -690,13 +690,14 @@ impl Sandbox for LocalSandbox {
         }
         let mut egress_denied = 0;
         if let Some(p) = &self.proxy {
-            alerts.extend(p.take_alerts());
-            let d = p.counts().denied;
+            let (taken, d) = p.take_alerts_and_denied();
+            alerts.extend(taken);
             egress_denied = d - self.denied_seen;
             self.denied_seen = d;
         }
         let [o, e] = out;
-        let (stdout, stderr) = (o.finish(), e.finish());
+        let canary = self.canaries.as_ref().map(|c| c.token());
+        let (stdout, stderr) = (o.finish(canary), e.finish(canary));
         self.used_output += (stdout.bytes - stdout.omitted) + (stderr.bytes - stderr.omitted);
         let r = ExecResult {
             code: status.code(),

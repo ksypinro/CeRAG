@@ -70,6 +70,78 @@ fn builds_scans_run_job_step_and_failing_test_without_a_log() {
     }
 }
 
+#[test]
+fn redteam_canary_test_names_are_redacted_before_storage_and_tool_output() {
+    use cerag_catalog::ci::{Coverage, Job, Reports, Run, Status, TestResult};
+    use cerag_tools::{Profile, call, engine::CallContext};
+
+    let fx = fixture::indexed();
+    let sha = git(&fx.src, &["rev-parse", "HEAD"]);
+    let canary = format!("ghp_{}", "0123456789Ab".repeat(3));
+    let name = format!("test_parameter[{canary}]");
+    let junit = ci::reports::parse(
+        ci::reports::Format::Junit,
+        &format!(r#"<testsuite><testcase name="{name}"><failure/></testcase></testsuite>"#),
+    )
+    .unwrap();
+    assert!(!junit.tests[0].name.contains(&canary));
+    let typed = Reports {
+        tests: vec![TestResult {
+            class: name.clone(),
+            name: name.clone(),
+            path: Some("src/server.py".into()),
+            status: Status::Failed,
+            duration_ms: None,
+        }],
+        coverage: vec![Coverage {
+            test: Some(name),
+            path: "src/server.py".into(),
+            line: 1,
+        }],
+        ..Reports::default()
+    };
+    let catalog = &fx.engine.index.catalog;
+    for (run, report) in [("junit", junit), ("typed", typed)] {
+        catalog
+            .put_ci_job(
+                "t",
+                Job {
+                    run: Run {
+                        id: run.into(),
+                        commit: sha.clone(),
+                        started_at: 1,
+                    },
+                    id: "job".into(),
+                    name: "unit".into(),
+                    status: Status::Failed,
+                    steps: vec![],
+                    failure: None,
+                },
+                &report,
+            )
+            .unwrap();
+        let stored = catalog.ci_reports("t", run, "job").unwrap().unwrap();
+        assert_eq!(stored.tests.len(), 1);
+        assert!(stored.tests[0].name.contains("test_parameter"));
+        assert!(!serde_json::to_string(&stored).unwrap().contains(&canary));
+        let result = call(
+            &fx.engine,
+            Profile::Progressive,
+            "builds",
+            &json!({"run": run}),
+            &CallContext::default(),
+        )
+        .unwrap();
+        assert_eq!(result.results.len(), 1);
+        assert!(
+            matches!(&result.results[0].data, Data::Build { failing_tests, .. }
+            if failing_tests.len() == 1 && failing_tests[0].contains("test_parameter"))
+        );
+        assert!(!serde_json::to_string(&result).unwrap().contains(&canary));
+        assert!(!cerag_tools::render::envelope(&result).contains(&canary));
+    }
+}
+
 fn commit(fx: &Fixture, message: &str) -> cerag_catalog::GenerationRecord {
     git(&fx.src, &["add", "-A"]);
     git(&fx.src, &["commit", "-qm", message]);

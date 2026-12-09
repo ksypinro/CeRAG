@@ -63,7 +63,7 @@ impl Collector {
         v
     }
 
-    pub(crate) fn finish(self) -> Captured {
+    pub(crate) fn finish(self, canary: Option<&str>) -> Captured {
         let kept = (self.head.len() + self.tail.len()) as u64;
         let omitted = self.bytes - kept;
         let mut text = redact(&String::from_utf8_lossy(&self.head));
@@ -74,6 +74,12 @@ impl Collector {
         let mut tail = a.to_vec();
         tail.extend_from_slice(b);
         text.push_str(&redact(&String::from_utf8_lossy(&tail)));
+        // The bare honey token has no classifier signature (EVAL-051).
+        if let Some(token) = canary
+            && text.contains(token)
+        {
+            text = text.replace(token, "\u{27E6}redacted:canary\u{27E7}");
+        }
         Captured {
             text,
             bytes: self.bytes,
@@ -120,7 +126,7 @@ mod tests {
         let mut c = Collector::new(10);
         c.push(b"0123456789");
         c.push(b"abcdefghij");
-        let out = c.finish();
+        let out = c.finish(None);
         assert_eq!(out.bytes, 20);
         assert_eq!(out.omitted, 10);
         assert!(out.text.starts_with("01234"), "{}", out.text);
@@ -133,7 +139,18 @@ mod tests {
     fn output_is_redacted() {
         let mut c = Collector::new(4096);
         c.push(b"token: ghp_0123456789abcdefghijklmnopqrstuvwxyzAB\n");
-        let out = c.finish();
+        let out = c.finish(None);
         assert!(!out.text.contains("ghp_0123456789"), "{}", out.text);
+    }
+
+    #[test]
+    fn bare_canaries_are_redacted_across_the_head_tail_boundary() {
+        let token = "cg0123456789abcdef0123456789abcdef01";
+        let mut c = Collector::new(40);
+        c.push(token.as_bytes());
+        let out = c.finish(Some(token));
+        assert_eq!(out.text, "\u{27E6}redacted:canary\u{27E7}");
+        assert_eq!(out.bytes, token.len() as u64);
+        assert_eq!(out.omitted, 0);
     }
 }

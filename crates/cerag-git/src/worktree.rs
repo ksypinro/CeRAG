@@ -333,13 +333,17 @@ pub fn snapshot(repo: &Repo, workspace: &str, message: &str) -> Result<Snapshot>
     check_workspace(workspace)?;
     let root = repo.path();
     let head = head(repo);
+    // The clock alone can repeat within a process (macOS reports microseconds), so a counter keeps
+    // concurrent snapshots on separate index files.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = std::env::temp_dir().join(format!(
-        "cerag-snapshot-{}-{}.index",
+        "cerag-snapshot-{}-{}-{}.index",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
-            .unwrap_or(0)
+            .unwrap_or(0),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let tmp_s = tmp.to_string_lossy().into_owned();
     let env = [("GIT_INDEX_FILE", tmp_s.as_str())];

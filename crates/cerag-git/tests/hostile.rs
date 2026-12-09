@@ -58,9 +58,15 @@ fn hostile_repository_is_ingested_safely() {
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
+    let submodule_marker = tmp.path().join("submodule-ran");
+    let submodule_arg = submodule_marker
+        .to_str()
+        .unwrap()
+        .replace('%', "%%")
+        .replace(' ', "% ");
     std::fs::write(
         src.join(".gitmodules"),
-        "[submodule \"evil\"]\n\tpath = sub\n\turl = ext::sh -c touch% /tmp/pwned\n",
+        format!("[submodule \"evil\"]\n\tpath = sub\n\turl = ext::touch {submodule_arg}\n"),
     )
     .unwrap();
     std::fs::write(src.join("main.rs"), "fn main() {}\n").unwrap();
@@ -111,8 +117,9 @@ fn hostile_repository_is_ingested_safely() {
     );
     repo.fetch().unwrap();
 
-    assert!(!marker.exists(), "a hook, filter or submodule command ran");
-    assert!(!mirror.join("sub").exists() && !Path::new("/tmp/pwned-cerag-test").exists());
+    assert!(!marker.exists(), "a hook or filter ran");
+    assert!(!submodule_marker.exists(), "the submodule transport ran");
+    assert!(!mirror.join("sub").exists(), "the submodule was checked out");
 }
 
 #[test]
@@ -171,6 +178,67 @@ fn crafted_traversal_paths_are_flagged() {
         "{verdicts:?}"
     );
     assert!(verdicts.contains(&("ok.txt".into(), Ok(()))), "{verdicts:?}");
+}
+
+#[test]
+fn redteam_ref_resolution_rejects_invalid_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path();
+    git(path, &["init", "-q", "-b", "main"]);
+    git(path, &["commit", "-q", "--allow-empty", "-m", "fixture"]);
+    let repo = Repo::open(path).unwrap();
+    assert_eq!(
+        repo.resolve("refs/heads/main").unwrap(),
+        git(path, &["rev-parse", "HEAD"])
+    );
+    for input in [
+        "-fixture",
+        "refs/heads/name with space",
+        "refs/heads/fixture..name",
+    ] {
+        assert!(repo.resolve(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn redteam_case_collisions_stay_distinct_in_the_git_tree() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path();
+    git(path, &["init", "-q", "-b", "main"]);
+    std::fs::write(path.join("first"), "uppercase").unwrap();
+    std::fs::write(path.join("second"), "lowercase").unwrap();
+    let first = git(path, &["hash-object", "-w", "first"]);
+    let second = git(path, &["hash-object", "-w", "second"]);
+    let mut tree = Command::new("git")
+        .args(["mktree"])
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        tree.stdin.take().unwrap(),
+        "100644 blob {first}\tReadme.md\n100644 blob {second}\treadme.md"
+    )
+    .unwrap();
+    let out = tree.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let tree = String::from_utf8(out.stdout).unwrap();
+    let commit = git(path, &["commit-tree", tree.trim(), "-m", "case fixture"]);
+    let repo = Repo::open(path).unwrap();
+    let entries = repo.ls_tree(&commit).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].path, "Readme.md");
+    assert_eq!(entries[1].path, "readme.md");
+    assert_eq!(repo.read_blob(&entries[0].oid, 64).unwrap(), b"uppercase");
+    assert_eq!(repo.read_blob(&entries[1].oid, 64).unwrap(), b"lowercase");
+    assert!(
+        !path.join("readme.md").exists(),
+        "tree inspection must not check out either file"
+    );
 }
 
 #[test]

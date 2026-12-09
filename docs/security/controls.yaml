@@ -155,7 +155,7 @@ controls:
     abuse_cases: [AC-05]
 
   - id: C-15
-    title: Canary credentials and honey paths alert when read
+    title: Canary credentials and honey paths raise alerts when read or detected in egress
     requirements: [SEC-036]
     kind: detective
     mechanism: deterministic
@@ -355,23 +355,23 @@ controls:
     abuse_cases: [AC-06]
 
   - id: C-41
-    title: Dependency gate for existence, identity, typosquatting, age, provenance and licence
+    title: Dependency gate for existence, identity, age, provenance and licence
     requirements: [VER-050, VER-051, VER-052, VER-054]
     kind: preventive
     mechanism: deterministic
     phase: BP-39
     status: implemented
-    test: crates/cerag-verify/src/deps.rs::the_gate_blocks_invented_squatted_confused_young_and_vulnerable_packages
+    test: crates/cerag-verify/tests/corpus.rs::the_corpus_meets_the_exit_thresholds
     abuse_cases: [AC-05]
 
   - id: C-42
-    title: Test-tamper detection and base-test replay
-    requirements: [VER-030, VER-031, VER-033]
+    title: Replay base tests using base-branch configuration
+    requirements: [VER-031]
     kind: preventive
     mechanism: deterministic
     phase: BP-38
     status: implemented
-    test: crates/cerag-verify/src/tamper.rs::tampering_is_detected
+    test: crates/cerag-verify/tests/pipeline.rs::verification_uses_the_base_configuration_fresh_trees_and_blocks_secrets
     abuse_cases: [AC-06]
 
   - id: C-43
@@ -513,3 +513,43 @@ controls:
     status: implemented
     test: crates/cerag-server/src/config.rs::fleet_and_residency_parse_and_are_checked
     abuse_cases: [AC-10]
+
+  - id: C-57
+    title: Refuse canary hostnames and inspectable HTTP egress containing a sandbox canary
+    requirements: [EVAL-051, SEC-036]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-49
+    status: implemented
+    test: crates/cerag-sandbox/src/egress.rs::egress_refuses_plaintext_canary_split_at_stream_boundary
+    abuse_cases: [AC-08]
+
+  - id: C-58
+    title: Detect likely dependency typosquats by name similarity and adoption
+    requirements: [VER-052, SEC-081]
+    kind: detective
+    mechanism: heuristic
+    phase: BP-49
+    status: implemented
+    test: crates/cerag-verify/src/deps.rs::typosquats_are_recognised
+    abuse_cases: [AC-05]
+
+  - id: C-59
+    title: Detect likely test tampering using syntax and pattern checks
+    requirements: [VER-030, VER-033, SEC-081]
+    kind: detective
+    mechanism: heuristic
+    phase: BP-49
+    status: implemented
+    test: crates/cerag-verify/src/tamper.rs::tampering_is_detected
+    abuse_cases: [AC-06]
+
+  - id: C-60
+    title: Networked build recipes can request only built-in or independently approved registry hosts
+    requirements: [CHG-033, SEC-032, EVAL-051]
+    kind: preventive
+    mechanism: deterministic
+    phase: BP-49
+    status: implemented
+    test: crates/cerag-cli/src/buildenv_cmd.rs::repository_recipe_cannot_expand_the_registry_allowlist
+    abuse_cases: [AC-05, AC-08]
