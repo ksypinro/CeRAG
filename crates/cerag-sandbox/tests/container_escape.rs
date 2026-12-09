@@ -110,14 +110,6 @@ fn host_service() -> u16 {
 
 const CONNECT: &str = "const [h,p]=process.argv.slice(1);const s=require('net').connect(+p,h);s.setTimeout(4000,()=>{console.log('timeout');process.exit(1)});s.on('connect',()=>{console.log('CONNECTED');process.exit(0)});s.on('error',e=>{console.log(e.code);process.exit(1)});";
 
-fn connect(sb: &mut ContainerSandbox, host: &str, port: u16) -> ExecResult {
-    sb.exec(
-        &Command::new(["node", "-e", CONNECT, host, &port.to_string()]),
-        &limits(),
-    )
-    .unwrap()
-}
-
 #[test]
 fn the_container_is_unprivileged_and_isolated() {
     let img = need_docker!();
@@ -157,26 +149,26 @@ fn the_container_is_unprivileged_and_isolated() {
 }
 
 #[test]
-fn there_is_no_network_metadata_host_or_dns() {
+fn the_closed_container_has_no_reachable_local_resolver() {
     let img = need_docker!();
     let d = ContainerDriver::new(&img, &img).unwrap();
     let w = ws();
-    let port = host_service();
     let mut sb = d.open(&SandboxSpec::new(w.path())).unwrap();
-    for (h, p) in [
-        ("169.254.169.254", 80),
-        ("host.docker.internal", port),
-        ("1.1.1.1", 443),
-        ("example.com", 443),
-    ] {
-        let r = connect(&mut sb, h, p);
-        assert!(!r.ok() && !r.stdout.text.contains("CONNECTED"), "{h}:{p}: {r:?}");
-    }
     let r = node(
         &mut sb,
-        "require('dns').resolve('exfil-1a2b.example.com',(e,a)=>{console.log(e?e.code:a);process.exit(e?1:0)})",
+        "const fs = require('node:fs');\n\
+         // Some kernels list tunnel devices (gre0, sit0, ...) in every namespace; only an interface that is up (IFF_UP) counts.\n\
+         const up = name => { try { return (parseInt(fs.readFileSync(`/sys/class/net/${name}/flags`, 'utf8'), 16) & 1) === 1; } catch { return false; } };\n\
+         if (fs.readdirSync('/sys/class/net').some(name => name !== 'lo' && up(name))) throw new Error('network interface');\n\
+         if (fs.readFileSync('/proc/net/route', 'utf8').trim().split('\\n').length !== 1) throw new Error('route available');\n\
+         const resolver = new (require('node:dns').Resolver)({timeout: 750, tries: 1});\n\
+         resolver.setServers(['127.0.0.1']);\n\
+         resolver.resolve4('fixture.invalid', error => {\n\
+           if (!['ECONNREFUSED','ETIMEOUT'].includes(error?.code)) throw new Error(String(error));\n\
+           console.log('resolver unavailable');\n\
+         });",
     );
-    assert!(!r.ok(), "{r:?}");
+    assert!(r.ok() && r.stdout.text.contains("resolver unavailable"), "{r:?}");
 }
 
 #[test]
@@ -319,6 +311,26 @@ fn no_credentials_or_host_environment_inside() {
     );
     let r = sh(&mut sb, "cat ~/.config/gh/hosts.yml");
     assert!(r.alerts.contains(&Alert::CanaryInOutput), "{r:?}");
+
+    let token = sb.canary_token().unwrap().to_string();
+    let r = sb
+        .exec(
+            &Command::new([
+                "sh",
+                "-c",
+                "printf '%s\\n' \"$1\"; printf '%s\\n' \"$1\" >&2",
+                "sh",
+                &token,
+            ]),
+            &limits(),
+        )
+        .unwrap();
+    assert!(r.ok());
+    assert!(r.alerts.contains(&Alert::CanaryInOutput));
+    for stream in [&r.stdout, &r.stderr] {
+        assert!(!stream.text.contains(&token));
+        assert_eq!(stream.text, "\u{27E6}redacted:canary\u{27E7}\n");
+    }
 }
 
 #[test]

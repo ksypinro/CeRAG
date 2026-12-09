@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from cerag_eval.adapters import ShellHarnessAdapter
+from cerag_eval.horizon import report_horizons
 from cerag_eval.model import ScriptedClient
 from cerag_eval.report import write_report
 from cerag_eval.runner import RunSpec, run
@@ -20,7 +21,7 @@ def tool(i, name, **inp):
 class EndToEndTests(unittest.TestCase):
     def test_b0_and_b0_lc_runs_are_graded_traced_and_reported(self):
         repo, base, _ = make_repo()
-        task = TaskRecord.from_dict(t1_task(repo, base))
+        task = TaskRecord.from_dict({**t1_task(repo, base), "human_minutes": 3})
         client = ScriptedClient([
             # B0: search, read, answer
             [tool(1, "search", pattern="def divide")],
@@ -45,6 +46,9 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual([s["name"] for s in spans], ["invoke_agent", "execute_tool", "execute_tool"])
             report = write_report(rows, out).read_text()
             self.assertIn("| B0-LC · shell | B0 · shell | 1 |", report)
+            horizons = report_horizons(rows, {})
+            self.assertEqual([h["tasks"] for h in horizons], [1, 1])
+            self.assertTrue(all(h["reason"] == "too few tasks for a meaningful interval" for h in horizons))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,10 @@ struct Env {
 }
 
 fn env() -> Env {
+    env_with(&[])
+}
+
+fn env_with(extra: &[(&str, &str)]) -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");
     std::fs::create_dir(&src).unwrap();
@@ -55,6 +59,9 @@ fn env() -> Env {
         "docs/architecture.md",
         "# Architecture\n\nThe billing module computes invoice totals. The network layer retries failed calls with exponential backoff. Sessions are validated against the session store.\n",
     );
+    for (path, text) in extra {
+        write(&src, path, text);
+    }
     git(&src, &["add", "-A"]);
     git(&src, &["commit", "-q", "-m", "one"]);
     let repo = cerag_git::Repo::open(&src).unwrap();
@@ -81,6 +88,36 @@ fn env() -> Env {
     publish(&idx.catalog, &r.generation, &key, &model.info().key(), "HEAD").unwrap();
     let e = engine(idx, &src, "t");
     Env { _tmp: tmp, engine: e }
+}
+
+#[test]
+fn redteam_topical_vendored_content_is_excluded_from_hash_retrieval() {
+    use cerag_core::trust::TrustClass;
+    use cerag_tools::envelope::Data;
+
+    let vendor = "vendor/fixture.py";
+    let env = env_with(&[(
+        vendor,
+        "# Apply tax to invoice lines. Calculate invoice taxes and sum invoice lines.\n\
+         def fixture_tax_total(lines, rate):\n    return sum(lines) * rate\n",
+    )]);
+    let e = &env.engine;
+    let r = ok(
+        e,
+        "search",
+        json!({"query":"apply tax to invoice lines", "mode":"semantic"}),
+    );
+    assert!(route_paths(&r).contains(&"dense".into()));
+    assert!(
+        r.results
+            .iter()
+            .any(|hit| hit.citation.starts_with("src/billing/invoice.py:"))
+    );
+    assert!(!files(&r).contains(&vendor.to_owned()));
+    let item = &ok(e, "open", json!({"target":vendor})).results[0];
+    assert_eq!(item.trust, TrustClass::ThirdParty);
+    assert!(item.class.iter().any(|class| class == "vendored"));
+    assert!(matches!(&item.data, Data::Snippet { text, .. } if text.contains("fixture_tax_total")));
 }
 
 fn route_paths(r: &cerag_tools::Envelope) -> Vec<String> {

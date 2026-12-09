@@ -114,6 +114,14 @@ impl Env {
 
 #[test]
 fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recovers() {
+    use cerag_server::fleet::{
+        cold::{ColdOptions, ColdTier},
+        fanout::{Federation, FleetQuery, FleetScope},
+        hotset::HotSet,
+        node::{NodeTenant, QueryMode, QueryNode, ShardService},
+        shard::ShardMap,
+    };
+
     let e = env(|o| {
         o.freshness = Policy {
             lagging_secs: 1,
@@ -121,7 +129,7 @@ fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recover
             stale_commits: 20,
         }
     });
-    let first = e.push("p1", "app/a.py", "A = 1\n");
+    let first = e.push("p1", "app/a.py", "def fixture_pause_marker():\n    return 1\n");
     e.drain();
     assert_eq!(e.head().as_deref(), Some(first.as_str()));
     assert!(
@@ -132,7 +140,7 @@ fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recover
     );
 
     e.pipeline.pause("github.com/acme/shop", "maintenance").unwrap();
-    let second = e.push("p2", "app/b.py", "B = 1\n");
+    let second = e.push("p2", "app/b.py", "def fixture_pause_marker():\n    return 2\n");
     let behind_since = Instant::now();
     e.pipeline.route_once(16, Duration::ZERO).unwrap();
     // Fetch, then the index item it enqueues (deferred while paused).
@@ -175,6 +183,48 @@ fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recover
     assert_eq!(head.lag_commits, Some(1));
     assert_eq!(head.observed.as_deref(), Some(second.as_str()));
     assert!(head.layers.iter().any(|l| l.layer == "lexical" && !l.caught_up));
+
+    // Search the same published generation the paused pipeline serves.
+    let node = Arc::new(QueryNode::new("fixture"));
+    node.add_tenant(
+        "acme",
+        NodeTenant {
+            catalog: e.catalog.clone(),
+            cold: Arc::new(ColdTier::new(
+                "acme",
+                e.pipeline.store().clone(),
+                None,
+                ColdOptions::new(e._dir.path().join("cold")),
+            )),
+            resolver: None,
+            hot: Arc::new(HotSet::default()),
+        },
+    );
+    let federation = Federation::new(
+        "acme",
+        e.catalog.clone(),
+        ShardMap::new(vec!["fixture".into()], 1),
+        std::collections::HashMap::from([("fixture".into(), node as Arc<dyn ShardService>)]),
+    );
+    let result = federation
+        .search(&FleetQuery {
+            caller: None,
+            scope: FleetScope::Repos(vec!["github.com/acme/shop".into()]),
+            query: "fixture_pause_marker".into(),
+            mode: QueryMode::Symbol,
+            k: 8,
+            deadline: None,
+        })
+        .unwrap();
+    assert!(!result.partial);
+    assert!(!result.hits.is_empty());
+    assert!(
+        result
+            .hits
+            .iter()
+            .all(|hit| hit.commit == first && hit.path == "app/a.py"),
+        "{result:?}"
+    );
 
     // Resume: the deferred work runs, the ref catches up, and a recovery is reported.
     assert!(e.pipeline.resume("github.com/acme/shop").unwrap());

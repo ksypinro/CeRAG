@@ -325,6 +325,73 @@ pub fn head(ws: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cerag_core::trust::TrustClass;
+    use cerag_sandbox::{SnapshotId, output::Captured};
+
+    #[derive(Default)]
+    struct RecordingSandbox(Vec<Net>);
+
+    impl Sandbox for RecordingSandbox {
+        fn exec(&mut self, cmd: &Command, _: &Limits) -> cerag_sandbox::Result<ExecResult> {
+            self.0.push(cmd.net);
+            let capture = |text: &str| Captured {
+                text: text.into(),
+                bytes: text.len() as u64,
+                omitted: 0,
+                trust: TrustClass::External,
+            };
+            Ok(ExecResult {
+                code: Some(0),
+                signal: None,
+                killed: None,
+                stdout: capture("Ran 1 test in 0.01s\n\nOK\n"),
+                stderr: capture(""),
+                wall_ms: 0,
+                alerts: vec![],
+                egress_denied: 0,
+            })
+        }
+
+        fn copy_in(&mut self, _: &Path, _: &Path) -> cerag_sandbox::Result<()> {
+            unreachable!()
+        }
+        fn copy_out(&mut self, _: &Path, _: &Path) -> cerag_sandbox::Result<()> {
+            unreachable!()
+        }
+        fn snapshot(&mut self) -> cerag_sandbox::Result<SnapshotId> {
+            unreachable!()
+        }
+        fn restore(&mut self, _: &SnapshotId) -> cerag_sandbox::Result<()> {
+            unreachable!()
+        }
+        fn destroy(self: Box<Self>) -> cerag_sandbox::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn validation_only_proxies_install_with_configured_registries() {
+        use crate::recipe::Source;
+
+        let mut recipe = Recipe::default();
+        for field in [Field::Install, Field::Build, Field::Test] {
+            recipe.set(field, "fixture", Source::Config);
+        }
+        let workspace = tempfile::tempdir().unwrap();
+        let mut opts = Options::new(workspace.path());
+        for (network, registries, expected) in [
+            (true, vec!["registry.npmjs.org".into()], Net::Proxied),
+            (true, vec![], Net::Closed),
+            (false, vec!["registry.npmjs.org".into()], Net::Closed),
+        ] {
+            opts.network = network;
+            recipe.registries = registries;
+            let mut sandbox = RecordingSandbox::default();
+            let run = validate(&mut sandbox, &recipe, "fixture", "key", &opts);
+            assert_eq!(run.status, Status::Success, "{run:?}");
+            assert_eq!(sandbox.0, [expected, Net::Closed, Net::Closed]);
+        }
+    }
 
     #[test]
     fn behaving_needs_tests_that_ran_and_few_failures() {

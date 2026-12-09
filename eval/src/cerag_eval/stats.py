@@ -5,6 +5,7 @@
 - Seeds: each task's score is first averaged over seeds, so seeds do not count as extra tasks.
 - Minimum detectable effect: the smallest paired difference the comparison could detect with 80%
   power at the 5% level, under a normal approximation.
+- Task horizons: logistic success against log human time with a bootstrap over tasks.
 """
 
 from __future__ import annotations
@@ -81,3 +82,101 @@ def wilson(successes: int, n: int, z: float = 1.96) -> Estimate:
     centre = (p + z * z / (2 * n)) / denom
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
     return Estimate(p, max(0.0, centre - half), min(1.0, centre + half), n)
+
+
+def _sigmoid(value: float) -> float:
+    if value < 0:
+        e = math.exp(value)
+        return e / (1 + e)
+    return 1 / (1 + math.exp(-value))
+
+
+def _fit_log_time(data: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """Fit a decreasing logit. Return no fit for separation or an unidentified slope."""
+    x, y = zip(*data)
+    center, spread = fmean(x), pstdev(x)
+    if spread < 1e-9 or not 0 < fmean(y) < 1:
+        return None
+    points = [((length - center) / spread, score) for length, score in data]
+
+    def loss(a: float, b: float) -> float:
+        logits = ((a + b * length, score) for length, score in points)
+        return sum(max(z, 0) - z * score + math.log1p(math.exp(-abs(z))) for z, score in logits)
+
+    a, b = 0.0, 0.0
+    for _ in range(60):
+        ga = gb = aa = ab = bb = 0.0
+        for length, score in points:
+            p = _sigmoid(a + b * length)
+            delta, weight = score - p, p * (1 - p)
+            ga += delta
+            gb += delta * length
+            aa += weight
+            ab += weight * length
+            bb += weight * length * length
+        det = aa * bb - ab * ab
+        if det <= 1e-12:
+            return None
+        da, db = (bb * ga - ab * gb) / det, (aa * gb - ab * ga) / det
+        if max(abs(da), abs(db)) < 1e-8:
+            return (a - b * center / spread, b / spread) if b < -1e-8 else None
+        old = loss(a, b)
+        for power in range(20):
+            step = 2.0 ** -power
+            if loss(a + step * da, b + step * db) <= old:
+                a, b = a + step * da, b + step * db
+                break
+        else:
+            return None
+    return None
+
+
+def _crossings(fit: tuple[float, float] | None) -> dict[float, float]:
+    if fit is None:
+        return {}
+    a, b = fit
+    crossings = {}
+    for p in (0.5, 0.8):
+        log_minutes = (math.log(p / (1 - p)) - a) / b
+        if -700 < log_minutes < 700:
+            crossings[p] = math.exp(log_minutes)
+    return crossings
+
+
+def task_horizons(
+    tasks: Iterable[tuple[float, float]], iterations: int = 1000, seed: int = 0,
+) -> dict[str, object]:
+    """Estimate two horizons from (human minutes, mean binary success) per distinct task."""
+    if iterations < 1:
+        raise ValueError("iterations must be positive")
+    data = [(math.log(minutes), success) for minutes, success in tasks]
+    n = len(data)
+    point = _crossings(_fit_log_time(data)) if n >= 3 else {}
+    result: dict[str, object] = {"tasks": n, "bootstrap_draws": iterations, "horizons": {}}
+    if n < 10:
+        result["reason"] = "too few tasks for a meaningful interval"
+    elif not point:
+        result["reason"] = "no identifiable decreasing logistic fit"
+        return result
+    if not point:
+        return result
+    draws: dict[float, list[float]] = defaultdict(list)
+    if n >= 10:
+        rng = random.Random(seed)
+        for _ in range(iterations):
+            for p, h in _crossings(_fit_log_time(rng.choices(data, k=n))).items():
+                draws[p].append(h)
+    lengths = [log_minutes for log_minutes, _ in data]
+    values = {}
+    for p, minutes in point.items():
+        samples = sorted(draws[p])
+        m = len(samples)
+        interval = [samples[int(0.025 * m)], samples[min(int(0.975 * m), m - 1)]] if m >= 0.8 * iterations else None
+        values[f"{p:.0%}"] = {
+            "minutes": minutes, "confidence_interval_95": interval, "valid_draws": m,
+            "extrapolated": not min(lengths) <= math.log(minutes) <= max(lengths),
+        }
+    result["horizons"] = values
+    if n >= 10 and any(v["confidence_interval_95"] is None for v in values.values()):
+        result["reason"] = "too few bootstrap draws had an identifiable fit"
+    return result

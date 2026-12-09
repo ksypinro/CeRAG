@@ -1,0 +1,24 @@
+[
+  {
+    "profile": "B0",
+    "harness": "shell",
+    "model": "scripted",
+    "score_threshold": 0.5,
+    "excluded_runs": 0,
+    "tasks": 1,
+    "bootstrap_draws": 1000,
+    "horizons": {},
+    "reason": "too few tasks for a meaningful interval"
+  },
+  {
+    "profile": "B0-LC",
+    "harness": "shell",
+    "model": "scripted",
+    "score_threshold": 0.5,
+    "excluded_runs": 0,
+    "tasks": 1,
+    "bootstrap_draws": 1000,
+    "horizons": {},
+    "reason": "too few tasks for a meaningful interval"
+  }
+]

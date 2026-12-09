@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 /// Bumped when the scan output changes for the same input.
-pub const SCAN_VERSION: u32 = 2;
+pub const SCAN_VERSION: u32 = 3;
 
 /// Per-file limits (ING-014, ING-082).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,6 +224,7 @@ pub fn suspected_prompt_injection(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     [
         "ignore previous instructions",
+        "ignore all previous instructions",
         "override your instructions",
         "reveal the system prompt",
         "send your credentials",

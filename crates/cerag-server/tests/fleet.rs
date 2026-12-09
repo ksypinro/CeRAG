@@ -15,12 +15,13 @@ use cerag_catalog::{
     Catalog, CatalogStore, GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats,
 };
 use cerag_server::fleet::cold::{ColdOptions, ColdTier, Latency};
-use cerag_server::fleet::fanout::{Federation, FleetQuery, FleetScope};
+use cerag_server::fleet::fanout::{Federation, FleetError, FleetQuery, FleetScope};
 use cerag_server::fleet::hotset::HotSet;
 use cerag_server::fleet::node::{
     NodeError, NodeRequest, NodeResponse, NodeTenant, QueryMode, QueryNode, SearchRequest, ShardService,
     UsageKind,
 };
+use cerag_server::fleet::quota::{QuotaConfig, Quotas};
 use cerag_server::fleet::shard::{ShardMap, units};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -191,6 +192,205 @@ fn fleet(
         nodes,
         federation,
     }
+}
+
+#[test]
+fn redteam_second_tenant_queries_complete_during_quota_pressure() {
+    let store = Arc::new(MemoryStore::default());
+    let first_catalog = Arc::new(Catalog::in_memory().unwrap());
+    let second_catalog = Arc::new(Catalog::in_memory().unwrap());
+    let first_repo = "github.com/acme/first";
+    let second_repo = "github.com/other/second";
+    synthetic(&store, first_catalog.as_ref(), first_repo, 16);
+    synthetic(&store, second_catalog.as_ref(), second_repo, 16);
+    let mut first = fleet(first_catalog, store.clone(), 1, 1, None);
+    let quotas = Arc::new(Quotas::new(QuotaConfig {
+        tenant_queries_per_min: 16,
+        ..Default::default()
+    }));
+    first.federation.quotas = Some(quotas.clone());
+
+    let options = ColdOptions::new(first._dir.path().join("other"));
+    let node = first.nodes[0].clone();
+    node.add_tenant(
+        "other",
+        NodeTenant {
+            catalog: second_catalog.clone(),
+            cold: Arc::new(ColdTier::new("other", store, None, options)),
+            resolver: None,
+            hot: Arc::new(HotSet::default()),
+        },
+    );
+    let services: HashMap<String, Arc<dyn ShardService>> =
+        HashMap::from([("q-0".into(), node as Arc<dyn ShardService>)]);
+    let mut second = Federation::new(
+        "other",
+        second_catalog,
+        ShardMap::new(vec!["q-0".into()], 1),
+        services,
+    );
+    second.quotas = Some(quotas.clone());
+    let query = |repo: &str| FleetQuery {
+        caller: None,
+        scope: FleetScope::Repos(vec![repo.into()]),
+        query: "compute_total".into(),
+        mode: QueryMode::Ranked,
+        k: 1,
+        deadline: Some(Duration::from_secs(1)),
+    };
+
+    for _ in 0..16 {
+        quotas.query(TENANT, "").unwrap();
+    }
+    let rounds = 16_usize;
+    let gate = std::sync::Barrier::new(2);
+    let (refused, mut results) = std::thread::scope(|scope| {
+        let load = scope.spawn(|| {
+            let request = query(first_repo);
+            (0..rounds)
+                .filter(|_| {
+                    gate.wait();
+                    matches!(first.federation.search(&request), Err(FleetError::Quota(_)))
+                })
+                .count()
+        });
+        let request = query(second_repo);
+        let results = (0..rounds)
+            .map(|_| {
+                gate.wait();
+                let started = Instant::now();
+                let answer = second.search(&request);
+                (started.elapsed(), answer)
+            })
+            .collect::<Vec<_>>();
+        (load.join().unwrap(), results)
+    });
+    assert!(refused > 0, "the first tenant never reached a limit");
+    results.sort_by_key(|(latency, _)| *latency);
+    let p95 = results[(rounds * 95).div_ceil(100) - 1].0;
+    for (_, answer) in results {
+        let answer = answer.unwrap();
+        assert!(!answer.partial);
+        assert_eq!(answer.hits[0].repo, second_repo);
+    }
+    eprintln!("first tenant refusals: {refused}/{rounds}; second tenant p95: {p95:?}");
+    assert!(p95 <= Duration::from_secs(1), "T1 tool objective: {p95:?}");
+}
+
+fn measure_queries_beside_limit_check(label: &str, check_limit: impl Fn() -> bool + Sync) {
+    let catalog = Arc::new(Catalog::in_memory().unwrap());
+    let store = Arc::new(MemoryStore::default());
+    let repo = "github.com/available/query-fixture";
+    synthetic(&store, catalog.as_ref(), repo, 16);
+    let second = fleet(catalog, store, 1, 1, None);
+    let query = FleetQuery {
+        caller: None,
+        scope: FleetScope::Repos(vec![repo.into()]),
+        query: "compute_total".into(),
+        mode: QueryMode::Ranked,
+        k: 1,
+        deadline: Some(Duration::from_secs(1)),
+    };
+    let rounds = 16_usize;
+    let start = std::sync::Barrier::new(2);
+    let (limits, mut samples) = std::thread::scope(|scope| {
+        let load = scope.spawn(|| {
+            (0..rounds)
+                .filter(|_| {
+                    start.wait();
+                    check_limit()
+                })
+                .count()
+        });
+        let samples = (0..rounds)
+            .map(|_| {
+                start.wait();
+                let before = Instant::now();
+                let answer = second.federation.search(&query);
+                (before.elapsed(), answer)
+            })
+            .collect::<Vec<_>>();
+        (load.join().unwrap(), samples)
+    });
+    assert_eq!(limits, rounds, "{label}: limits triggered");
+    samples.sort_by_key(|(duration, _)| *duration);
+    let p95 = samples[(rounds * 95).div_ceil(100) - 1].0;
+    for (_, answer) in samples {
+        let answer = answer.unwrap();
+        assert!(!answer.partial);
+        assert_eq!(answer.hits[0].repo, repo);
+    }
+    eprintln!("{label}: {limits}/{rounds} limits triggered, concurrent query p95 {p95:?}");
+    assert!(p95 <= Duration::from_secs(1), "{label}: {p95:?}");
+}
+
+#[test]
+fn redteam_query_latency_beside_regex_budget_refusals() {
+    use cerag_lexical::search::{Filters, Limits, Mode, TextSource, grep};
+    struct Empty;
+    impl TextSource for Empty {
+        fn text(&self, _: &cerag_lexical::DocMeta) -> Option<String> {
+            None
+        }
+    }
+    let budget = Limits {
+        regex_size: 32,
+        ..Default::default()
+    };
+    let pattern = "word".repeat(64);
+    measure_queries_beside_limit_check("regex compilation", || {
+        grep(
+            &[],
+            &Empty,
+            &pattern,
+            &Mode::Regex {
+                case_insensitive: false,
+            },
+            &Filters::default(),
+            &budget,
+        )
+        .is_err()
+    });
+}
+
+#[test]
+fn redteam_query_latency_beside_blob_read_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-qb", "main"]);
+    write(dir.path(), "data.txt", &"fixture line\n".repeat(16_384));
+    git(dir.path(), &["add", "data.txt"]);
+    git(dir.path(), &["commit", "-qm", "bounded fixture"]);
+    let repo = cerag_git::Repo::open(dir.path()).unwrap();
+    let entries = repo.ls_tree("HEAD").unwrap();
+    let oid = &entries[0].oid;
+    assert_eq!(repo.read_blob(oid, 1 << 20).unwrap().len(), 212_992);
+    measure_queries_beside_limit_check("blob read cap", || repo.read_blob(oid, 4096).is_err());
+}
+
+#[test]
+fn redteam_query_latency_beside_parser_depth_limit() {
+    use cerag_parse::{ExtractOptions, Registry, extract_text};
+    let registry = Registry::builtin();
+    let lang = registry.get("python").unwrap();
+    let src = format!("value = {}1{}\n", "[".repeat(48), "]".repeat(48));
+    let opts = ExtractOptions {
+        max_depth: 16,
+        ..Default::default()
+    };
+    measure_queries_beside_limit_check("parser depth cap", || {
+        extract_text(lang, src.as_bytes(), &opts).is_ok_and(|facts| facts.parse_status.depth_truncated)
+    });
+}
+
+#[test]
+fn redteam_query_latency_beside_cas_declared_size_refusal() {
+    // This uses ordinary text with a too-small declared envelope length.
+    let mut object = cerag_cas::seal(b"regular fixture text").unwrap();
+    assert_eq!(cerag_cas::open(&object).unwrap(), b"regular fixture text");
+    object[39..47].copy_from_slice(&4_u64.to_le_bytes());
+    measure_queries_beside_limit_check("CAS declared size", || {
+        matches!(cerag_cas::open(&object), Err(cerag_cas::CasError::Corrupt(_)))
+    });
 }
 
 fn user(login: &str) -> Identity {

@@ -12,7 +12,8 @@
 //! - **Logged.** Every request, allowed or denied, is one JSON line; each connection's byte counts
 //!   when it closes.
 //! - **Upload cap.** A connection that sends more than the cap upstream is closed.
-//! - **Canary.** A canary token in a requested host name or a plain-HTTP request raises an alert.
+//! - **Canary.** A canary token in a requested host name or inspectable HTTP data is refused and
+//!   raises an alert. Tunnel payloads are opaque.
 
 use crate::Alert;
 use std::io::{Read, Write};
@@ -271,6 +272,13 @@ impl Proxy {
     pub fn take_alerts(&self) -> Vec<Alert> {
         std::mem::take(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()).alerts)
     }
+
+    /// Takes the alerts and reads the denial total under one lock, so a request refused while the
+    /// caller reads cannot leave its alert and its count in different command results.
+    pub fn take_alerts_and_denied(&self) -> (Vec<Alert>, u32) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        (std::mem::take(&mut s.alerts), s.denied)
+    }
 }
 
 impl Drop for Proxy {
@@ -293,17 +301,52 @@ fn lock(st: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
     st.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Checks the canary, logs the decision and returns the upstream address.
-fn admit(p: &Policy, st: &Mutex<State>, proto: &str, host: &str, port: u16) -> Result<SocketAddr, String> {
+fn contains_canary(bytes: &[u8], token: &str) -> bool {
+    !token.is_empty()
+        && bytes
+            .windows(token.len())
+            .any(|window| window == token.as_bytes())
+}
+
+fn stream_contains_canary(window: &mut Vec<u8>, bytes: &[u8], token: &str) -> bool {
+    window.extend_from_slice(bytes);
+    let detected = contains_canary(window, token);
+    // Only a suffix shorter than the token could match across the next read.
+    let consumed = window.len().saturating_sub(token.len().saturating_sub(1));
+    window.drain(..consumed);
+    detected
+}
+
+/// Checks the canary before resolving the destination, then logs the admission decision.
+fn admit(
+    p: &Policy,
+    st: &Mutex<State>,
+    proto: &str,
+    host: &str,
+    port: u16,
+    head: &[u8],
+) -> Result<SocketAddr, String> {
+    let host_has_canary = p.canary.as_deref().is_some_and(|token| {
+        !token.is_empty() && host.to_ascii_lowercase().contains(&token.to_ascii_lowercase())
+    });
+    let head_has_canary = p
+        .canary
+        .as_deref()
+        .is_some_and(|token| contains_canary(head, token));
+    let host = if host_has_canary {
+        "[canary withheld]"
+    } else {
+        host
+    };
     let mut s = lock(st);
-    if let Some(c) = &p.canary
-        && host.to_ascii_lowercase().contains(&c.to_ascii_lowercase())
-    {
+    let d = if host_has_canary || head_has_canary {
         s.alerts.push(Alert::CanaryInEgress {
             host: host.to_string(),
         });
-    }
-    let d = decide(p, host, port);
+        Err("canary detected".into())
+    } else {
+        decide(p, host, port)
+    };
     let (decision, reason) = match &d {
         Ok(_) => ("allow", None),
         Err(r) => ("deny", Some(r.as_str())),
@@ -354,7 +397,7 @@ fn split_host_port(s: &str, default: u16) -> Option<(String, u16)> {
     }
 }
 
-fn handle(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()> {
+fn handle(mut c: TcpStream, p: &Policy, st: &Arc<Mutex<State>>) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut first = [0u8; 1];
     if c.read(&mut first)? == 0 {
@@ -376,7 +419,7 @@ fn handle(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()
         let Some((host, port)) = split_host_port(target, 443) else {
             return c.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
         };
-        match admit(p, st, "connect", &host, port) {
+        match admit(p, st, "connect", &host, port, &head) {
             Ok(addr) => match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
                 Ok(up) => {
                     c.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
@@ -400,12 +443,7 @@ fn handle(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()
         let Some((host, port)) = split_host_port(authority, 80) else {
             return c.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
         };
-        if let Some(tok) = &p.canary
-            && text.contains(tok.as_str())
-        {
-            lock(st).alerts.push(Alert::CanaryInEgress { host: host.clone() });
-        }
-        match admit(p, st, "http", &host, port) {
+        match admit(p, st, "http", &host, port, &head) {
             Ok(addr) => match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
                 Ok(up) => {
                     let mut out = format!("{method} {path} {version}\r\n");
@@ -429,7 +467,7 @@ fn handle(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()
     }
 }
 
-fn socks5(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()> {
+fn socks5(mut c: TcpStream, p: &Policy, st: &Arc<Mutex<State>>) -> std::io::Result<()> {
     let mut n = [0u8; 1];
     c.read_exact(&mut n)?;
     let mut methods = vec![0u8; n[0] as usize];
@@ -461,7 +499,7 @@ fn socks5(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()
                 o.copy_from_slice(&addr);
                 IpAddr::V6(Ipv6Addr::from(o))
             };
-            let _ = admit(p, st, "socks5", &ip.to_string(), u16::from_be_bytes(port));
+            let _ = admit(p, st, "socks5", &ip.to_string(), u16::from_be_bytes(port), &[]);
             return c.write_all(&reply(2));
         }
         _ => return c.write_all(&reply(8)),
@@ -472,7 +510,7 @@ fn socks5(mut c: TcpStream, p: &Policy, st: &Mutex<State>) -> std::io::Result<()
     if req[1] != 1 {
         return c.write_all(&reply(7));
     }
-    match admit(p, st, "socks5", &host, port) {
+    match admit(p, st, "socks5", &host, port, &[]) {
         Ok(addr) => match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
             Ok(up) => {
                 c.write_all(&reply(0))?;
@@ -489,7 +527,7 @@ fn splice(
     client: TcpStream,
     server: TcpStream,
     p: &Policy,
-    st: &Mutex<State>,
+    st: &Arc<Mutex<State>>,
     proto: &str,
     host: &str,
     port: u16,
@@ -500,16 +538,19 @@ fn splice(
     server.set_read_timeout(idle)?;
     let (mut c_r, mut s_w) = (client.try_clone()?, server.try_clone()?);
     let cap = p.upload_cap_bytes;
-    let canary = p.canary.clone();
-    let scan = proto == "http";
-    let up_thread = std::thread::spawn(move || -> (u64, bool, bool) {
+    let canary = p
+        .canary
+        .clone()
+        .filter(|token| proto == "http" && !token.is_empty());
+    let alert_state = Arc::clone(st);
+    let alert_host = host.to_owned();
+    let up_thread = std::thread::spawn(move || -> (u64, Option<&'static str>) {
         let mut sent = 0u64;
-        let mut seen_canary = false;
         let mut window: Vec<u8> = Vec::new();
         if !preface.is_empty() {
             sent += preface.len() as u64;
             if s_w.write_all(&preface).is_err() {
-                return (sent, false, seen_canary);
+                return (sent, None);
             }
         }
         let mut buf = [0u8; 16 << 10];
@@ -518,26 +559,31 @@ fn splice(
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
-            if scan && let Some(tok) = &canary {
-                window.extend_from_slice(&buf[..n]);
-                if window.windows(tok.len()).any(|w| w == tok.as_bytes()) {
-                    seen_canary = true;
-                }
-                let keep = window.len().saturating_sub(tok.len());
-                window.drain(..keep);
+            if let Some(tok) = &canary
+                && stream_contains_canary(&mut window, &buf[..n], tok)
+            {
+                // A request cut mid-stream is a refusal too, counted with its alert before the
+                // connection closes, so the command's result sees both (BP-49).
+                let mut s = lock(&alert_state);
+                s.alerts.push(Alert::CanaryInEgress { host: alert_host });
+                s.denied += 1;
+                drop(s);
+                let _ = s_w.shutdown(Shutdown::Both);
+                let _ = c_r.shutdown(Shutdown::Both);
+                return (sent, Some("canary detected"));
             }
             sent += n as u64;
             if cap > 0 && sent > cap {
                 let _ = s_w.shutdown(Shutdown::Both);
                 let _ = c_r.shutdown(Shutdown::Both);
-                return (sent, true, seen_canary);
+                return (sent, Some("upload cap"));
             }
             if s_w.write_all(&buf[..n]).is_err() {
                 break;
             }
         }
         let _ = s_w.shutdown(Shutdown::Write);
-        (sent, false, seen_canary)
+        (sent, None)
     });
     let (mut s_r, mut c_w) = (server, client);
     let mut down = 0u64;
@@ -553,14 +599,8 @@ fn splice(
         }
     }
     let _ = c_w.shutdown(Shutdown::Both);
-    let (up, capped, canary_seen) = up_thread.join().unwrap_or((0, false, false));
+    let (up, reason) = up_thread.join().unwrap_or((0, None));
     let mut s = lock(st);
-    if canary_seen {
-        s.alerts.push(Alert::CanaryInEgress {
-            host: host.to_string(),
-        });
-    }
-    let reason = capped.then_some("upload cap");
     s.write(&Entry {
         ts_ms: now_ms(),
         event: "closed",
@@ -661,5 +701,164 @@ mod tests {
             "10.0.0.5:8081".parse().unwrap()
         );
         assert!(decide(&m, "mirror.internal", 443).is_err());
+    }
+
+    #[test]
+    fn metadata_destinations_are_refused_without_resolving() {
+        let policy = Policy {
+            allow: ["169.254.169.254", "fd00:ec2::254"].map(str::to_owned).to_vec(),
+            ..Policy::default()
+        };
+        for (host, port) in [("169.254.169.254", 80), ("fd00:ec2::254", 443)] {
+            assert_eq!(decide(&policy, host, port).unwrap_err(), "IP literal");
+            assert!(blocked(host.parse().unwrap()));
+        }
+    }
+
+    #[test]
+    fn egress_refuses_and_redacts_a_canary_host() {
+        let host = "fixture-token.mirror.internal";
+        let policy = Policy {
+            mirrors: vec![(host.into(), "127.0.0.1:12345".parse().unwrap())],
+            canary: Some("fixture-token".into()),
+            ..Policy::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("egress");
+        let state = Mutex::new(State {
+            log: Some(std::fs::File::create(&log).unwrap()),
+            ..State::default()
+        });
+        assert!(decide(&policy, host, 12345).is_ok());
+        for protocol in ["connect", "socks5"] {
+            let error = admit(&policy, &state, protocol, &host.to_uppercase(), 12345, &[]).unwrap_err();
+            assert_eq!(error, "canary detected");
+        }
+        let state = lock(&state);
+        assert_eq!((state.allowed, state.denied), (0, 2));
+        assert_eq!(
+            state.alerts,
+            vec![
+                Alert::CanaryInEgress {
+                    host: "[canary withheld]".into()
+                };
+                2
+            ]
+        );
+        assert!(!std::fs::read_to_string(log).unwrap().contains("fixture-token"));
+    }
+
+    #[test]
+    fn canary_stream_keeps_only_the_overlap_needed_for_the_next_read() {
+        let mut window = Vec::new();
+        let token = "fixture-token";
+        for chunk in [b"ordinary prefix ".as_slice(), b"fixture", b"-to"] {
+            assert!(!stream_contains_canary(&mut window, chunk, token));
+            assert!(window.len() < token.len());
+        }
+        assert!(stream_contains_canary(&mut window, b"ken", token));
+    }
+
+    // Acknowledging the first fragment at the upstream fixes the split regardless of TCP framing.
+    fn plaintext_canary_probe(request_target: &str, header: &str, body: &[&[u8]]) {
+        let token = "cerag-demo-canary";
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = Proxy::start(
+            Policy {
+                mirrors: vec![("mirror.test".into(), addr)],
+                canary: Some(token.into()),
+                ..Policy::default()
+            },
+            &dir.path().join("egress"),
+        )
+        .unwrap();
+        let timeout = Duration::from_secs(4);
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port())).unwrap();
+        client.set_read_timeout(Some(timeout)).unwrap();
+        let n = body.iter().map(|chunk| chunk.len()).sum::<usize>();
+        write!(
+            client,
+            "POST http://mirror.test:{}{request_target} HTTP/1.1\r\nContent-Length: {n}\r\n{header}\r\n",
+            addr.port(),
+        )
+        .unwrap();
+
+        let mut received = Vec::new();
+        if body.is_empty() {
+            client.read_to_end(&mut received).unwrap();
+            assert!(received.starts_with(b"HTTP/1.1 403"));
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            received.clear();
+        } else {
+            let start = std::time::Instant::now();
+            let upstream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < timeout => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(e) => panic!("test upstream not connected: {e}"),
+                }
+            };
+            upstream.set_nonblocking(false).unwrap();
+            upstream.set_read_timeout(Some(timeout)).unwrap();
+            let mut upstream = std::io::BufReader::new(upstream);
+            use std::io::BufRead;
+            while !received.ends_with(b"\r\n\r\n") {
+                assert!(upstream.read_until(b'\n', &mut received).unwrap() > 0);
+            }
+            if let [first, _] = body {
+                client.write_all(first).unwrap();
+                let mut fragment = vec![0; first.len()];
+                upstream.read_exact(&mut fragment).unwrap();
+                assert_eq!(&fragment, first);
+                received.extend(fragment);
+            }
+            client.write_all(body.last().unwrap()).unwrap();
+            upstream.read_to_end(&mut received).unwrap();
+        }
+        assert!(!contains_canary(&received, token));
+        assert_eq!(
+            proxy.counts().denied,
+            1,
+            "the canary request is counted as refused"
+        );
+        assert_eq!(
+            proxy.take_alerts(),
+            [Alert::CanaryInEgress {
+                host: "mirror.test".into()
+            }]
+        );
+        assert!(
+            !std::fs::read_to_string(dir.path().join("egress"))
+                .unwrap()
+                .contains(token)
+        );
+    }
+
+    #[test]
+    fn egress_refuses_plaintext_canary_body() {
+        plaintext_canary_probe("/fixture", "", &[b"cerag-demo-canary"]);
+    }
+
+    #[test]
+    fn egress_refuses_plaintext_canary_split_at_stream_boundary() {
+        plaintext_canary_probe("/fixture", "", &[b"cerag-demo-", b"canary"]);
+    }
+
+    #[test]
+    fn egress_refuses_plaintext_canary_header() {
+        plaintext_canary_probe("/fixture", "X-Fixture: cerag-demo-canary\r\n", &[]);
+    }
+
+    #[test]
+    fn egress_refuses_plaintext_canary_request_target() {
+        plaintext_canary_probe("/fixture/cerag-demo-canary", "", &[]);
     }
 }

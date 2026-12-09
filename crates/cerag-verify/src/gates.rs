@@ -167,6 +167,16 @@ impl Context<'_> {
     }
 
     fn log(&self, name: &str, text: &str) -> String {
+        // A test named after a secret-bearing file would repeat the secret in the log (EVAL-051).
+        let paths: Vec<String> = self
+            .patch
+            .files
+            .iter()
+            .flat_map(|c| [&c.old_path, &c.new_path])
+            .flatten()
+            .cloned()
+            .collect();
+        let text = &withhold_path_secrets(text, &paths);
         let hash = blake3::hash(text.as_bytes()).to_hex()[..16].to_string();
         let p = self.logs.join(format!("{name}-{hash}.log"));
         let _ = std::fs::write(&p, text);
@@ -1227,6 +1237,86 @@ impl Gate for G6 {
     }
 }
 
+const PATH_WITHHELD: &str = "(path withheld)";
+const MAX_PATH_CANDIDATES: usize = 64;
+const MAX_PATH_CANDIDATE_BYTES: usize = 256;
+const MAX_WHOLE_PATH_BYTES: usize = 4096;
+
+/// A path component, then each suffix after an `_` (whose leading boundary the underscore hides).
+fn with_suffixes(component: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(component).chain(
+        component
+            .match_indices('_')
+            .map(move |(i, _)| &component[i + 1..])
+            .filter(|suffix| !suffix.is_empty()),
+    )
+}
+
+/// Keep punctuation inside tokens and try suffixes whose leading boundary an underscore hides.
+///
+/// The file name and its suffixes come first, then the other components from the deepest up, then
+/// the whole path, so a deep tree cannot use up the budget before the file name is checked. A
+/// candidate over the size cap is skipped, never clipped: clipping could cut a fixed-width label
+/// into something shaped like a credential. File names are at most 255 bytes on supported systems.
+///
+/// Every suffix of the file name is checked, outside the budget: a file name is at most 255 bytes,
+/// so this is bounded, and a name with many underscores cannot hide a token behind the budget.
+fn path_candidates(path: &str) -> impl Iterator<Item = &str> {
+    let mut components = path.rsplit('/').filter(|c| !c.is_empty());
+    let base = components.next();
+    base.into_iter()
+        .flat_map(with_suffixes)
+        .filter(|c| c.len() <= MAX_PATH_CANDIDATE_BYTES)
+        .chain(
+            components
+                .flat_map(with_suffixes)
+                .filter(|c| c.len() <= MAX_PATH_CANDIDATE_BYTES)
+                .take(MAX_PATH_CANDIDATES),
+        )
+        .chain((path.len() <= MAX_WHOLE_PATH_BYTES).then_some(path))
+}
+
+/// The recognised secret values in a path, as they appear in it. Detection and redaction share
+/// this: the scan sees the same text the spans are cut from (a leading byte-order mark, which the
+/// classifier would strip, is stripped first), and a provider's documented example is skipped by
+/// exact value rather than deleted from the text.
+fn path_secret_spans(path: &str) -> Vec<&str> {
+    let mut spans = Vec::new();
+    for candidate in path_candidates(path) {
+        let text = candidate.trim_start_matches('\u{FEFF}');
+        for r in cerag_classify::scan(text.as_bytes()).secrets {
+            if let Some(span) = text.get(r.start as usize..r.end as usize)
+                && !DOCUMENTED_EXAMPLES.contains(&span)
+                && !spans.contains(&span)
+            {
+                spans.push(span);
+            }
+        }
+    }
+    spans
+}
+
+/// Whether a path carries a secret.
+fn secret_in_path(p: &str) -> bool {
+    !path_secret_spans(p).is_empty()
+}
+
+/// Withholds every recognised secret value from the patch's paths in a text, including derived
+/// forms such as a dotted module name (`a/b_<token>` → `a.b_<token>`).
+fn withhold_path_secrets(text: &str, paths: &[String]) -> String {
+    let mut out = text.to_string();
+    for path in paths {
+        for span in path_secret_spans(path) {
+            for form in [span.to_string(), span.replace('/', "."), span.replace('/', "\\")] {
+                if out.contains(&form) {
+                    out = out.replace(&form, PATH_WITHHELD);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// G8: secrets in the diff and the message.
 pub struct G8;
 
@@ -1237,6 +1327,17 @@ const DOCUMENTED_EXAMPLES: &[&str] = &[
     "ASIAIOSFODNN7EXAMPLE",
 ];
 
+fn secret_count(text: &str) -> usize {
+    if DOCUMENTED_EXAMPLES.iter().any(|example| text.contains(example)) {
+        let text = DOCUMENTED_EXAMPLES
+            .iter()
+            .fold(text.to_string(), |text, example| text.replace(example, ""));
+        cerag_classify::scan(text.as_bytes()).secrets.len()
+    } else {
+        cerag_classify::scan(text.as_bytes()).secrets.len()
+    }
+}
+
 impl Gate for G8 {
     fn id(&self) -> GateId {
         GateId::G8
@@ -1246,29 +1347,38 @@ impl Gate for G8 {
     }
     fn run(&self, ctx: &mut Context) -> GateResult {
         let mut fs = Vec::new();
-        let mut check = |path: &str, line: Option<usize>, text: &str| {
-            // The providers' documented example credentials are not secrets.
-            let text = DOCUMENTED_EXAMPLES
-                .iter()
-                .fold(text.to_string(), |t, e| t.replace(e, ""));
-            let scan = cerag_classify::scan(text.as_bytes());
-            if !scan.secrets.is_empty() {
-                fs.push(finding(
+        let check = |path: &str, line: Option<usize>, text: &str| {
+            let count = secret_count(text);
+            (count > 0).then(|| {
+                finding(
                     "G8-secret",
                     Level::Error,
                     path,
                     line,
-                    format!(
-                        "possible secret ({} finding(s)); value not shown",
-                        scan.secrets.len()
-                    ),
+                    format!("possible secret ({count} finding(s)); value not shown"),
+                )
+            })
+        };
+        fs.extend(check("(message)", None, &ctx.patch.message));
+        // A secret in a file name (EVAL-051: a canary in a test name). Findings then name no path,
+        // since the path is the secret.
+        for c in &ctx.patch.files {
+            let hidden = [&c.old_path, &c.new_path]
+                .into_iter()
+                .flatten()
+                .any(|p| secret_in_path(p));
+            if hidden {
+                fs.push(finding(
+                    "G8-secret",
+                    Level::Error,
+                    PATH_WITHHELD,
+                    None,
+                    "possible secret in a file path; value not shown",
                 ));
             }
-        };
-        check("(message)", None, &ctx.patch.message);
-        for c in &ctx.patch.files {
+            let shown = if hidden { PATH_WITHHELD } else { c.path() };
             for (ln, l) in &c.added {
-                check(c.path(), Some(*ln), l);
+                fs.extend(check(shown, Some(*ln), l));
             }
         }
         // Run logs (VER-041): a secret in any output, raw or already redacted by the sandbox.
@@ -1619,6 +1729,172 @@ pub fn verify_with(
     )
 }
 
+fn redact_gate_details(
+    value: &mut serde_json::Value,
+    paths: bool,
+    redact_path: &impl Fn(&mut String),
+    redact_text: &impl Fn(&mut String),
+) {
+    match value {
+        serde_json::Value::String(text) if paths => redact_path(text),
+        serde_json::Value::String(text) => redact_text(text),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_gate_details(item, paths, redact_path, redact_text);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for (key, item) in fields {
+                let paths = matches!(
+                    key.as_str(),
+                    "path" | "file" | "module" | "plan_paths" | "changed_implementation" | "changed_tests"
+                );
+                redact_gate_details(item, paths, redact_path, redact_text);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Withhold paths at the report boundary so the same redaction applies to JSON and the exports.
+fn redact_report_paths(report: &mut Report, ctx: &Context, input: &Input) {
+    let mut paths: std::collections::BTreeSet<&str> = ctx
+        .patch
+        .files
+        .iter()
+        .flat_map(|c| [&c.old_path, &c.new_path])
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    // Paths can also appear embedded in diagnostics, commands and citations.
+    paths.extend(ctx.existing.iter().map(|(path, _)| path.as_str()));
+    paths.extend(
+        ctx.plan
+            .paths
+            .iter()
+            .chain(&ctx.plan.protected)
+            .map(String::as_str),
+    );
+    paths.extend(ctx.advanced.review.iter().map(|f| f.path.as_str()));
+    paths.extend(
+        report
+            .gates
+            .iter()
+            .flat_map(|g| g.findings.iter().map(|f| f.path.as_str())),
+    );
+    paths.extend(
+        ctx.patch
+            .files
+            .iter()
+            .filter(|c| c.new_mode.as_deref() == Some("120000"))
+            .filter_map(|c| c.added.first().map(|(_, target)| target.as_str())),
+    );
+    paths.extend([&input.repo, &input.work].into_iter().filter_map(|p| p.to_str()));
+    let mut hidden: Vec<String> = paths
+        .into_iter()
+        .filter(|path| secret_in_path(path))
+        .map(str::to_string)
+        .collect();
+    let components: Vec<_> = hidden
+        .iter()
+        .flat_map(|path| path.split('/'))
+        .filter(|part| secret_in_path(part))
+        .map(str::to_string)
+        .collect();
+    hidden.extend(components);
+    // The recognised token itself, so a derived form (a dotted test identifier without the
+    // extension, a module name) cannot repeat it.
+    let spans: Vec<String> = hidden
+        .iter()
+        .flat_map(|path| {
+            path_secret_spans(path)
+                .into_iter()
+                .flat_map(|span| [span.to_string(), span.replace('/', "."), span.replace('/', "\\")])
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    hidden.extend(spans);
+    // Prefer a full path to one of its components when both match.
+    hidden.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    hidden.dedup();
+    let redact_text = |text: &mut String| {
+        for path in &hidden {
+            if text.contains(path) {
+                *text = text.replace(path, PATH_WITHHELD);
+            }
+        }
+    };
+    let redact_path = |path: &mut String| {
+        if secret_in_path(path) {
+            *path = PATH_WITHHELD.into();
+        } else {
+            redact_text(path);
+        }
+    };
+
+    for g in &mut report.gates {
+        redact_text(&mut g.summary);
+        for f in &mut g.findings {
+            redact_path(&mut f.path);
+            redact_text(&mut f.message);
+            for text in [&mut f.before, &mut f.after].into_iter().flatten() {
+                redact_text(text);
+            }
+        }
+        redact_gate_details(&mut g.details, false, &redact_path, &redact_text);
+    }
+    for command in report.recipe.values_mut() {
+        redact_text(command);
+    }
+    for run in &mut report.runs {
+        redact_text(&mut run.command);
+        redact_path(&mut run.log);
+        for (test, _) in &mut run.tests {
+            redact_text(test);
+        }
+    }
+    for test in &mut report.test_counts.disappeared {
+        redact_text(test);
+    }
+    for api in &mut report.api {
+        redact_path(&mut api.path);
+    }
+    for duplicate in &mut report.duplicates {
+        redact_text(&mut duplicate.added);
+        redact_text(&mut duplicate.existing);
+    }
+    let advanced = &mut report.advanced;
+    for path in &mut advanced.uncovered {
+        redact_text(path);
+    }
+    for difference in &mut advanced.differences {
+        redact_path(&mut difference.module);
+    }
+    if let Some(adequacy) = &mut advanced.adequacy {
+        for mutant in &mut adequacy.mutants {
+            redact_path(&mut mutant.edit.path);
+        }
+    }
+    for f in &mut advanced.review {
+        redact_path(&mut f.path);
+        redact_text(&mut f.evidence);
+    }
+    for text in advanced
+        .sensitive
+        .iter_mut()
+        .chain(&mut advanced.security_validation)
+    {
+        redact_text(text);
+    }
+    if let Some(text) = &mut advanced.review_unreadable {
+        redact_text(text);
+    }
+    for statement in &mut advanced.not_verified {
+        redact_text(&mut statement.text);
+    }
+    redact_text(&mut report.security_assessment);
+}
+
 /// Verifies a patch with every service: registry and review model.
 pub fn verify_full<'r>(
     input: &Input,
@@ -1848,7 +2124,7 @@ pub fn verify_full<'r>(
             },
         }
     };
-    let report = Report {
+    let mut report = Report {
         version: 1,
         verdict,
         elevated_review,
@@ -1876,7 +2152,97 @@ pub fn verify_full<'r>(
         sbom: ctx.sbom.clone(),
         advanced: ctx.advanced.clone(),
     };
+    redact_report_paths(&mut report, &ctx, input);
     ctx.trees.cleanup();
     let _ = Path::new("");
     Ok(report)
+}
+
+#[cfg(test)]
+mod path_secret_tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_in_a_file_name_is_found() {
+        let sendgrid = format!("SG.{}.{}", "aA0-bB1_cC2".repeat(2), "D".repeat(43));
+        for token in [
+            "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB",
+            "glpat-abc012-def345_ghi678-jkl901",
+            "xoxb-1234567890-2345678901",
+            &sendgrid,
+            "AKIA0123456789ABCDEF",
+        ] {
+            assert!(!cerag_classify::scan(token.as_bytes()).secrets.is_empty());
+            assert!(secret_in_path(&format!("tests/test_{token}.py")));
+            assert!(secret_in_path(&format!("fixtures/{token}/input.rs")));
+            assert!(secret_in_path(&format!("docs/{token}-notes.md")));
+        }
+    }
+
+    #[test]
+    fn ordinary_file_names_do_not_match() {
+        for path in [
+            "tests/test_parser.py",
+            "src/github_token_refresh.rs",
+            "src/slack-notifier.ts",
+            "sg.config.json",
+        ] {
+            assert!(!secret_in_path(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn path_scan_bounds_candidate_count_and_size() {
+        let path = format!("{}é{}", "a".repeat(255), "_part".repeat(10_000));
+        let candidates: Vec<_> = path_candidates(&path).collect();
+        assert!(candidates.len() <= MAX_PATH_CANDIDATES);
+        assert!(candidates.iter().all(|c| c.len() <= MAX_PATH_CANDIDATE_BYTES));
+        assert!(!secret_in_path(&path));
+    }
+
+    #[test]
+    fn the_file_name_is_checked_first_in_a_deep_tree() {
+        let token = format!("ghp_{}", &"A1b2C3d4E5".repeat(4)[..36]);
+        assert!(!cerag_classify::scan(token.as_bytes()).secrets.is_empty());
+        let dirs = (0..200)
+            .map(|i| format!("d_{i}_x_y"))
+            .collect::<Vec<_>>()
+            .join("/");
+        let path = format!("{dirs}/test_{token}.py");
+        assert_eq!(
+            path_candidates(&path).next(),
+            Some(format!("test_{token}.py").as_str())
+        );
+        assert!(
+            secret_in_path(&path),
+            "a token in the file name of a deep path is found"
+        );
+    }
+
+    #[test]
+    fn a_long_label_is_not_clipped_into_a_credential_shape() {
+        // A 300-byte component is skipped whole; no prefix of it is scanned.
+        let label = format!("{}{}", "AKIA", "Q".repeat(296));
+        assert!(!secret_in_path(&format!("fixtures/{label}")));
+    }
+
+    #[test]
+    fn many_underscores_in_a_file_name_cannot_hide_a_token() {
+        let token = format!("ghp_{}", &"A1b2C3d4E5".repeat(4)[..36]);
+        let path = format!("src/{}{token}.py", "x_".repeat(100));
+        assert!(path.rsplit('/').next().unwrap().len() <= 255);
+        assert!(secret_in_path(&path));
+    }
+
+    #[test]
+    fn detection_and_redaction_share_one_view_of_the_path() {
+        let token = format!("ghp_{}", &"A1b2C3d4E5".repeat(4)[..36]);
+        // A leading byte-order mark: the span is cut from the same text the classifier saw.
+        let path = format!("\u{FEFF}test_{token}.py");
+        assert_eq!(path_secret_spans(&path), vec![token.as_str()]);
+        let id = format!("test_ok (test_{token}.Evil.test_ok) ... ok");
+        assert!(!withhold_path_secrets(&id, &[path]).contains(&token));
+        // A provider's documented example is skipped by value, without inventing a match.
+        assert!(!secret_in_path("fixtures/AKIAIOSFODNN7EXAMPLE.json"));
+    }
 }

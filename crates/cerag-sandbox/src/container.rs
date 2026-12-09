@@ -721,18 +721,19 @@ impl Sandbox for ContainerSandbox {
         let mut alerts = self.canary_alerts(&raw);
         let mut egress_denied = 0;
         if let Some((p, _)) = &self.parts.proxy {
-            alerts.extend(p.take_alerts());
-            let d = p.counts().denied;
+            let (taken, d) = p.take_alerts_and_denied();
+            alerts.extend(taken);
             egress_denied = d - self.denied_seen;
             self.denied_seen = d;
         }
         let [o, e] = out;
+        let canary = self.canary_token();
         Ok(ExecResult {
             code,
             signal: None,
             killed,
-            stdout: o.finish(),
-            stderr: e.finish(),
+            stdout: o.finish(canary),
+            stderr: e.finish(canary),
             wall_ms: elapsed.as_millis() as u64,
             alerts,
             egress_denied,

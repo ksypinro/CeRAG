@@ -16,6 +16,7 @@ Gold answers by class:
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -82,6 +83,12 @@ class TaskRecord:
             raise TaskRecordError(f"unknown task class: {cls_}")
         if not _SHA.match(data["base_commit"]):
             raise TaskRecordError(f"base_commit is not a full commit SHA: {data['base_commit']}")
+        minutes = data.get("human_minutes")
+        if minutes is not None and (
+            isinstance(minutes, bool) or not isinstance(minutes, (int, float))
+            or not 0 < minutes < math.inf
+        ):
+            raise TaskRecordError("human_minutes must be a finite positive number")
         gold = []
         for g in data.get("gold_context", []):
             if g["start_line"] < 1 or g["end_line"] < g["start_line"]:
@@ -108,7 +115,7 @@ class TaskRecord:
             gold_affected=tuple(data.get("gold_affected", [])), rubric=tuple(data.get("rubric", [])),
             tests=tests, environment=env, strata=dict(data.get("strata", {})),
             canary=data.get("canary"), created_from=dict(data.get("created_from", {})),
-            human_minutes=data.get("human_minutes"),
+            human_minutes=minutes,
         )
 
     @classmethod

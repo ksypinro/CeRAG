@@ -92,6 +92,12 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
     trace = Trace(task_id=task.id, profile=profile.name, harness=harness, seed=seed)
     row: dict[str, Any] = {"task_id": task.id, "class": task.task_class, "profile": profile.name,
                            "harness": harness, "seed": seed, "strata": task.strata, **spec.extra_row}
+    client = getattr(adapter, "client", None)
+    model = getattr(client, "model", None) or getattr(adapter, "model", None)
+    if model:
+        row["model"] = model
+    if task.human_minutes is not None:
+        row["human_minutes"] = task.human_minutes
     tag = f"{task.id}.{profile.name}.{harness}.s{seed}"
     if spec.record:
         trace.bundle = Bundle(spec.out_dir / "bundles" / tag, tag=tag)
@@ -100,11 +106,10 @@ def run_one(spec: RunSpec, ws: _Workspaces, task: TaskRecord, profile: Profile, 
         workspace = ws.fresh(task, f"{profile.name}.{harness}.s{seed}") if task.task_class == "T6" \
             else ws.shared(task)
         if trace.bundle is not None:
-            client = getattr(adapter, "client", None)
             trace.bundle.write_manifest(
                 tag=tag, task=task.to_dict(), gold_files=sorted(task.gold_files), profile=profile.name,
                 harness=harness, seed=seed, trace_id=trace.trace_id, workspace=str(Path(workspace).resolve()),
-                model=getattr(client, "model", None) or getattr(adapter, "model", None),
+                model=model,
                 cerag=_cerag_info() if profile.cerag else None, **spec.manifest)
         with attribute(repo=getattr(task, "repo", None), task_class=task.task_class, task_id=tag):
             adapter.run(task, profile, workspace, trace)

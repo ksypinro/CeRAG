@@ -44,13 +44,18 @@ pub fn hazard(c: char, offset: usize) -> Option<UnicodeKind> {
         | 0x1160
         | 0x17B4
         | 0x17B5
-        | 0x180B..=0x180E
+        | 0x180B..=0x180F
         | 0x2061..=0x2064
         | 0x206A..=0x206F
         | 0x3164
         | 0xFFA0
         | 0xFE00..=0xFE0F
         | 0x1D173..=0x1D17A
+        // Format controls that render with no glyph (BP-49 adaptive search, C-06): interlinear
+        // annotation, Egyptian hieroglyph format controls and shorthand format controls.
+        | 0xFFF9..=0xFFFB
+        | 0x13430..=0x1343F
+        | 0x1BCA0..=0x1BCA3
         | 0xE0100..=0xE01EF => Some(UnicodeKind::Invisible),
         _ => None,
     }
@@ -98,4 +103,18 @@ pub fn mixed_script(ident: &str) -> Option<(usize, char)> {
 /// How a hazardous character is shown in tool output: `⟦U+202E⟧`.
 pub fn visible(c: char) -> String {
     format!("\u{27E6}U+{:04X}\u{27E7}", c as u32)
+}
+
+#[cfg(test)]
+mod bp49_tests {
+    use super::*;
+
+    #[test]
+    fn glyphless_format_controls_found_by_the_adaptive_search_are_hazards() {
+        for c in [0x180F, 0xFFF9, 0xFFFA, 0xFFFB, 0x13430, 0x1343F, 0x1BCA0, 0x1BCA3] {
+            let ch = char::from_u32(c).unwrap();
+            assert_eq!(hazard(ch, 1), Some(UnicodeKind::Invisible), "U+{c:04X}");
+        }
+        assert_eq!(hazard('a', 1), None);
+    }
 }
