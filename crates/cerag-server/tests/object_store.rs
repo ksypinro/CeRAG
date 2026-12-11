@@ -104,6 +104,7 @@ fn an_index_is_built_into_object_storage_and_restored_into_a_fresh_environment()
     drop(store);
 
     // Restore drill: a fresh catalogue, an empty cache, the same object storage and KMS.
+    let restore_started = std::time::Instant::now();
     let fresh_dir = tempfile::tempdir().unwrap();
     let restored = Catalog::open(&fresh_dir.path().join("catalog.sqlite")).unwrap();
     let dump: Dump = serde_json::from_slice(&std::fs::read(&dump_path).unwrap()).unwrap();
@@ -122,6 +123,28 @@ fn an_index_is_built_into_object_storage_and_restored_into_a_fresh_environment()
     assert!(
         store2.inner().stats.misses.load(Ordering::Relaxed) > 0,
         "read from object storage"
+    );
+    eprintln!(
+        "catalogue restore through first verified read: {:?}",
+        restore_started.elapsed()
+    );
+
+    // Rebuild into a separate empty segment store so the test must read Git and recreate segments.
+    let rebuild_started = std::time::Instant::now();
+    let rebuilt = Catalog::in_memory().unwrap();
+    let empty_store = cerag_cas::MemoryStore::default();
+    let rebuilt_head =
+        ingest_into(&r, &empty_store, &rebuilt, &opts("github.com/acme/shop", "HEAD")).unwrap();
+    assert_eq!(rebuilt_head.generation.commit, second.generation.commit);
+    let rebuilt_files: Vec<_> = manifest::files(&empty_store, &rebuilt_head.generation.root().unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|(path, record)| (path, record.blob_oid))
+        .collect();
+    assert_eq!(rebuilt_files, before);
+    eprintln!(
+        "Git rebuild through manifest verification: {:?}",
+        rebuild_started.elapsed()
     );
     // Rollback in the restored catalogue is a pointer move to the first generation.
     let t = std::time::Instant::now();

@@ -3,6 +3,9 @@
 Detect when the index is behind, recover from a bad release in minutes, and upgrade extractors and
 models without downtime.
 
+See the [BP-50 local drills runbook](operational-drills.md) for the rehearsal commands, measurements,
+and recovery checks.
+
 Code:
 - `crates/cerag-catalog/src/{freshness,canary,sample,migrate}.rs`: watermarks, canaries and shadow
   reads, the audit sampler, rollback and migrations. They work on any catalogue (SQLite or Postgres)

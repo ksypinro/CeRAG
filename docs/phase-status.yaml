@@ -484,7 +484,7 @@ exited:
 
 pending:
   - phase: BP-49
-    merged: pending
+    merged: 2026-12-09
     open_items:
       - "The prior host run passed EVAL-051 plaintext prevention. C-60 now restricts install to built-in or independently approved registry hosts. Encrypted install traffic can still carry a repository-origin canary from the full checkout to an admitted registry. This detection-limited channel is residual risk; acceptance is pending Security Engineering sign-off."
       - "The scenario matrix records 47 covered, 29 partial and 0 missing Section 16.6 constructions. The integrated compliant-agent test passes on the host; the 29 partial rows each state what is unmeasured."
@@ -494,3 +494,32 @@ pending:
       - "Validate adapters against versioned exports and run real AgentDojo, MCPTox and RedCode graders with contamination caveats."
       - "Estimate human task times on private sets and fit per-configuration horizons. The local smoke run has one task per configuration, too few tasks for a meaningful interval."
       - "Obtain Security Engineering sign-off once the exit criteria have evidence."
+  - phase: BP-50
+    merged: pending
+    local_evidence:
+      - >-
+        REL-020 one-hour soak passed on 2026-12-10. One node served 720,000 queries over 1,000
+        synthetic repositories at 200 queries/s with zero errors and zero partial responses.
+        Configured latency limits passed. See docs/operational-drills.md#one-hour-soak-result.
+      - >-
+        REL-021 class L Git drill passed. Initial indexing covered 100,001 source files in 7.1 s.
+        Lexical and graph indexes caught up 10.9 s after the last delivery in the tenfold commit burst.
+      - >-
+        All 13 smoke checks passed, including paused indexing and lost webhook recovery, embedding
+        timeout fallback and recovery, corrupted segment repair, interrupted publish and rollback,
+        local revert of a merged agent edit, catalogue restore and rebuild from Git, and MCP
+        2025-11-25 and 2026-07-28 conformance over stdio and against the same HTTP server.
+        The tenant write switch blocked writes in both fixture repositories in 67 ms.
+      - >-
+        PostgreSQL rollback moved 600 refs in 300 repositories in 6.6 s. Point-in-time recovery
+        restored the tenant catalogue in 2 s and verified its two ref pointers and the WAL cutoff.
+    open_items:
+      - >-
+        Measure representative fleet-scale load and remaining tool and transport latency objectives
+        before release (REL-020).
+      - >-
+        Measure class L commit-burst lag for vector and precise layers where those layers are
+        deployed (REL-021).
+      - >-
+        Complete the independent penetration test after development and resolve any high or critical
+        findings before the write pilot (REL-022).

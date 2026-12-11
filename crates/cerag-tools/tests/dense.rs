@@ -146,6 +146,75 @@ fn has_vector(v: &Value) -> bool {
 }
 
 #[test]
+fn embedding_timeout_reports_lexical_degradation_and_recovers() {
+    use cerag_models::{EmbedRequest, EmbedResponse, ModelError, ModelInfo};
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    struct Provider {
+        local: HashEmbedder,
+        stalled: AtomicBool,
+    }
+
+    impl EmbeddingProvider for Provider {
+        fn info(&self) -> &ModelInfo {
+            self.local.info()
+        }
+
+        fn embed(&self, req: &EmbedRequest, key: Option<&str>) -> Result<EmbedResponse, ModelError> {
+            if self.stalled.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(100));
+                return Err(ModelError::Transport("drill embedding timeout".into()));
+            }
+            self.local.embed(req, key)
+        }
+    }
+
+    let mut e = env();
+    let provider = Arc::new(Provider {
+        local: HashEmbedder::new(256),
+        stalled: AtomicBool::new(true),
+    });
+    e.engine.embedders = vec![provider.clone()];
+    let query = json!({"query": "apply tax to invoice lines"});
+    let t = Instant::now();
+    let degraded = ok(&e.engine, "search", query.clone());
+    eprintln!("lexical response after provider timeout: {:?}", t.elapsed());
+    assert!(
+        degraded
+            .notes
+            .iter()
+            .any(|note| note.contains("drill embedding timeout")),
+        "{:?}",
+        degraded.notes
+    );
+    assert!(files(&degraded).iter().any(|p| p == "src/billing/invoice.py"));
+    assert!(
+        degraded
+            .results
+            .iter()
+            .all(|hit| hit.reason.as_deref().is_none_or(|r| !r.contains("dense")))
+    );
+
+    provider.stalled.store(false, Ordering::Relaxed);
+    let t = Instant::now();
+    let recovered = ok(&e.engine, "search", query);
+    eprintln!("dense response after provider recovery: {:?}", t.elapsed());
+    assert!(
+        recovered
+            .notes
+            .iter()
+            .all(|note| !note.contains("dense retrieval did not run"))
+    );
+    assert!(
+        recovered
+            .results
+            .iter()
+            .any(|hit| hit.reason.as_deref().is_some_and(|r| r.contains("dense")))
+    );
+}
+
+#[test]
 fn concept_queries_run_dense_retrieval_and_exact_ones_never_call_a_model() {
     let env = env();
     let e = &env.engine;

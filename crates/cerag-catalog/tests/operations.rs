@@ -147,6 +147,8 @@ fn the_audit_sampler_finds_corruption() {
         .find(|(n, _)| n == FACTS_SEGMENT)
         .unwrap()
         .1;
+    let known_good = store.get_raw(key).unwrap().unwrap();
+    let corrupted_at = std::time::Instant::now();
     store.tamper(key, store.get_raw(&other).unwrap().unwrap());
     let a = sample::audit(&r, &store, &g, 10, 1, &iso).unwrap();
     assert_eq!(a.mismatches.len(), 1, "{a:?}");
@@ -157,6 +159,16 @@ fn the_audit_sampler_finds_corruption() {
             a.mismatches[0].problem.as_str()
         ),
         (path, "facts", "differs")
+    );
+    eprintln!("corrupted facts detected after {:?}", corrupted_at.elapsed());
+
+    // Rehearse restoring the affected object from a known-good copy and checking the same sample.
+    let repair_started = std::time::Instant::now();
+    store.tamper(key, known_good);
+    assert!(sample::audit(&r, &store, &g, 10, 1, &iso).unwrap().clean());
+    eprintln!(
+        "restored facts passed the audit after {:?}",
+        repair_started.elapsed()
     );
 }
 
