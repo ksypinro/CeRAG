@@ -162,10 +162,15 @@ fn duplicates_reordering_and_gaps_are_harmless() {
     assert_eq!(e.pipeline.stats.indexed.load(Ordering::Relaxed), 0);
     assert_eq!(e.head_commit("HEAD"), None);
     // Reconciliation catches the lost webhook.
+    let detected_at = std::time::Instant::now();
     let queued = e.pipeline.reconcile(&e.name).unwrap();
     assert!(queued >= 1);
     e.drain();
     assert_eq!(e.head_commit("HEAD").as_deref(), Some(commits[4].as_str()));
+    eprintln!(
+        "lost webhook recovered in {:?} from reconciliation start",
+        detected_at.elapsed()
+    );
     assert_eq!(e.gateway.stats.duplicates.load(Ordering::Relaxed), 1);
     // A second reconciliation finds nothing to do.
     assert_eq!(e.pipeline.reconcile(&e.name).unwrap(), 0);

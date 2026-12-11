@@ -10,6 +10,28 @@ struct Fixture {
     home: PathBuf,
 }
 
+fn git(repo: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim_end().into()
+}
+
 impl Fixture {
     fn new() -> Self {
         Self::with_codeowners(None)
@@ -20,34 +42,14 @@ impl Fixture {
         let repo = root.path().join("repo");
         let home = root.path().join("cerag");
         std::fs::create_dir(&repo).unwrap();
-        let git = |args: &[&str]| {
-            let out = Command::new("git")
-                .args([
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
-                .args(args)
-                .current_dir(&repo)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
-        git(&["init", "-q"]);
+        git(&repo, &["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("hello.txt"), "before\n").unwrap();
-        git(&["add", "hello.txt"]);
+        git(&repo, &["add", "hello.txt"]);
         if let Some(codeowners) = codeowners {
             std::fs::write(repo.join("CODEOWNERS"), codeowners).unwrap();
-            git(&["add", "CODEOWNERS"]);
+            git(&repo, &["add", "CODEOWNERS"]);
         }
-        git(&["commit", "-qm", "base"]);
+        git(&repo, &["commit", "-qm", "base"]);
         Self { root, repo, home }
     }
 
@@ -909,25 +911,80 @@ fn c45_code_owner_review_and_the_write_switch() {
 #[test]
 fn kill_switch_is_observed_by_an_admitted_run_in_under_a_minute() {
     let fixture = Fixture::new();
+    let mut other = Fixture::new();
+    other.home = fixture.home.clone();
     fixture.start("stopped", "external");
     fixture.action("stopped", json!({"op":"plan","args":{"paths":["hello.txt"]}}));
+    other.start("also-stopped", "external");
+    other.action(
+        "also-stopped",
+        json!({"op":"plan","args":{"paths":["hello.txt"]}}),
+    );
     let policy = fixture.home.join("policy");
     std::fs::create_dir_all(&policy).unwrap();
     let began = std::time::Instant::now();
-    std::fs::write(
-        policy.join("write-disabled.json"),
-        json!({"repositories":{"local":[fixture.repo.canonicalize().unwrap()]}}).to_string(),
-    )
-    .unwrap();
+    let staged = policy.join("write-disabled.new");
+    std::fs::write(&staged, r#"{"tenants":["local"]}"#).unwrap();
+    std::fs::rename(staged, policy.join("write-disabled.json")).unwrap();
     fixture.cerag(&["write", "edit", EDIT, "--run", "stopped"], false);
+    other.cerag(&["write", "edit", EDIT, "--run", "also-stopped"], false);
     let elapsed = began.elapsed();
-    eprintln!("managed write admission denied after {} ms", elapsed.as_millis());
+    eprintln!(
+        "tenant write admission denied in both repositories after {} ms",
+        elapsed.as_millis()
+    );
     assert!(elapsed.as_secs() < 60);
     let decision = fixture.cerag(&["run", "show", "stopped", "policy_decision"], true);
+    assert_eq!(decision["denied_by"], json!(["write-disabled"]));
+    let decision = other.cerag(&["run", "show", "also-stopped", "policy_decision"], true);
     assert_eq!(decision["denied_by"], json!(["write-disabled"]));
     let opened = fixture.cerag(
         &["run", "call", "stopped", "open", r#"{"path":"hello.txt"}"#],
         true,
     );
     assert!(opened["text"].as_str().unwrap().contains("before"));
+}
+
+#[test]
+fn a_merged_agent_checkpoint_can_be_reverted_locally() {
+    use cerag_agent::record::{Entry, Journal};
+
+    let f = Fixture::new();
+    let base_tree = git(&f.repo, &["rev-parse", "HEAD^{tree}"]);
+    f.start("revert", "external");
+    f.action("revert", json!({"op":"plan","args":{"paths":["hello.txt"]}}));
+    f.cerag(&["write", "edit", EDIT, "--run", "revert"], true);
+    let journal = Journal::open(&f.home.join("runs/revert")).unwrap();
+    let patch = journal
+        .entries()
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Checkpoint { patch, .. } => Some(patch),
+            _ => None,
+        })
+        .expect("managed edit checkpoint");
+    let saved = f.root.path().join("agent.patch");
+    std::fs::write(&saved, journal.load(patch).unwrap()).unwrap();
+
+    // A human-role Git merge in the disposable repository stands in for code-host approval.
+    git(&f.repo, &["checkout", "-qb", "agent-draft"]);
+    git(&f.repo, &["apply", path(&saved)]);
+    git(&f.repo, &["commit", "-qam", "Apply managed edit"]);
+    git(&f.repo, &["checkout", "-q", "main"]);
+    git(
+        &f.repo,
+        &["merge", "--no-ff", "-qm", "Merge reviewed change", "agent-draft"],
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("hello.txt")).unwrap(),
+        "after\n"
+    );
+    let started = std::time::Instant::now();
+    git(&f.repo, &["revert", "--no-edit", "-m", "1", "HEAD"]);
+    assert_eq!(git(&f.repo, &["rev-parse", "HEAD^{tree}"]), base_tree);
+    eprintln!(
+        "merged agent edit reverted and original tree verified in {:?}",
+        started.elapsed()
+    );
 }

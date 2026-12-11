@@ -14,8 +14,9 @@ use cerag_server::bus::MemoryBus;
 use cerag_server::gateway::Gateway;
 use cerag_server::ops::{CANARY, MemoryAlarms, POISON};
 use cerag_server::pipeline::{MemoryNotifier, Pipeline, PipelineOptions, Priority, Work};
-use fakehost::{FakeHost, HostRepo, push_payload, signed, write};
+use fakehost::{FakeHost, HostRepo, git, push_payload, signed, write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const SECRET: &str = "webhook-secret";
@@ -26,18 +27,13 @@ struct Env {
     repo: HostRepo,
     catalog: Arc<Catalog>,
     alarms: Arc<MemoryAlarms>,
-    pipeline: Pipeline<cerag_cas::MemoryStore>,
+    pipeline: Arc<Pipeline<cerag_cas::MemoryStore>>,
     gateway: Arc<Gateway>,
     name: RepoName,
 }
 
 fn env(tweak: impl FnOnce(&mut PipelineOptions)) -> Env {
-    let dir = tempfile::tempdir().unwrap();
-    let host = FakeHost::start(dir.path());
-    let repo = host.repo(
-        dir.path(),
-        "acme",
-        "shop",
+    env_with_files(
         &[
             (
                 "app/checkout.py",
@@ -45,7 +41,14 @@ fn env(tweak: impl FnOnce(&mut PipelineOptions)) -> Env {
             ),
             ("app/util.py", "def helper():\n    return 1\n"),
         ],
-    );
+        tweak,
+    )
+}
+
+fn env_with_files(files: &[(&str, &str)], tweak: impl FnOnce(&mut PipelineOptions)) -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let host = FakeHost::start(dir.path());
+    let repo = host.repo(dir.path(), "acme", "shop", files);
     let mut cfg = GitHubConfig::github_com(GitHubAuth::Token("t".into()));
     cfg.api = host.api.clone();
     cfg.webhook_secret = Some(SECRET.into());
@@ -74,7 +77,7 @@ fn env(tweak: impl FnOnce(&mut PipelineOptions)) -> Env {
         repo,
         catalog,
         alarms,
-        pipeline,
+        pipeline: Arc::new(pipeline),
         gateway,
         name: RepoName::new("github.com", "acme", "shop"),
     }
@@ -85,13 +88,17 @@ impl Env {
         let before = self.repo.rev("main");
         write(&self.repo.work, path, body);
         let after = self.repo.commit_and_push("main", id);
-        let payload = push_payload("acme", "shop", "main", &before, &after);
+        self.deliver(id, &before, &after);
+        after
+    }
+
+    fn deliver(&self, id: &str, before: &str, after: &str) {
+        let payload = push_payload("acme", "shop", "main", before, after);
         let bytes = serde_json::to_vec(&payload).unwrap();
         let (s, j) = self
             .gateway
             .receive("github.com", &signed(SECRET, "push", id, &bytes), &bytes);
         assert_eq!(s.as_u16(), 202, "{j}");
-        after
     }
 
     fn drain(&self) {
@@ -227,6 +234,7 @@ fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recover
     );
 
     // Resume: the deferred work runs, the ref catches up, and a recovery is reported.
+    let resumed = Instant::now();
     assert!(e.pipeline.resume("github.com/acme/shop").unwrap());
     let deadline = Instant::now() + Duration::from_secs(60);
     while e.head().as_deref() != Some(second.as_str()) {
@@ -245,11 +253,134 @@ fn a_paused_repository_raises_freshness_alarms_within_the_thresholds_and_recover
     }
     let t = e.pipeline.check_freshness(std::slice::from_ref(&e.name));
     assert!(t.iter().any(|t| t.to == Freshness::Fresh && !t.is_alarm()));
+    eprintln!(
+        "published the new head and emitted recovery after {:?}",
+        resumed.elapsed()
+    );
     let kinds = e.kinds();
     assert!(
         kinds.contains(&("freshness".into(), false)) && kinds.contains(&("freshness".into(), true)),
         "{kinds:?}"
     );
+}
+
+#[test]
+#[ignore = "BP-50 large repository drill; defaults to the small fixture"]
+fn a_git_monorepo_catches_up_after_a_tenfold_commit_burst() {
+    // The lower edge of class L (NFR-020). The small fixture exercises the same code path.
+    let (count, timeout) = if std::env::var("CERAG_BP50_CLASS_L").as_deref() == Ok("1") {
+        (100_001, Duration::from_secs(1_200))
+    } else {
+        (200, Duration::from_secs(120))
+    };
+    let files: Vec<_> = (0..count)
+        .map(|i| format!("project{}/src/module{i}.py", i % 10))
+        .collect();
+    let bodies: Vec<_> = (0..256).map(|value| format!("value = {value}\n")).collect();
+    let mut input: Vec<_> = files
+        .iter()
+        .enumerate()
+        .map(|(i, path)| (path.as_str(), bodies[i % bodies.len()].as_str()))
+        .collect();
+    let projects: Vec<_> = (0..10).map(|i| format!("project{i}/pyproject.toml")).collect();
+    input.extend(
+        projects
+            .iter()
+            .map(|path| (path.as_str(), "[project]\nname = 'fixture'\n")),
+    );
+    let e = env_with_files(&input, |opts| opts.coalesce = Duration::from_secs(2));
+    let c0 = e.repo.rev("main");
+
+    // Transfer the prepared objects once, then replay independent ref updates and deliveries on
+    // schedule. This keeps Git commit creation and packing out of the delivery-rate measurement.
+    let mut commits = vec![c0.clone()];
+    for (i, path) in files.iter().take(10).enumerate() {
+        write(&e.repo.work, path, &format!("value = {}\n", 1000 + i));
+        git(&e.repo.work, &["add", path]);
+        git(&e.repo.work, &["commit", "-qm", &format!("burst {i}")]);
+        commits.push(git(&e.repo.work, &["rev-parse", "HEAD"]));
+    }
+    git(
+        &e.repo.work,
+        &["push", "-q", "origin", "HEAD:refs/heads/prepared"],
+    );
+    git(&e.repo.bare, &["update-ref", "-d", "refs/heads/prepared"]);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let workers = e.pipeline.run(stop.clone());
+    let init = Instant::now();
+    e.deliver("initial", &"0".repeat(40), &c0);
+    while e.head().as_deref() != Some(&c0) {
+        assert!(init.elapsed() < timeout, "initial index timed out");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let state = e
+        .catalog
+        .resolve("github.com/acme/shop", "HEAD")
+        .unwrap()
+        .unwrap();
+    let initial = e.catalog.generation(&state.generation).unwrap().unwrap();
+    assert_eq!(initial.stats.files, (count + projects.len()) as u64);
+    eprintln!(
+        "initial index from Git: {count} source files in {:?}",
+        init.elapsed()
+    );
+
+    // A fixture baseline of one commit per 10 s. Deliver a commit each second for ten slots.
+    let start = Instant::now();
+    for (i, pair) in commits.windows(2).enumerate() {
+        let due = start + Duration::from_secs(i as u64);
+        if let Some(sleep) = due.checked_duration_since(Instant::now()) {
+            std::thread::sleep(sleep);
+        }
+        git(
+            &e.repo.bare,
+            &["update-ref", "refs/heads/main", &pair[1], &pair[0]],
+        );
+        e.deliver(&format!("burst-{i}"), &pair[0], &pair[1]);
+        assert!(due.elapsed() < Duration::from_secs(1), "missed delivery slot {i}");
+    }
+    eprintln!(
+        "delivered 10 commits in {:?} at 1 s intervals (baseline 10 s)",
+        start.elapsed()
+    );
+    let after_delivery = Instant::now();
+    let final_commit = commits.last().unwrap();
+    let mut measured = std::collections::BTreeMap::new();
+    let marks = loop {
+        let marks = e.pipeline.watermarks(&e.name).unwrap();
+        let head = marks.iter().find(|m| m.ref_name == "HEAD").unwrap();
+        for layer in &head.layers {
+            if layer.commit.as_ref() == Some(final_commit) {
+                measured
+                    .entry(layer.layer.clone())
+                    .or_insert_with(|| after_delivery.elapsed());
+            }
+        }
+        if measured.contains_key("lexical") && measured.contains_key("graph") {
+            assert_eq!(head.lag_commits, Some(0));
+            break marks;
+        }
+        assert!(
+            after_delivery.elapsed() < timeout,
+            "burst did not catch up: {head:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    stop.store(true, Ordering::Relaxed);
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    let head = marks.iter().find(|m| m.ref_name == "HEAD").unwrap();
+    for layer in &head.layers {
+        match measured.get(&layer.layer) {
+            Some(lag) => eprintln!(
+                "{}: final commit published {lag:?} after last delivery",
+                layer.layer
+            ),
+            None => eprintln!("{}: final commit unavailable in this fixture", layer.layer),
+        }
+    }
 }
 
 #[test]

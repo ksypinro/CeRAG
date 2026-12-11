@@ -53,6 +53,15 @@ fn pg_publish_and_resolve() {
     c.purge().unwrap();
 }
 
+/// Leave a representative tenant in the disposable BP-50 database for the WAL restore drill.
+#[test]
+#[ignore = "BP-50 runner drops the disposable database after recovery"]
+fn seed_bp50_recovery_catalogue() {
+    let c = fresh("bp50-recovery").expect("BP-50 requires its disposable Postgres instance");
+    conformance::publish_and_resolve(&c);
+    eprintln!("BP-50 recovery schema: {}", c.schema());
+}
+
 #[test]
 fn pg_rollback_is_a_pointer_move_under_a_second() {
     let Some(c) = fresh("rollback") else { return };

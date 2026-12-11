@@ -1213,14 +1213,26 @@ fn a_synthetic_fleet_serves_a_mixed_load() {
 #[test]
 #[ignore = "load test: run in release"]
 fn load_one_node_twice_the_peak_over_1000_repositories() {
+    twice_peak(20.0);
+}
+
+/// BP-50's sustained drill uses the same workload and runs against the same synthetic fleet.
+#[test]
+#[ignore = "one-hour BP-50 load drill"]
+fn sustain_twice_peak_for_one_hour() {
+    twice_peak(3_600.0);
+}
+
+fn twice_peak(seconds: f64) {
     let t = Instant::now();
     let (store, catalog, repos) = synthetic_fleet(1_000);
     eprintln!("fleet of 1,000 built in {:?}", t.elapsed());
     let f = fleet(catalog, store, 1, 1, None);
     // Warm: the cold first queries are measured separately.
     drive(&f.federation, &repos, 2_000.0, 1.0, 32);
-    let mut l = drive(&f.federation, &repos, 200.0, 20.0, 64);
+    let mut l = drive(&f.federation, &repos, 200.0, seconds, 64);
     let q = report(&mut l);
+    assert_eq!(l.sent, (200.0 * seconds) as u64);
     let qps = l.sent as f64 / l.secs;
     assert!(qps >= 190.0, "{qps}");
     assert_eq!(l.errors + l.partial, 0);

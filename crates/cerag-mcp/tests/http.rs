@@ -70,17 +70,20 @@ fn meta() -> Value {
 }
 
 /// One HTTP/1.0 exchange: (status, body). The connection closes after the response.
-async fn post(port: u16, host: &str, body: &Value) -> (u16, String) {
+async fn post(port: u16, host: &str, version: &str, body: &Value) -> (u16, String) {
     let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     // 2026-07-28 mirrors the method, and a tool call's name, in headers for routing.
-    let mut routing = format!("Mcp-Method: {}\r\n", body["method"].as_str().unwrap());
-    if let Some(name) = body["params"]["name"].as_str() {
-        routing.push_str(&format!("Mcp-Name: {name}\r\n"));
+    let mut routing = String::new();
+    if version == "2026-07-28" {
+        routing = format!("Mcp-Method: {}\r\n", body["method"].as_str().unwrap());
+        if let Some(name) = body["params"]["name"].as_str() {
+            routing.push_str(&format!("Mcp-Name: {name}\r\n"));
+        }
     }
     let body = serde_json::to_vec(body).unwrap();
     let head = format!(
         "POST /mcp HTTP/1.0\r\nHost: {host}\r\nContent-Type: application/json\r\n\
-         Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\n\
+         Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: {version}\r\n\
          {routing}Content-Length: {}\r\n\r\n",
         body.len()
     );
@@ -122,7 +125,7 @@ fn message(body: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn tools_are_served_statelessly_over_http() {
+async fn both_revisions_use_the_same_stateless_http_server() {
     let (_tmp, api) = api();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -133,10 +136,40 @@ async fn tools_are_served_statelessly_over_http() {
     }));
     let host = format!("127.0.0.1:{port}");
 
+    let (status, body) = post(
+        port,
+        &host,
+        "2025-11-25",
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": {"name": "legacy-drill", "version": "1"}
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(message(&body)["result"]["protocolVersion"], "2025-11-25");
+    let (status, body) = post(
+        port,
+        &host,
+        "2025-11-25",
+        &json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "cerag_symbol", "arguments": {"name": "handle_request"}
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let legacy = message(&body);
+    assert_eq!(legacy["result"]["isError"], false, "{legacy}");
+
     // Each request stands alone: no initialize, no session (TOOL-041).
     let (status, body) = post(
         port,
         &host,
+        "2026-07-28",
         &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": meta()}}),
     )
     .await;
@@ -153,6 +186,7 @@ async fn tools_are_served_statelessly_over_http() {
     let (status, body) = post(
         port,
         &host,
+        "2026-07-28",
         &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
             "_meta": meta(), "name": "cerag_symbol", "arguments": {"name": "handle_request"}}}),
     )
@@ -160,6 +194,10 @@ async fn tools_are_served_statelessly_over_http() {
     assert_eq!(status, 200, "{body}");
     let call = message(&body);
     assert_eq!(call["result"]["isError"], false, "{call}");
+    assert_eq!(
+        legacy["result"]["structuredContent"]["results"][0]["citation"],
+        call["result"]["structuredContent"]["results"][0]["citation"]
+    );
     assert!(
         call["result"]["structuredContent"]["results"][0]["citation"]
             .as_str()
@@ -172,6 +210,7 @@ async fn tools_are_served_statelessly_over_http() {
     let (status, _) = post(
         port,
         "attacker.example:80",
+        "2026-07-28",
         &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"_meta": meta()}}),
     )
     .await;
