@@ -1,0 +1,21 @@
+{
+  "registered_at": null,
+  "stage": "4->5",
+  "control": "human pull requests in the same repositories and task categories, over the same weeks",
+  "targets": {
+    "min_agent_prs": 30,
+    "min_human_prs": 30,
+    "accepted_change_min": 0.5,
+    "retention_30_margin": 0.1,
+    "retention_90_margin": 0.15,
+    "revert_margin": 0.02,
+    "review_minutes_ratio_max": 1.5,
+    "comments_ratio_max": 1.5,
+    "rounds_ratio_max": 1.5,
+    "first_pass_ci_min": 0.6,
+    "cost_per_accepted_max_usd": 50
+  },
+  "alarm": {"rising_weeks": 3, "margin": 0.25},
+  "approvals": {"engineering_security": null},
+  "external_references": []
+}

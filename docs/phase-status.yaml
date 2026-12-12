@@ -495,7 +495,7 @@ pending:
       - "Estimate human task times on private sets and fit per-configuration horizons. The local smoke run has one task per configuration, too few tasks for a meaningful interval."
       - "Obtain Security Engineering sign-off once the exit criteria have evidence."
   - phase: BP-50
-    merged: pending
+    merged: 2026-12-11
     local_evidence:
       - >-
         REL-020 one-hour soak passed on 2026-12-10. One node served 720,000 queries over 1,000
@@ -523,3 +523,34 @@ pending:
       - >-
         Complete the independent penetration test after development and resolve any high or critical
         findings before the write pilot (REL-022).
+  - phase: BP-51
+    merged: pending
+    local_evidence:
+      - >-
+        The proposer enforces the write pilot before pushing: the owners' recorded opt-in (REL-052),
+        allow-listed task categories (REL-005), and open agent drafts per repository and per
+        requested reviewer (REL-005, REL-030). The fake-host exercise and a scripted GitHub listing
+        test cover every refusal.
+      - >-
+        python -m cerag_eval outcomes computes accepted change, retention at 30 and 90 days from
+        authorship records, reverts, guardrails, the review-activity alarm and reason codes against
+        human pull requests in the same strata, and evaluates the stage 4 to 5 gate against a
+        pre-registered plan. A dated synthetic repository checks every measure.
+      - >-
+        Write-pilot guide, pre-registered analysis plan, review workflow, incident runbooks,
+        transparency notice and GA readiness are written. Spending was $0.
+    open_items:
+      - >-
+        Run the write pilot after development on opted-in repositories, once the stage 3 to 4 gate
+        passes: penetration test, red-team human campaign, verifier false-block rate at most 2%
+        (18.6% in BP-41) and engineering-security approval.
+      - >-
+        Measure outcomes against the human baseline and evaluate the stage 4 to 5 gate on pilot data.
+      - >-
+        Add bootstrap intervals to the outcome report, and select external reference datasets (REL-062).
+      - >-
+        Build the one-action revert that opens a linked revert pull request and adds the case to the
+        evaluation set (REL-031).
+      - >-
+        Sign the analysis plan, the engineering-security approvals (REL-050) and each repository's
+        opt-in (REL-052).
