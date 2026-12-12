@@ -66,3 +66,18 @@ The controller rereads `$CERAG_HOME/policy/write-disabled.json` before each writ
 | `repositories` | Object mapping each tenant to disabled canonical local repository paths or code-host `owner/name` names. |
 
 A disabled tenant or repository blocks workspace writes, verification and queueing, operator writes and proposer pushes, drafts and metadata writes. Managed reads can continue when no recovery write is outstanding. A request that was already sent can finish. The next write admission sees the switch. The live drill checklist is in the [BP-45 evidence](eval/bp45/README.md).
+
+## Write pilot
+
+From BP-51 the proposer publishes only to repositories in `$CERAG_HOME/policy/write-pilot.json`, and only for a task category that file allows. `cerag propose drill RUN --repo OWNER/NAME --category NAME --host …` names the category. The checks run after write admission and before anything reaches the host, so a refusal pushes no branch and opens no draft. A missing file, a missing repository entry or an incomplete opt-in refuses every publication.
+
+| JSON key, per repository | Value |
+| --- | --- |
+| `opt_in.owners` | The repository owners who opted in to write actions (REL-052). |
+| `opt_in.recorded_at` | Date the opt-in was recorded. |
+| `opt_in.reference` | Where the opt-in is recorded, for example an issue or a signed form. |
+| `task_categories` | Allow-listed task categories, starting with low-risk work such as `tests`, `docs` and `small-fix` (REL-005). |
+| `max_open_agent_prs` | Most open agent drafts in the repository (REL-005). |
+| `max_open_per_reviewer` | Most open agent drafts any one requested reviewer or team carries (REL-030). |
+
+Open agent drafts are the host's open pull requests labelled `agent-authored`; a reviewer's load counts the drafts on which that person or team (`team:slug`) is a requested reviewer. Updating the proposal's own draft does not count against the limits. GitHub lists one page of 100 open pull requests; a full page refuses publication instead of undercounting. A reviewer who has already submitted a review leaves GitHub's requested list and stops counting. The published result records the category and the opt-in. The review workflow is in [docs/pilot/review-workflow.md](pilot/review-workflow.md).

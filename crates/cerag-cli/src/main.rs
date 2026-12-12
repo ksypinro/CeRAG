@@ -57,8 +57,8 @@ Usage: cerag <command>
 
 Commands:
   run start|status|cancel|resume|drive|replay ...
-  propose drill RUN --repo OWNER/NAME --host github
-  propose drill RUN --repo OWNER/NAME --host fake --bare DIR
+  propose drill RUN --repo OWNER/NAME --category NAME --host github
+  propose drill RUN --repo OWNER/NAME --category NAME --host fake --bare DIR
                  Manage a local offline change run
   config check [PATH] [--explain]
                  Validate PATH/.cerag.yaml and show what would be indexed

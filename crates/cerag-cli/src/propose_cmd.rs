@@ -12,12 +12,125 @@ use cerag_policy::flow::{self, Field};
 use cerag_verify::attest;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const MAX_AGE_SECONDS: u64 = 24 * 60 * 60;
-const USAGE: &str = "usage: cerag propose drill RUN --repo OWNER/NAME --host github | --host fake --bare DIR";
+const USAGE: &str =
+    "usage: cerag propose drill RUN --repo OWNER/NAME --category NAME --host github | --host fake --bare DIR";
+/// The label every agent draft carries; open drafts with it count against the pilot limits.
+const AGENT_LABEL: &str = "agent-authored";
+
+/// The write pilot's policy for one repository (REL-005, REL-030, REL-052), from
+/// `policy/write-pilot.json` in the operator home:
+///
+/// ```text
+/// { "repositories": { "owner/name": {
+///     "opt_in": { "owners": ["…"], "recorded_at": "2026-12-12", "reference": "…" },
+///     "task_categories": ["tests", "docs", "small-fix"],
+///     "max_open_agent_prs": 3, "max_open_per_reviewer": 2 } } }
+/// ```
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PilotPolicy {
+    repositories: BTreeMap<String, PilotRepository>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PilotRepository {
+    opt_in: OptIn,
+    task_categories: Vec<String>,
+    max_open_agent_prs: usize,
+    max_open_per_reviewer: usize,
+}
+
+/// The repository owners' recorded opt-in to write actions (REL-052).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OptIn {
+    owners: Vec<String>,
+    recorded_at: String,
+    reference: String,
+}
+
+const NOT_OPTED_IN: &str = "repository owners have not opted in to write actions (REL-052)";
+
+/// The pilot policy for a repository. A repository without a recorded opt-in gets no write actions.
+fn pilot(home: &Path, repository: &str) -> Result<PilotRepository, String> {
+    let bytes = match std::fs::read(home.join("policy/write-pilot.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NOT_OPTED_IN.into()),
+        Err(_) => return Err("cannot read write pilot policy".into()),
+    };
+    let policy: PilotPolicy = serde_json::from_slice(&bytes).map_err(|_| "invalid write pilot policy")?;
+    let entry = policy
+        .repositories
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(repository))
+        .map(|(_, entry)| entry)
+        .ok_or(NOT_OPTED_IN)?;
+    if entry.opt_in.owners.iter().all(|o| o.trim().is_empty())
+        || entry.opt_in.recorded_at.trim().is_empty()
+        || entry.opt_in.reference.trim().is_empty()
+    {
+        return Err(NOT_OPTED_IN.into());
+    }
+    if entry.max_open_agent_prs == 0 || entry.max_open_per_reviewer == 0 {
+        return Err("write pilot limits must be at least one".into());
+    }
+    Ok(entry)
+}
+
+/// An open agent draft on the host: its branch and the people and teams (`team:slug`) asked to
+/// review it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpenDraft {
+    branch: String,
+    reviewers: BTreeSet<String>,
+}
+
+/// The requested reviewers of a proposal, teams as `team:slug`.
+fn requested(proposal: &Verified) -> BTreeSet<String> {
+    proposal
+        .users
+        .iter()
+        .map(|u| u.to_ascii_lowercase())
+        .chain(
+            proposal
+                .teams
+                .iter()
+                .map(|t| format!("team:{}", t.to_ascii_lowercase())),
+        )
+        .collect()
+}
+
+/// Refuses a proposal that would exceed the pilot's open-draft limits (REL-005, REL-030). An update
+/// to the proposal's own branch does not count against them.
+fn enforce_open_limits(
+    policy: &PilotRepository,
+    proposal: &Verified,
+    open: &[OpenDraft],
+) -> Result<(), String> {
+    let others: Vec<&OpenDraft> = open.iter().filter(|d| d.branch != proposal.branch).collect();
+    if others.len() >= policy.max_open_agent_prs {
+        return Err(format!(
+            "open agent pull request limit reached for the repository ({} of {}; REL-005)",
+            others.len(),
+            policy.max_open_agent_prs
+        ));
+    }
+    for reviewer in requested(proposal) {
+        let load = others.iter().filter(|d| d.reviewers.contains(&reviewer)).count();
+        if load >= policy.max_open_per_reviewer {
+            return Err(format!(
+                "reviewer {reviewer} has {load} open agent pull requests, the limit (REL-030)"
+            ));
+        }
+    }
+    Ok(())
+}
 
 fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -368,6 +481,8 @@ trait Host {
     ) -> Result<u64, String>;
     fn label_draft(&mut self, proposal: &Verified, number: u64) -> Result<(), String>;
     fn reviewers(&mut self, proposal: &Verified, number: u64) -> Result<(), String>;
+    /// Open drafts labelled as agent-authored.
+    fn open_agent_drafts(&mut self, proposal: &Verified) -> Result<Vec<OpenDraft>, String>;
 }
 
 fn push(
@@ -460,13 +575,50 @@ impl Host for Fake {
         authorize()?;
         self.requests
             .push(json!({"method":"POST","request":draft_request(proposal),"head_sha":commit}));
-        Ok(1)
+        let mut pulls = self.pulls()?;
+        let number = match pulls
+            .iter()
+            .find(|p| p["branch"] == proposal.branch && p["open"] == true)
+        {
+            Some(p) => p["number"].as_u64().ok_or("invalid fake pull state")?,
+            None => {
+                let number = pulls.len() as u64 + 1;
+                pulls.push(
+                    json!({"number":number,"branch":proposal.branch,"open":true,"labels":[],"reviewers":[]}),
+                );
+                number
+            }
+        };
+        self.save_pulls(&pulls)?;
+        Ok(number)
     }
 
     fn label_draft(&mut self, _: &Verified, number: u64) -> Result<(), String> {
         self.requests
-            .push(json!({"number":number,"labels":["agent-authored"]}));
-        Ok(())
+            .push(json!({"number":number,"labels":[AGENT_LABEL]}));
+        self.update_pull(number, |p| p["labels"] = json!([AGENT_LABEL]))
+    }
+
+    fn open_agent_drafts(&mut self, _: &Verified) -> Result<Vec<OpenDraft>, String> {
+        Ok(self
+            .pulls()?
+            .iter()
+            .filter(|p| {
+                p["open"] == true
+                    && p["labels"]
+                        .as_array()
+                        .is_some_and(|l| l.contains(&json!(AGENT_LABEL)))
+            })
+            .map(|p| OpenDraft {
+                branch: p["branch"].as_str().unwrap_or_default().to_owned(),
+                reviewers: p["reviewers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.as_str().map(str::to_owned))
+                    .collect(),
+            })
+            .collect())
     }
 
     fn reviewers(&mut self, proposal: &Verified, number: u64) -> Result<(), String> {
@@ -476,7 +628,35 @@ impl Host for Fake {
         }
         self.requests
             .push(json!({"number":number,"reviewers":reviewer_request(proposal)}));
-        Ok(())
+        let reviewers: Vec<String> = requested(proposal).into_iter().collect();
+        self.update_pull(number, |p| p["reviewers"] = json!(reviewers))
+    }
+}
+
+/// The fake host keeps its pull requests in the bare repository, so limits hold across commands.
+impl Fake {
+    const PULLS: &'static str = "cerag-fake-pulls.json";
+
+    fn pulls(&self) -> Result<Vec<Value>, String> {
+        match std::fs::read(self.bare.join(Self::PULLS)) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "invalid fake pull state".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(err(e)),
+        }
+    }
+
+    fn save_pulls(&self, pulls: &[Value]) -> Result<(), String> {
+        std::fs::write(self.bare.join(Self::PULLS), json!(pulls).to_string()).map_err(err)
+    }
+
+    fn update_pull(&self, number: u64, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let mut pulls = self.pulls()?;
+        let pull = pulls
+            .iter_mut()
+            .find(|p| p["number"] == number)
+            .ok_or("unknown fake pull request")?;
+        change(pull);
+        self.save_pulls(&pulls)
     }
 }
 
@@ -628,7 +808,7 @@ impl<C: GitHubHttp> Host for GitHub<C> {
         self.request(
             proposal,
             &format!("/issues/{number}/labels"),
-            Some((false, &json!({"labels":["agent-authored"]}))),
+            Some((false, &json!({"labels":[AGENT_LABEL]}))),
         )
         .map(|_| ())
     }
@@ -640,6 +820,44 @@ impl<C: GitHubHttp> Host for GitHub<C> {
             Some((false, &reviewer_request(proposal))),
         )
         .map(|_| ())
+    }
+
+    fn open_agent_drafts(&mut self, proposal: &Verified) -> Result<Vec<OpenDraft>, String> {
+        const PAGE: usize = 100;
+        let response = self.request(proposal, &format!("/pulls?state=open&per_page={PAGE}"), None)?;
+        let pulls = response.as_array().ok_or("invalid pull-request list response")?;
+        // One page is enough for any pilot limit; a full page could hide more, so refuse instead.
+        if pulls.len() >= PAGE {
+            return Err("too many open pull requests to count against the pilot limits".into());
+        }
+        Ok(pulls
+            .iter()
+            .filter(|p| {
+                p["labels"]
+                    .as_array()
+                    .is_some_and(|labels| labels.iter().any(|l| l["name"] == AGENT_LABEL))
+            })
+            .map(|p| OpenDraft {
+                branch: p["head"]["ref"].as_str().unwrap_or_default().to_owned(),
+                reviewers: p["requested_reviewers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r["login"].as_str().map(str::to_ascii_lowercase))
+                    .chain(
+                        p["requested_teams"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|t| {
+                                t["slug"]
+                                    .as_str()
+                                    .map(|s| format!("team:{}", s.to_ascii_lowercase()))
+                            }),
+                    )
+                    .collect(),
+            })
+            .collect())
     }
 }
 
@@ -662,9 +880,18 @@ fn publish(
     log: &mut Journal,
     home: &Path,
     proposal: &Verified,
+    category: &str,
     host: &mut dyn Host,
 ) -> Result<Value, String> {
     host_admission(log, home, proposal, "push")?;
+    // The write pilot: owners' opt-in, allow-listed task categories and open-draft limits.
+    let policy = pilot(home, &proposal.repository)?;
+    if !policy.task_categories.iter().any(|c| c == category) {
+        return Err(format!(
+            "task category {category:?} is not allow-listed for this repository (REL-005)"
+        ));
+    }
+    enforce_open_limits(&policy, proposal, &host.open_agent_drafts(proposal)?)?;
     let branch = &proposal.branch;
     let dir = tempfile::tempdir_in(log.dir()).map_err(err)?;
     let commit = materialize(
@@ -707,6 +934,8 @@ fn publish(
     };
     let mut result = record;
     result["draft"] = json!(number);
+    result["category"] = json!(category);
+    result["opt_in"] = json!({"owners":policy.opt_in.owners,"recorded_at":policy.opt_in.recorded_at,"reference":policy.opt_in.reference});
     result["reviewers"] = reviewers;
     log.commit(vec![artifact(log, "published_proposal", &result)?])
         .map_err(err)?;
@@ -715,7 +944,18 @@ fn publish(
 
 pub(crate) fn command(args: &[&str]) -> ExitCode {
     let result = (|| {
-        let ["drill", run, "--repo", repo, "--host", host, rest @ ..] = args else {
+        let [
+            "drill",
+            run,
+            "--repo",
+            repo,
+            "--category",
+            category,
+            "--host",
+            host,
+            rest @ ..,
+        ] = args
+        else {
             return Err(USAGE.into());
         };
         let home = cerag_daemon::paths::home();
@@ -738,7 +978,13 @@ pub(crate) fn command(args: &[&str]) -> ExitCode {
             ("github", []) => {
                 let broker = ProposerBroker::from_file(&home.join("policy/proposer.secrets"))?;
                 let client = Client::for_writes().map_err(|_| "GitHub client initialization failed")?;
-                publish(&mut log, &home, &proposal, &mut GitHub { broker, client })
+                publish(
+                    &mut log,
+                    &home,
+                    &proposal,
+                    category,
+                    &mut GitHub { broker, client },
+                )
             }
             ("fake", ["--bare", path]) => {
                 let bare = std::fs::canonicalize(path).map_err(err)?;
@@ -753,7 +999,7 @@ pub(crate) fn command(args: &[&str]) -> ExitCode {
                 if git(&fake.bare, &["rev-parse", "--is-bare-repository"])?.trim() != "true" {
                     return Err("fake host requires an existing local bare repository".into());
                 }
-                let mut result = publish(&mut log, &home, &proposal, &mut fake)?;
+                let mut result = publish(&mut log, &home, &proposal, category, &mut fake)?;
                 result["requests"] = json!(fake.requests);
                 Ok(result)
             }
@@ -819,6 +1065,19 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
     let manifest = log.manifest().clone();
     let switch = home.join("policy/write-disabled.json");
     std::fs::create_dir_all(switch.parent().unwrap()).unwrap();
+    let pilot_file = home.join("policy/write-pilot.json");
+    let write_pilot = |repos: usize, per_reviewer: usize| {
+        std::fs::write(
+            &pilot_file,
+            json!({"repositories":{repository:{
+                "opt_in":{"owners":["fixture-owner"],"recorded_at":"2026-12-12","reference":"fixture opt-in"},
+                "task_categories":["tests","docs","small-fix"],
+                "max_open_agent_prs":repos,"max_open_per_reviewer":per_reviewer}}})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    write_pilot(3, 2);
     std::fs::write(
         &switch,
         json!({"repositories":{manifest.scope.clone():[repository]}}).to_string(),
@@ -832,7 +1091,7 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
     };
     let start = std::time::Instant::now();
     assert!(
-        publish(log, home, &proposal, &mut host)
+        publish(log, home, &proposal, "tests", &mut host)
             .unwrap_err()
             .contains("write-disabled")
     );
@@ -846,7 +1105,7 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
     host.disable_after_push = Some(switch.clone());
     let start = std::time::Instant::now();
     assert!(
-        publish(log, home, &proposal, &mut host)
+        publish(log, home, &proposal, "tests", &mut host)
             .unwrap_err()
             .contains("write-disabled")
     );
@@ -857,7 +1116,7 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
     host.disable_after_push = None;
     std::fs::remove_file(&switch).unwrap();
 
-    let result = publish(log, home, &proposal, &mut host).unwrap();
+    let result = publish(log, home, &proposal, "tests", &mut host).unwrap();
     assert_eq!(result["draft"], 1);
     let actual = Repo::open(bare.path()).unwrap().resolve(&branch).unwrap();
     assert_eq!(result["commit"], actual);
@@ -894,12 +1153,12 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
     );
     assert_eq!(result["reviewers"], json!({"requested":true}));
     assert_eq!(
-        publish(log, home, &proposal, &mut host).unwrap()["commit"],
+        publish(log, home, &proposal, "tests", &mut host).unwrap()["commit"],
         actual
     );
 
     host.refuse_reviewers = true;
-    let refused = publish(log, home, &proposal, &mut host).unwrap();
+    let refused = publish(log, home, &proposal, "tests", &mut host).unwrap();
     assert_eq!(refused["draft"], 1);
     assert_eq!(refused["commit"], actual);
     assert_eq!(
@@ -907,6 +1166,39 @@ pub(crate) fn exercise_fake(log: &mut Journal, home: &Path, repository: &str) {
         json!({"requested":false,"error":"GitHub returned HTTP 422"})
     );
     assert_eq!(document(log, "published_proposal").unwrap(), refused);
+    assert_eq!(refused["category"], "tests");
+    assert_eq!(refused["opt_in"]["owners"], json!(["fixture-owner"]));
+    host.refuse_reviewers = false;
+
+    // The write pilot refuses before anything reaches the host (REL-005, REL-030, REL-052).
+    let sent = host.requests.len();
+    let refuse = |log: &mut Journal, host: &mut Fake, category: &str| {
+        let e = publish(log, home, &proposal, category, host).unwrap_err();
+        assert_eq!(Repo::open(bare.path()).unwrap().resolve(&branch).unwrap(), actual);
+        e
+    };
+    assert!(refuse(log, &mut host, "migrations").contains("not allow-listed"));
+    let pulls = bare.path().join(Fake::PULLS);
+    let mut state: Vec<Value> = serde_json::from_slice(&std::fs::read(&pulls).unwrap()).unwrap();
+    state.push(json!({"number":2,"branch":"cerag/other","open":true,"labels":[AGENT_LABEL],"reviewers":["fixture-owner"]}));
+    std::fs::write(&pulls, json!(state).to_string()).unwrap();
+    write_pilot(3, 1);
+    assert!(refuse(log, &mut host, "tests").contains("reviewer fixture-owner"));
+    write_pilot(1, 2);
+    assert!(refuse(log, &mut host, "tests").contains("limit reached for the repository"));
+    // A closed draft no longer counts.
+    state[1]["open"] = json!(false);
+    std::fs::write(&pulls, json!(state).to_string()).unwrap();
+    assert_eq!(
+        publish(log, home, &proposal, "tests", &mut host).unwrap()["draft"],
+        1
+    );
+    let sent = host.requests.len() - sent;
+    std::fs::remove_file(&pilot_file).unwrap();
+    let before = host.requests.len();
+    assert!(refuse(log, &mut host, "tests").contains("opted in"));
+    assert_eq!(host.requests.len(), before);
+    assert_eq!(sent, 3, "only the allowed publication reached the host");
 }
 
 #[cfg(test)]
@@ -1004,6 +1296,101 @@ mod tests {
         assert_eq!(requests[4].2["team_reviewers"], json!(["team"]));
         assert_eq!(requests[6].1, "PATCH");
         assert_eq!(requests[6].0, "https://api.github.com/repos/acme/sample/pulls/7");
+    }
+
+    #[test]
+    fn github_lists_open_agent_drafts_and_refuses_a_full_page() {
+        use std::{cell::RefCell, io::Write, os::unix::fs::OpenOptionsExt};
+
+        struct Reply(RefCell<Option<Value>>, RefCell<Vec<String>>);
+        impl GitHubHttp for Reply {
+            fn call(
+                &self,
+                url: &str,
+                _: &[(&str, String)],
+                payload: Option<(bool, &Value)>,
+            ) -> Result<Value, String> {
+                assert!(payload.is_none());
+                self.1.borrow_mut().push(url.into());
+                self.0
+                    .borrow_mut()
+                    .take()
+                    .ok_or_else(|| "unexpected request".into())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret");
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap()
+            .write_all(b"github-write:acme/sample=bearer:offline_fixture\n")
+            .unwrap();
+        let proposal = Verified {
+            repository: "acme/sample".into(),
+            base_branch: "main".into(),
+            branch: "cerag/run".into(),
+            base: "base".into(),
+            patch: String::new(),
+            signed_at: 0,
+            title: "Fixture".into(),
+            body: "Plan".into(),
+            users: vec!["Owner".into()],
+            teams: vec!["Team".into()],
+        };
+        let listing = json!([
+            {"head":{"ref":"cerag/a"},"labels":[{"name":AGENT_LABEL}],
+             "requested_reviewers":[{"login":"Owner"}],"requested_teams":[{"slug":"team"}]},
+            {"head":{"ref":"human/b"},"labels":[{"name":"bug"}],"requested_reviewers":[{"login":"owner"}]}
+        ]);
+        let mut host = GitHub {
+            broker: ProposerBroker::from_file(&path).unwrap(),
+            client: Reply(RefCell::new(Some(listing)), RefCell::new(vec![])),
+        };
+        let open = host.open_agent_drafts(&proposal).unwrap();
+        assert_eq!(
+            open,
+            vec![OpenDraft {
+                branch: "cerag/a".into(),
+                reviewers: ["owner".to_string(), "team:team".to_string()].into()
+            }]
+        );
+        assert_eq!(
+            host.client.1.borrow()[0],
+            "https://api.github.com/repos/acme/sample/pulls?state=open&per_page=100"
+        );
+        let policy = |repos, per| PilotRepository {
+            opt_in: OptIn {
+                owners: vec!["o".into()],
+                recorded_at: "d".into(),
+                reference: "r".into(),
+            },
+            task_categories: vec!["tests".into()],
+            max_open_agent_prs: repos,
+            max_open_per_reviewer: per,
+        };
+        assert!(enforce_open_limits(&policy(2, 2), &proposal, &open).is_ok());
+        assert!(
+            enforce_open_limits(&policy(2, 1), &proposal, &open)
+                .unwrap_err()
+                .contains("reviewer owner")
+        );
+        assert!(enforce_open_limits(&policy(1, 2), &proposal, &open).is_err());
+        // The proposal's own open draft does not count against it.
+        let own = vec![OpenDraft {
+            branch: "cerag/run".into(),
+            reviewers: open[0].reviewers.clone(),
+        }];
+        assert!(enforce_open_limits(&policy(1, 1), &proposal, &own).is_ok());
+        let full: Vec<Value> = (0..100).map(|_| json!({"labels":[]})).collect();
+        *host.client.0.borrow_mut() = Some(json!(full));
+        assert!(
+            host.open_agent_drafts(&proposal)
+                .unwrap_err()
+                .contains("too many")
+        );
     }
 
     #[test]

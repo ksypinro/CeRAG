@@ -461,6 +461,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--out", help="where to write the report (markdown)")
     s.set_defaults(fn=cmd_utilisation)
 
+    s = sub.add_parser("outcomes", help="BP-51: write-pilot outcomes and the stage 4 to 5 gate (REL-040 to REL-065)")
+    s.add_argument("--pulls", required=True, help="pull-request records, JSONL")
+    s.add_argument("--repo", action="append", default=[], metavar="NAME=PATH",
+                   help="a local clone with refs/notes/cerag-authorship fetched; repeat per repository")
+    s.add_argument("--ref", default="HEAD", help="the base branch in each clone")
+    s.add_argument("--as-of", required=True, help="the measurement date, ISO 8601")
+    s.add_argument("--plan", help="the pre-registered plan (JSON); evaluates the gate when given")
+    s.add_argument("--policy", help="policy/write-pilot.json, for the opt-in check")
+    s.add_argument("--out", required=True, help="a directory for outcomes.json and outcomes.md")
+    s.set_defaults(fn=cmd_outcomes)
+
     s = sub.add_parser("shadow-gate", help="BP-33: the shadow gate record (release stage 1 to 2)")
     s.add_argument("dirs", nargs="+", help="`cerag shadow history` output directories, one per repository")
     s.add_argument("--ship", default="B4", help="the profile that ships")
@@ -483,6 +494,29 @@ def cmd_utilisation(a: argparse.Namespace) -> int:
         Path(a.out).write_text(md)
     print(md)
     return 0
+
+
+def cmd_outcomes(a: argparse.Namespace) -> int:
+    from . import outcomes
+    repos = {}
+    for item in a.repo:
+        name, sep, path = item.partition("=")
+        if not sep:
+            raise SystemExit(f"--repo expects NAME=PATH, got {item!r}")
+        repos[name] = Path(path)
+    plan = json.loads(Path(a.plan).read_text()) if a.plan else None
+    report = outcomes.analyse(outcomes.load(Path(a.pulls)), repos, a.ref, outcomes.when(a.as_of), plan)
+    decision = None
+    if plan:
+        policy = json.loads(Path(a.policy).read_text()) if a.policy else {}
+        decision = outcomes.gate(report, plan, policy)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "outcomes.json").write_text(json.dumps({"report": report, "gate": decision}, indent=2) + "\n")
+    md = outcomes.markdown(report, decision)
+    (out / "outcomes.md").write_text(md)
+    print(md)
+    return 0 if decision is None or decision["pass"] else 1
 
 
 def cmd_shadow_gate(a: argparse.Namespace) -> int:

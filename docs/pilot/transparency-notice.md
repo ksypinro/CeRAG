@@ -30,6 +30,16 @@ Sessions are replayed against CERAG to measure whether its results contain the f
 - **Default retention: 30 days.** Older sessions are deleted automatically. This was decided on 2026-11-19, pending the privacy review.
 - **Deleting now.** `cerag capture disable` deletes every session of the repository immediately. `cerag capture purge` deletes sessions past retention.
 
+## The write pilot (BP-51)
+
+When your repository joins the write pilot, CERAG also records, for its agent pull requests and for human pull requests in the same repositories and task categories:
+
+- **Authorship of each line an agent change merges:** which lines the agent wrote and which a reviewer changed, as a Git note on the merged commit (`refs/notes/cerag-authorship`).
+- **Review measures from the code host:** review time, comments, rounds, first-pass CI, the disposition and its reason code, and later reverts and linked defects.
+- **Whether merged lines are still present** 30 and 90 days later, from Git history.
+
+Human pull requests are the comparison group: the report compares agent changes with human changes in aggregate, by repository and task category. It never ranks or reports individual developers. The pre-registered plan says exactly what is computed ([write-analysis-plan.md](write-analysis-plan.md)).
+
 ## Questions
 
 Ask the pilot owner, or read `docs/eval/bp33/README.md` and ADR 0008. Your feedback on CERAG is welcome in the pilot channel. It is collected but is not a gate (REL-044).
