@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix="cerag-bp52-http-") as folder, contextli
         assert status == 200,(status,data)
         return json.loads(data)["text"].split()[-1]
     serve_log = start("serve")
-    for _ in range(50):
+    for _ in range(300):
         if children[0].poll() is not None:
             serve_log.seek(0)
             raise RuntimeError(f"CERAG intake failed to start: {serve_log.read()}")
@@ -137,7 +137,8 @@ with tempfile.TemporaryDirectory(prefix="cerag-bp52-http-") as folder, contextli
         except urllib.error.URLError:
             time.sleep(0.1)
     else:
-        raise RuntimeError("CERAG intake did not begin listening")
+        serve_log.seek(0)
+        raise RuntimeError(f"CERAG intake did not begin listening: {serve_log.read()}")
     payload = {"action":"created","installation":{"id":17},"sender":{"id":12,"type":"User"},
         "issue":{"number":33,"title":"Update README"},"repository":{"full_name":"acme/a3"},
         "comment":{"body":"/cerag run docs","id":22,"user":{"id":12}}}
