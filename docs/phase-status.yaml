@@ -554,3 +554,20 @@ pending:
       - >-
         Sign the analysis plan, the engineering-security approvals (REL-050) and each repository's
         opt-in (REL-052).
+  - phase: BP-52
+    merged: pending
+    local_evidence:
+      - >-
+        Postgres concurrent redelivery creates one run. Signed GitHub and Slack fixture requests
+        passed through HTTP intake and the worker with a loopback model. An A2 repository was
+        refused and a write switch blocked a queued run before workspace creation.
+      - >-
+        A simulated 20-target campaign completed. Independent failure and rejection drills halted
+        above the configured limits. Queue tests cover tenant capacity, campaign priority, and
+        read-only reconciliation of an interrupted publication.
+    open_items:
+      - >-
+        Complete one campaign across at least 20 opted-in repositories against real GitHub and
+        retain draft, verification, review, and halt evidence.
+      - >-
+        Record the BP-51 release gate before enabling production background runs and campaigns.

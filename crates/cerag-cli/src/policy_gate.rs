@@ -71,6 +71,13 @@ pub(crate) fn operator(home: &Path) -> Result<Operator, String> {
     file.take(16_385)
         .read_to_string(&mut token)
         .map_err(|_| "operator token unavailable")?;
+    operator_token(home, &token)
+}
+
+pub(crate) fn operator_token(home: &Path, token: &str) -> Result<Operator, String> {
+    if token.len() > 16_384 {
+        return Err("operator token exceeds the supported size".into());
+    }
     let config: Operators = serde_json::from_slice(
         &std::fs::read(home.join("policy/operators.json"))
             .map_err(|_| "operator trust configuration unavailable")?,

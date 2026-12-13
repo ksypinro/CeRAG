@@ -95,6 +95,8 @@ struct Config {
     intent_replies: Vec<String>,
     #[serde(default)]
     proposal_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    background: Option<BackgroundRun>,
     #[serde(default)]
     injection_classifier_replies: std::collections::BTreeMap<String, String>,
 }
@@ -190,6 +192,26 @@ fn active_blueprint(log: &Journal) -> Result<Blueprint, String> {
 }
 
 fn start(id: &str, request: Start) -> Result<Value, String> {
+    start_with_background(id, request, None)
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct BackgroundRun {
+    pub(crate) base: String,
+    pub(crate) autonomy: Autonomy,
+    pub(crate) paths: Vec<String>,
+    pub(crate) model: String,
+}
+
+pub(crate) fn start_background(id: &str, request: Value, background: BackgroundRun) -> Result<Value, String> {
+    start_with_background(id, data(request)?, Some(background))
+}
+
+fn start_with_background(
+    id: &str,
+    request: Start,
+    background: Option<BackgroundRun>,
+) -> Result<Value, String> {
     let path = dir(id)?;
     let repository = request.repository.canonicalize().map_err(string_error)?;
     let proposal_repo = request
@@ -224,6 +246,9 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
     }
     let repo = Repo::open(&repository).map_err(string_error)?;
     let base = repo.resolve(&request.target).map_err(string_error)?;
+    if background.as_ref().is_some_and(|run| run.base != base) {
+        return Err("target moved before background run started".into());
+    }
     let yaml = if let Some(file) = request.blueprint_file {
         std::fs::read_to_string(file).map_err(string_error)?
     } else {
@@ -290,6 +315,7 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
         require_approval: request.require_approval,
         require_proposal_approval: request.require_proposal_approval,
         proposal_repo,
+        background,
         injection_classifier_replies: request.injection_classifier_replies,
         ci: request.ci,
         allow_draft: request.allow_draft,
@@ -313,7 +339,12 @@ fn start(id: &str, request: Start) -> Result<Value, String> {
             base,
             generation: request.generation,
             models: match request.mode {
-                Mode::Reference => vec!["recorded".into()],
+                Mode::Reference => vec![
+                    config
+                        .background
+                        .as_ref()
+                        .map_or_else(|| "recorded".into(), |run| run.model.clone()),
+                ],
                 Mode::External => vec!["external:unobserved".into()],
             },
             blueprint_hash: blake3::hash(yaml.as_bytes()).to_hex().to_string(),
@@ -506,6 +537,44 @@ fn milliseconds(duration: Duration) -> u64 {
 
 fn session(log: &Journal, runner: Box<dyn Runner + Send>) -> Session {
     Session::new(&log.dir().join("private"), &log.manifest().repository, runner)
+}
+
+fn campaign_overlay(log: &Journal, meta: &Meta) -> Result<Option<String>, String> {
+    let config = cfg(log)?;
+    if !config.background.is_some_and(|run| run.autonomy == Autonomy::A4) {
+        return Ok(None);
+    }
+    let manifest = log.manifest();
+    let repository = config.proposal_repo.ok_or("campaign repository is unavailable")?;
+    let namespace = blake3::hash(format!("{}\n{repository}", manifest.scope).as_bytes());
+    let root = cerag_daemon::paths::home()
+        .join("background-index")
+        .join(namespace.to_hex().as_str());
+    let index = cerag_catalog::Index::open(root).map_err(string_error)?;
+    let repo = Repo::open(&manifest.repository).map_err(string_error)?;
+    if index
+        .catalog
+        .base_for_commit(&repository, &meta.base)
+        .map_err(string_error)?
+        .is_none()
+    {
+        cerag_catalog::ingest::ingest(
+            &repo,
+            &index.store,
+            &index.catalog,
+            &cerag_catalog::IngestOptions {
+                repo_name: repository.clone(),
+                rev: meta.base.clone(),
+                ref_name: meta.base.clone(),
+                config_hash: "bp52-campaign".into(),
+                isolation: crate::index_cmd::parse_isolation(),
+            },
+        )
+        .map_err(string_error)?;
+    }
+    let worktree = Repo::open(&meta.dir).map_err(string_error)?;
+    cerag_daemon::overlay::update(&worktree, &index, &repository, &meta.id)?;
+    Ok(Some(cerag_catalog::overlay_ref(&meta.id)))
 }
 
 fn workspace(log: &Journal, session: &Session) -> Result<Meta, String> {
@@ -786,6 +855,7 @@ fn prepare(log: &mut Journal) -> Result<Value, String> {
                 .create_managed(&workspace_id(log), log.run().base())
                 .map_err(|e| e.message)?;
             let record = record_checkpoint(log, &meta, "")?;
+            let overlay = campaign_overlay(log, &meta)?;
             let conventions = if active_blueprint(log)?.version == 2 {
                 document(log, "conventions")?
             } else {
@@ -794,7 +864,7 @@ fn prepare(log: &mut Journal) -> Result<Value, String> {
             let detections = detection::observation(log, "ingestion", "conventions", &conventions)?;
             let build = json!({"base":meta.base,"available":dynamic_build(log,&meta)?});
             Ok(Effect {
-                value: json!({"workspace":meta.id,"conventions":conventions}),
+                value: json!({"workspace":meta.id,"conventions":conventions,"overlay":overlay}),
                 events: vec![
                     record,
                     artifact(log, "conventions", &conventions)?,
@@ -832,6 +902,19 @@ fn plan(log: &mut Journal, args: Value) -> Result<Value, String> {
             })
         {
             return Err("plan requires 1–20 scoped paths or globs".into());
+        }
+        if let Some(background) = &config.background {
+            for path in &plan.paths {
+                if path.bytes().any(|byte| b"*?[]{}".contains(&byte))
+                    || cerag_git::check_path(path).is_err()
+                    || !background
+                        .paths
+                        .iter()
+                        .any(|pattern| cerag_verify::scope::glob(pattern, path))
+                {
+                    return Err("background plan requires exact paths in its task category".into());
+                }
+            }
         }
         None
     };
@@ -1052,7 +1135,7 @@ fn managed_tool_with(
                     let patch = writer.workspaces.diff(&meta)?;
                     let plan = planning::scope_plan(log)?;
                     let changed = cerag_verify::patch::parse(&patch);
-                    let strict = active_blueprint(log)?.version == 2;
+                    let strict = active_blueprint(log)?.version == 2 || cfg(log)?.background.is_some();
                     let allowed = |path: &str| {
                         plan.paths.iter().any(|pattern| {
                             if strict {
@@ -1067,6 +1150,9 @@ fn managed_tool_with(
                             || strict && file.old_path.as_deref().is_some_and(|path| !allowed(path))
                     }) {
                         return Err("edit touched a path outside the approved plan".into());
+                    }
+                    if let Some(overlay) = campaign_overlay(log, &meta)? {
+                        effect.value["overlay"] = json!(overlay);
                     }
                     effect.events.push(record_checkpoint(log, &meta, &patch)?);
                     effect.events.push(transition(
@@ -1320,6 +1406,9 @@ enum AgentAction {
         path: String,
     },
     Review(Value),
+    NoChange {
+        reason: String,
+    },
     Diagnose(Value),
     Escalate {
         reason: String,
@@ -1334,6 +1423,23 @@ fn agent_action(log: &mut Journal, action: AgentAction) -> Result<Value, String>
     budget::observe_cancel(log)?;
     match action {
         AgentAction::Plan(value) => plan(log, value),
+        AgentAction::NoChange { reason }
+            if cfg(log)?.background.is_some()
+                && log.run().state() == State::Edit
+                && !reason.trim().is_empty() =>
+        {
+            let writer = session(log, Box::new(StaticRunner));
+            let meta = workspace(log, &writer)?;
+            if !writer.workspaces.diff(&meta)?.is_empty() {
+                return Err("no-change outcome requires an empty workspace diff".into());
+            }
+            stop_with(
+                log,
+                Stop::NoChange,
+                "no_change",
+                json!({"reason":cerag_sandbox::output::redact(&reason)}),
+            )
+        }
         AgentAction::Tool { name, args } => managed_tool(log, &name, args),
         AgentAction::Research(request) if active_blueprint(log)?.version == 2 => {
             planning::research(log, request)
@@ -1517,12 +1623,18 @@ fn drive_chat(
     reply_byte_limits: impl IntoIterator<Item = usize>,
 ) -> Result<Value, String> {
     let mut results = Vec::new();
+    let background = cfg(log)?.background;
     for reply_limit in reply_byte_limits {
         if log.run().state() == State::Stopped {
             break;
         }
         let mut prompt = json!({"status":status(log)?, "conventions":document(log,"conventions").ok(),
             "latest_result":results.last(), "review_feedback":document(log, "review_feedback").ok()});
+        if let Some(run) = &background {
+            prompt["task"] = json!(log.manifest().task);
+            prompt["allowed_paths"] = json!(run.paths);
+            prompt["plan"] = document(log, "plan").unwrap_or(Value::Null);
+        }
         if active_blueprint(log)?.version == 2 {
             prompt["instructions"] = document(log, "reference_instructions")?;
             prompt["task"] = json!(log.manifest().task);
@@ -1567,6 +1679,42 @@ fn drive_chat(
         }
     }
     Ok(json!({"results":results,"status":status(log)?}))
+}
+
+pub(crate) fn execute_background(log: &mut Journal, model: &mut dyn Chat) -> Result<(), String> {
+    let config = cfg(log)?;
+    if config.background.is_none() {
+        return Err("run is not a background run".into());
+    }
+    if matches!(
+        log.run().state(),
+        State::Stopped
+            | State::AwaitCi
+            | State::AwaitHumanReview
+            | State::AwaitPlanApproval
+            | State::AwaitRebase
+    ) {
+        return Ok(());
+    }
+    recover(log, &config)?;
+    restore(log)?;
+    if log.run().state() == State::PrepareWorkspace {
+        prepare(log)?;
+    }
+    if log.run().state() == State::Propose {
+        propose(log)?;
+    } else {
+        drive_chat(log, model, std::iter::repeat_n(4096, 16))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn cancel_background(id: &str) -> Result<(), String> {
+    let path = dir(id)?;
+    if path.join("manifest.json").is_file() {
+        Journal::request_cancel(&path).map_err(string_error)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn external_call(id: &str, tool: &str, args: Value) -> Result<Value, String> {

@@ -13,6 +13,7 @@
 //! `catalog restore` and `rollback --extractor`.
 
 mod admin_cmd;
+mod background_cmd;
 mod buildenv_cmd;
 mod chunk_cmd;
 mod ci_cmd;
@@ -210,6 +211,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
   debug embed-cache [--repo DIR] [--commits N]
                  Index the last N commits in turn and embed each with the built-in embedder: the
                  embedding cache's hit rate per commit (BP-29)
+  background serve|worker CONFIG.json
+                 Receive background task commands and execute approved change campaigns
   models bundle DIR --model ID --licence SPDX --dimensions N | models verify DIR
                  Write or check an air-gapped model bundle: safe formats, weights pinned by hash (BP-29)
   context-files [--repo DIR] [--ref REF]
@@ -394,6 +397,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["verify", rest @ ..] => verify_cmd::verify(rest),
         ["write", rest @ ..] => write_cmd::write(rest),
         ["run", rest @ ..] => run_cmd::command(rest),
+        ["background", rest @ ..] => background_cmd::command(rest),
         ["propose", rest @ ..] => propose_cmd::command(rest),
         ["capture", rest @ ..] => shadow_cmd::capture(rest),
         ["notes", rest @ ..] => notes_cmd::notes(rest),

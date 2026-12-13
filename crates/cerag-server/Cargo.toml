@@ -38,6 +38,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["blocking"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-postgres-rustls = "0.13"
 toml.workspace = true
+url = "2"
 
 [dev-dependencies]
 cerag-api.workspace = true
