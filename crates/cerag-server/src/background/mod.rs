@@ -67,7 +67,8 @@ pub struct CampaignSpec {
     pub rejection: Threshold,
     /// Scheduling priority shared by every target in the batch.
     pub priority: i32,
-    /// Number of managed runs available, including sample runs.
+    /// Managed execution attempts available, including sample runs, retries and resumptions.
+    /// The campaign halts when it is spent and work remains.
     pub budget: u32,
 }
 
@@ -193,6 +194,9 @@ pub struct Job {
     pub ready: i64,
     /// Transient retry count for the current step.
     pub retries: u8,
+    /// Managed execution attempts charged to the campaign budget.
+    #[serde(default)]
+    pub attempts: u32,
     /// Current executor reservation, if a step is running.
     pub lease: Option<String>,
     // Keep this after a draft closes so the team rate window still applies.
@@ -228,6 +232,7 @@ impl Job {
             created: now,
             ready: now,
             retries: 0,
+            attempts: 0,
             lease: None,
             publication: None,
         }
@@ -436,6 +441,19 @@ impl Queue {
         }
     }
 
+    /// Managed execution attempts a campaign has used.
+    pub fn used(&self, id: &str) -> u32 {
+        self.jobs
+            .values()
+            .filter(|j| j.campaign.as_deref() == Some(id))
+            .map(|j| j.attempts)
+            .sum()
+    }
+
+    fn spent(&self, id: &str) -> bool {
+        self.used(id) >= self.campaigns[id].spec.budget
+    }
+
     /// Tell the executor whether a job is under a halted campaign.
     pub fn halted(&self, job: &Job) -> bool {
         job.campaign
@@ -484,6 +502,15 @@ impl Queue {
     /// Evaluate sample completion, campaign completion, and both halt rules.
     pub fn refresh(&mut self, id: &str) -> Result<()> {
         let campaign = &self.campaigns[id];
+        if matches!(campaign.state, CampaignState::Sampling | CampaignState::Active)
+            && self.spent(id)
+            && self.jobs.values().any(|j| {
+                j.campaign.as_deref() == Some(id) && j.lease.is_none() && j.work() == Some(Work::Execute)
+            })
+        {
+            self.stop(id, "run budget exhausted");
+            return Ok(());
+        }
         if campaign.state == CampaignState::Sampling {
             let sample: Vec<_> = self
                 .jobs
@@ -569,6 +596,7 @@ impl Queue {
                         && !matches!(work, Work::Review | Work::Reconcile)
                         && !(work == Work::Publish && job.publication.is_some()))
                     || (work == Work::Execute && active >= limits.concurrent)
+                    || (work == Work::Execute && job.campaign.as_deref().is_some_and(|id| self.spent(id)))
                     || self.jobs.values().any(|other| {
                         other.target.repository == job.target.repository && other.lease.is_some()
                     })
@@ -589,6 +617,9 @@ impl Queue {
         let Some((id, work)) = choice else { return Ok(None) };
         let job = self.jobs.get_mut(&id).expect("selected job exists");
         job.lease = Some(identifier()?);
+        if work == Work::Execute {
+            job.attempts += 1;
+        }
         if work == Work::Publish && job.publication.is_none() {
             job.publication = Some(now);
         }
@@ -746,6 +777,73 @@ mod tests {
                 minimum: 5
             }
             .exceeded(2, 4)
+        );
+    }
+
+    #[test]
+    fn spent_run_budget_stops_admission_and_halts_the_campaign() {
+        let mut queue = Queue::default();
+        let mut tight = spec(3, 1);
+        tight.budget = 4; // one sample and three targets, with no room for a retry
+        tight.failure = Threshold {
+            percent: 100,
+            minimum: 1,
+        };
+        tight.rejection = Threshold {
+            percent: 100,
+            minimum: 1,
+        };
+        queue.create("campaign".into(), "owner".into(), tight).unwrap();
+        queue.sample("campaign", "owner", 10).unwrap();
+        let (sample, _) = queue.claim(LIMITS, 10).unwrap().unwrap();
+        let current = queue.jobs.get_mut(&sample.id).unwrap();
+        current.record(State::Verified, None, 10);
+        current.lease = None;
+        queue.refresh("campaign").unwrap();
+        let digest = queue.campaigns["campaign"].sample_digest.clone().unwrap();
+        queue.approve("campaign", "owner", &digest, 10).unwrap();
+        // The first target fails transiently and is retried: two attempts for one target.
+        let (first, _) = queue.claim(LIMITS, 10).unwrap().unwrap();
+        let current = queue.jobs.get_mut(&first.id).unwrap();
+        assert!(current.retry("transient".into(), 10));
+        current.lease = None;
+        current.ready = 10;
+        let no_publication = Limits {
+            open_per_team: 0,
+            ..LIMITS
+        };
+        for _ in 0..2 {
+            let (job, work) = queue.claim(no_publication, 10).unwrap().unwrap();
+            assert_eq!(work, Work::Execute);
+            let current = queue.jobs.get_mut(&job.id).unwrap();
+            current.record(State::Ready, None, 10);
+            current.lease = None;
+        }
+        assert_eq!(queue.used("campaign"), 4);
+        assert!(
+            queue
+                .claim(
+                    Limits {
+                        open_per_team: 0,
+                        ..LIMITS
+                    },
+                    10
+                )
+                .unwrap()
+                .is_none(),
+            "no execution beyond the budget"
+        );
+        queue.refresh("campaign").unwrap();
+        assert_eq!(
+            queue.campaigns["campaign"].halt_reason.as_deref(),
+            Some("run budget exhausted")
+        );
+        assert!(
+            queue
+                .jobs
+                .values()
+                .filter(|j| !j.sample)
+                .any(|j| j.state == State::Cancelled)
         );
     }
 

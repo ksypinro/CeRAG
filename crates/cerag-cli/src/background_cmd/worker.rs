@@ -110,6 +110,7 @@ fn check_target(service: &Service, tenant: &str, job: &Job) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 struct Update {
     state: State,
     reason: Option<String>,
@@ -424,6 +425,70 @@ fn finish(queue: &mut Queue, job: &Job, work: Work, result: Result<Update>, now:
     Ok(())
 }
 
+/// Errors that mean another owner took the job, not that the store is unavailable.
+fn superseded(reason: &str) -> bool {
+    reason.contains("lease changed") || reason.contains("disappeared")
+}
+
+/// Record a step outcome, retrying transient store failures. A superseded lease is dropped: the
+/// job's new owner records its own outcome.
+fn record_outcome(mut write: impl FnMut() -> Result<()>, mut pause: impl FnMut(Duration)) -> Result<()> {
+    let mut attempt = 0;
+    loop {
+        match write() {
+            Ok(()) => return Ok(()),
+            Err(reason) if superseded(&reason) => {
+                eprintln!(
+                    "background: outcome dropped: {}",
+                    cerag_sandbox::output::redact(&reason)
+                );
+                return Ok(());
+            }
+            Err(reason) if attempt < 5 => {
+                eprintln!(
+                    "background: retrying outcome: {}",
+                    cerag_sandbox::output::redact(&reason)
+                );
+                pause(Duration::from_secs(1 << attempt));
+                attempt += 1;
+            }
+            Err(reason) => return Err(reason),
+        }
+    }
+}
+
+/// Count consecutive failed scheduler passes. Brief store outages are tolerated; a persistent one
+/// ends the executor so that its supervisor restarts it and recovers leases read-only.
+struct Failures(u32);
+
+impl Failures {
+    const LIMIT: u32 = 30;
+
+    fn observe(&mut self, pass: Result<()>) -> Result<()> {
+        match pass {
+            Ok(()) => {
+                self.0 = 0;
+                Ok(())
+            }
+            Err(reason) => {
+                self.0 += 1;
+                eprintln!(
+                    "background: scheduler pass failed: {}",
+                    cerag_sandbox::output::redact(&reason)
+                );
+                if self.0 >= Self::LIMIT {
+                    Err(format!(
+                        "background executor stopped after {} failed passes: {reason}",
+                        self.0
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
 fn next(service: &Arc<Service>, tenant: &str, jobs: &mut Vec<JoinHandle<Result<()>>>) -> Result<()> {
     let settings = service.tenant(tenant)?;
     let moment = now()?;
@@ -440,9 +505,14 @@ fn next(service: &Arc<Service>, tenant: &str, jobs: &mut Vec<JoinHandle<Result<(
             Work::Review => reviewing(&service, &tenant, &job),
             Work::Reconcile => reconcile(&service, &tenant, &job),
         };
-        service
-            .store
-            .write(&tenant, |queue| finish(queue, &job, work, result, now()?))
+        record_outcome(
+            || {
+                service
+                    .store
+                    .write(&tenant, |queue| finish(queue, &job, work, result.clone(), now()?))
+            },
+            thread::sleep,
+        )
     }));
     Ok(())
 }
@@ -477,11 +547,15 @@ pub(super) fn run(service: Arc<Service>) -> Result<()> {
         .map(|t| t.concurrency)
         .sum::<usize>()
         + 4;
+    let mut failures = Failures(0);
     loop {
+        // The session holding the executor lock must stay alive: losing it ends the executor.
         executor.simple_query("SELECT 1").map_err(error)?;
         let mut index = 0;
         while index < active.len() {
             if JoinHandle::is_finished(&active[index]) {
+                // A panic, or an outcome that could not be recorded after retries, leaves a lease
+                // that only a restart can recover.
                 active
                     .swap_remove(index)
                     .join()
@@ -491,18 +565,201 @@ pub(super) fn run(service: Arc<Service>) -> Result<()> {
             }
         }
         for tenant in service.config.tenants.keys() {
-            let queue = service.store.read(tenant)?;
-            for job in queue
-                .jobs
-                .values()
-                .filter(|job| job.lease.is_some() && queue.halted(job) && job.work() == Some(Work::Execute))
-            {
-                run_cmd::cancel_background(&job.id)?;
-            }
-            if active.len() < limit {
-                next(&service, tenant, &mut active)?;
-            }
+            let pass = (|| {
+                let queue = service.store.read(tenant)?;
+                for job in queue.jobs.values().filter(|job| {
+                    job.lease.is_some() && queue.halted(job) && job.work() == Some(Work::Execute)
+                }) {
+                    run_cmd::cancel_background(&job.id)?;
+                }
+                if active.len() < limit {
+                    next(&service, tenant, &mut active)?;
+                }
+                Ok(())
+            })();
+            failures.observe(pass)?;
         }
         thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cerag_server::background::{CampaignSpec, Target, Threshold};
+    use std::cell::Cell;
+
+    const LIMITS: Limits = Limits {
+        concurrent: 2,
+        open_per_team: 2,
+        open_per_reviewer: 2,
+        drafts_per_hour: 5,
+    };
+
+    fn target(i: usize) -> Target {
+        Target {
+            repository: format!("acme/repo-{i}"),
+            base: "base".into(),
+            team: "docs".into(),
+        }
+    }
+
+    /// A queue holding one single run, already claimed for `work`.
+    fn claimed(state: State) -> (Queue, Job, Work) {
+        let mut queue = Queue::default();
+        let mut job = Job::new(
+            "run".into(),
+            "owner".into(),
+            target(0),
+            "task".into(),
+            "docs".into(),
+            0,
+        );
+        job.state = state;
+        if state == State::Ready {
+            job.publication = Some(0);
+        }
+        queue.enqueue("source".into(), job);
+        let (job, work) = queue.claim(LIMITS, 0).unwrap().unwrap();
+        (queue, job, work)
+    }
+
+    #[test]
+    fn a_failed_execution_is_retried_three_times_then_fails() {
+        let (mut queue, mut job, work) = claimed(State::Queued);
+        assert_eq!(work, Work::Execute);
+        for attempt in 0..4 {
+            finish(&mut queue, &job, work, Err("model unavailable".into()), 0).unwrap();
+            let current = &queue.jobs["run"];
+            assert!(current.lease.is_none());
+            if attempt < 3 {
+                assert_eq!(current.state, State::Queued);
+                assert_eq!(current.retries, attempt + 1);
+                // Lease it again, as the scheduler would after the backoff.
+                let current = queue.jobs.get_mut("run").unwrap();
+                current.lease = Some(format!("lease-{attempt}"));
+                job = current.clone();
+            } else {
+                assert_eq!(current.state, State::Failed);
+            }
+        }
+    }
+
+    #[test]
+    fn an_ambiguous_publication_keeps_its_slot_and_reconciles() {
+        let (mut queue, mut job, work) = claimed(State::Ready);
+        assert_eq!(work, Work::Publish);
+        for attempt in 0..4 {
+            finish(&mut queue, &job, work, Err("GitHub timed out".into()), 0).unwrap();
+            let current = queue.jobs.get_mut("run").unwrap();
+            if attempt == 3 {
+                assert_eq!(current.state, State::Unresolved);
+                assert!(current.publication.is_some(), "the team slot is kept");
+            } else {
+                current.lease = Some(format!("lease-{attempt}"));
+                job = current.clone();
+            }
+        }
+    }
+
+    #[test]
+    fn waiting_for_capacity_releases_the_publication_reservation() {
+        let (mut queue, job, work) = claimed(State::Ready);
+        let update = Update::wait(State::Ready, "open agent pull request limit reached");
+        finish(&mut queue, &job, work, Ok(update), 0).unwrap();
+        let current = &queue.jobs["run"];
+        assert_eq!(current.state, State::Ready);
+        assert!(current.publication.is_none());
+        assert_eq!(current.ready, 15);
+    }
+
+    #[test]
+    fn a_review_error_keeps_the_draft_open() {
+        let (mut queue, job, work) = claimed(State::Review);
+        assert_eq!(work, Work::Review);
+        finish(&mut queue, &job, work, Err("GitHub unavailable".into()), 0).unwrap();
+        let current = &queue.jobs["run"];
+        assert_eq!(current.state, State::Review);
+        assert_eq!(current.ready, 60);
+    }
+
+    #[test]
+    fn a_superseded_lease_records_nothing() {
+        let (mut queue, mut job, work) = claimed(State::Queued);
+        job.lease = Some("stale".into());
+        let error = finish(&mut queue, &job, work, Ok(Update::new(State::Ready)), 0).unwrap_err();
+        assert!(superseded(&error));
+        assert_eq!(queue.jobs["run"].state, State::Queued);
+    }
+
+    #[test]
+    fn work_finishing_under_a_halted_campaign_is_cancelled() {
+        let mut queue = Queue::default();
+        let spec = CampaignSpec {
+            category: "docs".into(),
+            task: "task".into(),
+            targets: (0..3).map(target).collect(),
+            sample: BTreeSet::from(["acme/repo-0".into()]),
+            failure: Threshold {
+                percent: 50,
+                minimum: 1,
+            },
+            rejection: Threshold {
+                percent: 50,
+                minimum: 1,
+            },
+            priority: 0,
+            budget: 10,
+        };
+        queue.create("c".into(), "owner".into(), spec).unwrap();
+        queue.sample("c", "owner", 0).unwrap();
+        let (job, work) = queue.claim(LIMITS, 0).unwrap().unwrap();
+        queue.halt("c", "owner").unwrap();
+        finish(&mut queue, &job, work, Ok(Update::new(State::Verified)), 0).unwrap();
+        assert_eq!(queue.jobs[&job.id].state, State::Cancelled);
+    }
+
+    #[test]
+    fn outcomes_survive_transient_store_errors_but_not_persistent_ones() {
+        let calls = Cell::new(0);
+        let mut pauses = Vec::new();
+        record_outcome(
+            || {
+                calls.set(calls.get() + 1);
+                if calls.get() < 3 {
+                    Err("connection reset".into())
+                } else {
+                    Ok(())
+                }
+            },
+            |d| pauses.push(d),
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 3);
+        assert_eq!(pauses, [Duration::from_secs(1), Duration::from_secs(2)]);
+        assert!(record_outcome(|| Err("connection refused".into()), |_| ()).is_err());
+        assert!(record_outcome(|| Err("job lease changed during execution".into()), |_| ()).is_ok());
+    }
+
+    #[test]
+    fn the_scheduler_tolerates_brief_failures() {
+        let mut failures = Failures(0);
+        for _ in 0..Failures::LIMIT - 1 {
+            assert!(failures.observe(Err("database restarting".into())).is_ok());
+        }
+        assert!(failures.observe(Ok(())).is_ok());
+        assert_eq!(failures.0, 0);
+        for _ in 0..Failures::LIMIT - 1 {
+            failures.observe(Err("down".into())).unwrap();
+        }
+        assert!(failures.observe(Err("down".into())).is_err());
+    }
+
+    #[test]
+    fn code_owner_assignments_are_case_folded() {
+        assert_eq!(
+            assignments(&json!(["Docs-Team", "docs-team", 7, "Reviewer"])),
+            BTreeSet::from(["docs-team".to_string(), "reviewer".to_string()])
+        );
     }
 }

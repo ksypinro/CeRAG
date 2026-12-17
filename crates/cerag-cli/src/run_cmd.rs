@@ -203,6 +203,22 @@ pub(crate) struct BackgroundRun {
     pub(crate) model: String,
 }
 
+/// A background plan names exact paths, each inside its task category's globs.
+fn background_plan_paths(background: &BackgroundRun, paths: &[String]) -> Result<(), String> {
+    for path in paths {
+        if path.bytes().any(|byte| b"*?[]{}".contains(&byte))
+            || cerag_git::check_path(path).is_err()
+            || !background
+                .paths
+                .iter()
+                .any(|pattern| cerag_verify::scope::glob(pattern, path))
+        {
+            return Err("background plan requires exact paths in its task category".into());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn start_background(id: &str, request: Value, background: BackgroundRun) -> Result<Value, String> {
     start_with_background(id, data(request)?, Some(background))
 }
@@ -904,17 +920,7 @@ fn plan(log: &mut Journal, args: Value) -> Result<Value, String> {
             return Err("plan requires 1–20 scoped paths or globs".into());
         }
         if let Some(background) = &config.background {
-            for path in &plan.paths {
-                if path.bytes().any(|byte| b"*?[]{}".contains(&byte))
-                    || cerag_git::check_path(path).is_err()
-                    || !background
-                        .paths
-                        .iter()
-                        .any(|pattern| cerag_verify::scope::glob(pattern, path))
-                {
-                    return Err("background plan requires exact paths in its task category".into());
-                }
-            }
+            background_plan_paths(background, &plan.paths)?;
         }
         None
     };
@@ -1960,5 +1966,33 @@ pub(crate) fn mcp_external(id: &str) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => crate::index_cmd::fail(error),
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+
+    #[test]
+    fn background_plans_name_exact_paths_inside_the_category() {
+        let run = BackgroundRun {
+            base: "base".into(),
+            autonomy: Autonomy::A3,
+            paths: vec!["docs/**".into(), "README.md".into()],
+            model: "local".into(),
+        };
+        let ok = |paths: &[&str]| {
+            background_plan_paths(&run, &paths.iter().map(|p| p.to_string()).collect::<Vec<_>>())
+        };
+        assert!(ok(&["README.md", "docs/guide/setup.md"]).is_ok());
+        for refused in [
+            "docs/*.md",          // a glob, not an exact path
+            "src/main.rs",        // outside the category
+            "docs/../src/lib.rs", // traversal
+            "/etc/passwd",        // absolute
+            "README.md.bak",      // a near miss
+        ] {
+            assert!(ok(&["README.md", refused]).is_err(), "{refused}");
+        }
     }
 }

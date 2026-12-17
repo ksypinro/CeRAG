@@ -150,34 +150,40 @@ impl Tenant {
 impl Service {
     fn load(path: &str) -> Result<Self> {
         let config: Config = input(path)?;
-        if config.tenants.is_empty()
-            || config.tenants.values().any(|t| {
-                t.concurrency == 0
-                    || t.open_per_team == 0
-                    || t.open_per_reviewer == 0
-                    || t.drafts_per_hour == 0
-                    || t.repositories
-                        .values()
-                        .any(|r| r.team.is_empty() || r.categories.values().any(Vec::is_empty))
-            })
-        {
-            return Err(
-                "background configuration requires positive quotas and scoped task categories".into(),
-            );
-        }
-        if !(config.public_url.starts_with("https://")
-            || !config.production && config.public_url.starts_with("http://127.0.0.1:"))
-            || config
-                .public_url
-                .bytes()
-                .any(|b| b.is_ascii_whitespace() || b"<>&\"'".contains(&b))
-        {
-            return Err("use a trusted HTTPS background service URL".into());
-        }
+        validate(&config)?;
         let store = Store::connect(env(&config.postgres_env)?)?;
         Ok(Self { config, store })
     }
+}
 
+/// Reject configurations without positive quotas, scoped categories or a trusted public URL.
+fn validate(config: &Config) -> Result<()> {
+    if config.tenants.is_empty()
+        || config.tenants.values().any(|t| {
+            t.concurrency == 0
+                || t.open_per_team == 0
+                || t.open_per_reviewer == 0
+                || t.drafts_per_hour == 0
+                || t.repositories
+                    .values()
+                    .any(|r| r.team.is_empty() || r.categories.values().any(Vec::is_empty))
+        })
+    {
+        return Err("background configuration requires positive quotas and scoped task categories".into());
+    }
+    if !(config.public_url.starts_with("https://")
+        || !config.production && config.public_url.starts_with("http://127.0.0.1:"))
+        || config
+            .public_url
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b"<>&\"'".contains(&b))
+    {
+        return Err("use a trusted HTTPS background service URL".into());
+    }
+    Ok(())
+}
+
+impl Service {
     fn gate(&self) -> Result<()> {
         if self.config.production {
             let release: Release = input(home().join("policy/bp51-release.json"))
@@ -691,5 +697,83 @@ pub(crate) fn command(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => crate::index_cmd::fail(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(public_url: &str, production: bool) -> Config {
+        serde_json::from_value(json!({
+            "listen": "127.0.0.1:0", "public_url": public_url, "postgres_env": "UNUSED",
+            "model_url": "http://127.0.0.1:1", "model": "local", "production": production,
+            "tenants": {"staging": {
+                "github_secret_env": "G", "slack_secret_env": "S", "github": {}, "slack": {},
+                "concurrency": 2, "open_per_team": 2, "drafts_per_hour": 4,
+                "repositories": {"acme/app": {"checkout": "/tmp/app", "branch": "main", "team": "docs",
+                    "writers": ["maintainer"], "categories": {"docs": ["docs/**"]}}}}}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn configuration_needs_quotas_scoped_categories_and_a_trusted_url() {
+        assert!(validate(&config("https://cerag.example.org", true)).is_ok());
+        assert!(validate(&config("http://127.0.0.1:8082", false)).is_ok());
+        for (url, production) in [
+            ("http://127.0.0.1:8082", true),
+            ("http://cerag.example.org", false),
+            ("https://cerag.example.org/\"><script>", true),
+        ] {
+            assert!(validate(&config(url, production)).is_err(), "{url}");
+        }
+        let mut zero = config("https://cerag.example.org", true);
+        zero.tenants.get_mut("staging").unwrap().open_per_team = 0;
+        assert!(validate(&zero).is_err());
+        let mut unscoped = config("https://cerag.example.org", true);
+        unscoped
+            .tenants
+            .get_mut("staging")
+            .unwrap()
+            .repositories
+            .get_mut("acme/app")
+            .unwrap()
+            .categories
+            .insert("tests".into(), Vec::new());
+        assert!(validate(&unscoped).is_err());
+        assert!(
+            serde_json::from_value::<Config>(json!({"unknown": true})).is_err(),
+            "unknown keys are refused"
+        );
+    }
+
+    #[test]
+    fn repositories_are_available_only_to_listed_writers() {
+        let config = config("https://cerag.example.org", true);
+        let tenant = &config.tenants["staging"];
+        assert!(tenant.repository("acme/app", "maintainer").is_ok());
+        assert!(tenant.repository("acme/app", "someone-else").is_err());
+        assert!(tenant.repository("acme/other", "maintainer").is_err());
+    }
+
+    #[test]
+    fn the_dashboard_escapes_every_field() {
+        let hostile = "<img src=x onerror=alert(1)>";
+        let page = dashboard(
+            "staging\"><b>",
+            &json!({"id": hostile, "owner": hostile, "state": "active", "halt_reason": hostile,
+                "active_slots": 0, "tenant_limit": 2, "outcomes": {"failures":0,"executed":0,"rejections":0,"reviewed":0},
+                "sample_digest": hostile, "approved_digest": null,
+                "jobs": [{"run": hostile, "repository": hostile, "sample": false, "state": hostile,
+                    "queue_age": 0, "retries": 0, "reason": hostile, "evidence": "digest",
+                    "draft": "https://github.com/acme/app/pull/1\"><script>"}]}),
+        )
+        .0;
+        assert!(!page.contains("<img"), "{page}");
+        assert!(!page.contains("<script"), "{page}");
+        assert!(!page.contains("<b>"), "{page}");
+        let status = render(json!({"reason": hostile})).0;
+        assert!(!status.contains("<img"), "{status}");
     }
 }

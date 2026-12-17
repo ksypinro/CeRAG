@@ -207,4 +207,59 @@ mod tests {
         assert!(slack(body, &signature, "900", 1201, "test-secret").is_err());
         assert!(slack(body, &signature, "901", 910, "test-secret").is_err());
     }
+
+    #[test]
+    fn github_ignores_pull_request_comments_and_refuses_bots() {
+        let signed = |raw: &str| {
+            let sig = signature("sha256", raw.as_bytes());
+            github(raw.as_bytes(), &sig, "issue_comment", "test-secret")
+        };
+        let pull = r#"{"action":"created","installation":{"id":1},"sender":{"id":2,"type":"User"},"repository":{"full_name":"acme/lib"},"issue":{"number":3,"title":"t","pull_request":{}},"comment":{"id":4,"body":"/cerag run docs","user":{"id":2}}}"#;
+        assert!(signed(pull).unwrap().is_none());
+        let edited = pull
+            .replace("\"created\"", "\"edited\"")
+            .replace(",\"pull_request\":{}", "");
+        assert!(signed(&edited).unwrap().is_none());
+        let bot = r#"{"action":"created","installation":{"id":1},"sender":{"id":2,"type":"Bot"},"repository":{"full_name":"acme/lib"},"issue":{"number":3,"title":"t"},"comment":{"id":4,"body":"/cerag run docs","user":{"id":2}}}"#;
+        assert!(signed(bot).is_err());
+        let other_author = bot
+            .replace("\"Bot\"", "\"User\"")
+            .replace("\"user\":{\"id\":2}", "\"user\":{\"id\":9}");
+        assert!(signed(&other_author).is_err());
+        let chatter = bot
+            .replace("\"Bot\"", "\"User\"")
+            .replace("/cerag run docs", "thanks!");
+        assert!(signed(&chatter).unwrap().is_none());
+        assert!(
+            github(pull.as_bytes(), "sha256=00", "issue_comment", "").is_err(),
+            "an empty secret never verifies"
+        );
+    }
+
+    #[test]
+    fn slack_refuses_duplicate_fields_and_malformed_scope() {
+        let call = |body: &str| {
+            let sig = signature("v0", &[b"v0:900:".as_slice(), body.as_bytes()].concat());
+            slack(body.as_bytes(), &sig, "900", 900, "test-secret")
+        };
+        let base = "command=%2Fcerag&team_id=T1&user_id=U2&trigger_id=t";
+        assert!(call(&format!("{base}&text=run+acme%2Flib+docs+Fix")).is_ok());
+        assert!(
+            call(&format!("{base}&user_id=U3&text=run+acme%2Flib+docs+Fix")).is_err(),
+            "duplicate user"
+        );
+        for text in [
+            "run+acme%2F..+docs+Fix",
+            "run+acme+docs+Fix",
+            "run+acme%2Flib%2Fx+docs+Fix",
+            "run+acme%2Flib+docs%2A+Fix",
+            "run+acme%2Flib+docs",
+            "go+acme%2Flib+docs+Fix",
+        ] {
+            assert!(call(&format!("{base}&text={text}")).is_err(), "{text}");
+        }
+        assert!(
+            call("command=%2Fother&team_id=T1&user_id=U2&trigger_id=t&text=run+acme%2Flib+docs+Fix").is_err()
+        );
+    }
 }
