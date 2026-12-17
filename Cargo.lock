@@ -363,6 +363,7 @@ dependencies = [
  "cerag-context",
  "cerag-core",
  "cerag-daemon",
+ "cerag-derived",
  "cerag-facts",
  "cerag-git",
  "cerag-lexical",
@@ -449,6 +450,23 @@ dependencies = [
  "minisign-verify",
  "notify",
  "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cerag-derived"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cerag-cas",
+ "cerag-catalog",
+ "cerag-classify",
+ "cerag-core",
+ "cerag-git",
+ "cerag-lexical",
+ "cerag-models",
  "serde",
  "serde_json",
  "tempfile",
@@ -696,6 +714,7 @@ dependencies = [
  "cerag-classify",
  "cerag-context",
  "cerag-core",
+ "cerag-derived",
  "cerag-facts",
  "cerag-git",
  "cerag-history",

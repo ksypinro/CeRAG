@@ -21,6 +21,7 @@ mod codemode_cmd;
 mod config_cmd;
 mod daemon_cmd;
 mod debug_cmd;
+mod derived_cmd;
 mod doctor_cmd;
 mod eval_cmd;
 mod explain_cmd;
@@ -251,6 +252,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  and the environment-setup evaluation (BP-35)
                  Run a command in the local sandbox: no credentials, writes only to the
                  workspace, network only through the egress proxy's allowlist (BP-36)
+  derived generate --repo DIR --model ID --ledger FILE [--cap USD] [--workers N] [--estimate]
+                 Cited descriptions and summaries, bottom-up, by a capped model (BP-53)
+  derived check --repo DIR       Valid, stale (cited code changed) and broken artefacts
+  derived show --repo DIR (--path PATH | --module DIR | --repository)
+                 A summary with its citations, trust and model
   eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
   eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
               [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
@@ -390,6 +396,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["debug", "metrics", rest @ ..] => debug_cmd::metrics(rest),
         ["debug", "embed-cache", rest @ ..] => models_cmd::embed_cache(rest),
         ["models", rest @ ..] => models_cmd::models(rest),
+        ["derived", rest @ ..] => derived_cmd::derived(rest),
         ["eval", rest @ ..] => eval_cmd::eval(rest),
         ["codemode", rest @ ..] => codemode_cmd::codemode(rest),
         ["sandbox", rest @ ..] => sandbox_cmd::sandbox(rest),

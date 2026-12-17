@@ -1,0 +1,51 @@
+{
+  "broken": 0,
+  "chunks": 29031,
+  "commit": "bcb37ce71fba9b9f0fcd13a00870b7a4a340f7c4",
+  "levels": {
+    "chunk": 28945,
+    "file": 4126,
+    "module": 778,
+    "repository": 1
+  },
+  "model": "deepseek/deepseek-v4.1-flash",
+  "repository": "eval/data/crates/repo",
+  "stale": 0,
+  "stats": {
+    "calls": 614,
+    "errors": {},
+    "failed": 0,
+    "generated": 898,
+    "refused": {
+      "a sentence is 1 to 400 bytes": 1,
+      "a sentence may not address an agent (\"you must\")": 1,
+      "a sentence may not copy the code it cites": 85
+    },
+    "reused": 32952
+  },
+  "usd": 0.03828202600000097,
+  "valid": 33850,
+  "passes": [
+    {
+      "pass": "full",
+      "calls": 7198,
+      "usd": 0.742666,
+      "refused": {
+        "a sentence may not address an agent (\"you must\")": 5,
+        "a sentence may not copy the code it cites": 239
+      },
+      "failed": 174
+    },
+    {
+      "pass": "top-up after the per-location layer fix",
+      "calls": 614,
+      "usd": 0.038282,
+      "refused": {
+        "a sentence is 1 to 400 bytes": 1,
+        "a sentence may not address an agent (\"you must\")": 1,
+        "a sentence may not copy the code it cites": 85
+      },
+      "failed": 0
+    }
+  ]
+}

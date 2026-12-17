@@ -34,6 +34,7 @@ cerag-write = { path = "crates/cerag-write" }
 cerag-lexical = { path = "crates/cerag-lexical" }
 cerag-link = { path = "crates/cerag-link" }
 cerag-context = { path = "crates/cerag-context" }
+cerag-derived = { path = "crates/cerag-derived" }
 cerag-server = { path = "crates/cerag-server" }
 cerag-history = { path = "crates/cerag-history" }
 cerag-projects = { path = "crates/cerag-projects" }

@@ -28,6 +28,7 @@ cerag-connectors.workspace = true
 cerag-core.workspace = true
 cerag-daemon.workspace = true
 cerag-authz.workspace = true
+cerag-derived.workspace = true
 cerag-git.workspace = true
 cerag-lexical.workspace = true
 cerag-models.workspace = true

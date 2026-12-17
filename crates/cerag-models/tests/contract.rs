@@ -289,3 +289,25 @@ fn openrouter_reports_rerank_tokens_and_prefixes_query_instructions() {
         );
     }
 }
+
+#[test]
+fn reasoning_can_be_switched_off_for_short_replies() {
+    let m = MockProvider::start(DIMS);
+    let req = ChatRequest {
+        system: "You answer.".into(),
+        messages: vec![Message {
+            role: "user".into(),
+            content: "describe".into(),
+        }],
+        tools: vec![],
+        max_tokens: 100,
+    };
+    let plain = OpenAi::new(
+        endpoint(&m),
+        info("openai", ModelKind::Chat, DataClass::InferenceAllowed),
+    );
+    plain.complete(&req, Some("key-123")).unwrap();
+    assert!(!m.all_bodies().contains("\"reasoning\""));
+    plain.without_reasoning().complete(&req, Some("key-123")).unwrap();
+    assert!(m.all_bodies().contains("\"reasoning\":{\"enabled\":false}"));
+}

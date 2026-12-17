@@ -58,6 +58,11 @@ inbound-reference counts arrive with history (BP-16) and the graph (BP-14).
 - 200 verified files with matches, split evenly across shards so results do not depend on thread timing;
 - 50 results.
 
+**Generated fields** (BP-53, opt-in). With `CERAG_DERIVED=descriptions`, Concept and Change routes
+also fuse a BM25 field over generated, cited chunk descriptions. A hit counts only while its file has
+the blob the description cites; results show code, never the generated text. See
+[evidence-linked generated knowledge](derived-knowledge.md).
+
 **Live scan** (RET-015). `--worktree` indexes the working tree in memory, with the same classification,
 masking and parsing, and returns the same result shape.
 
