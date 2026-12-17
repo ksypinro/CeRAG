@@ -25,6 +25,15 @@ impl Endpoint {
     /// An endpoint at `base` (`https://api.example.com`). Plain HTTP only to this machine (tests and
     /// a self-hosted server on the same host) unless `allow_plaintext` (behind a TLS-terminating mesh).
     pub fn new(base: &str, allow_plaintext: bool, timeout: Duration) -> Result<Self, ModelError> {
+        Self::build(base, allow_plaintext, timeout, false)
+    }
+
+    /// A direct model endpoint that uses neither redirects nor environment proxies.
+    pub fn direct(base: &str, timeout: Duration) -> Result<Self, ModelError> {
+        Self::build(base, false, timeout, true)
+    }
+
+    fn build(base: &str, allow_plaintext: bool, timeout: Duration, direct: bool) -> Result<Self, ModelError> {
         if base.starts_with("http://")
             && !cerag_connectors::tls::is_loopback(host_of(base))
             && !allow_plaintext
@@ -39,9 +48,13 @@ impl Endpoint {
         }
         let tls =
             cerag_connectors::tls::client_config(None).map_err(|e| ModelError::Transport(e.to_string()))?;
-        let http = reqwest::blocking::Client::builder()
+        let mut builder = reqwest::blocking::Client::builder()
             .timeout(timeout)
-            .tls_backend_preconfigured(tls)
+            .tls_backend_preconfigured(tls);
+        if direct {
+            builder = builder.redirect(reqwest::redirect::Policy::none()).no_proxy();
+        }
+        let http = builder
             .build()
             .map_err(|e| ModelError::Transport(e.to_string()))?;
         Ok(Self {

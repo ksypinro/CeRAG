@@ -883,6 +883,148 @@ fn publish(
     category: &str,
     host: &mut dyn Host,
 ) -> Result<Value, String> {
+    publish_guarded(log, home, proposal, category, host, &mut || Ok(()))
+}
+
+pub(crate) fn background_category(home: &Path, repository: &str, category: &str) -> Result<(), String> {
+    if !pilot(home, repository)?
+        .task_categories
+        .iter()
+        .any(|item| item == category)
+    {
+        return Err("task category is outside the recorded write-pilot opt-in".into());
+    }
+    Ok(())
+}
+
+fn background_github() -> Result<GitHub, String> {
+    let home = cerag_daemon::paths::home();
+    let broker = ProposerBroker::from_file(&home.join("policy/proposer.secrets"))?;
+    let client = Client::for_writes().map_err(|_| "GitHub client initialization failed")?;
+    Ok(GitHub { broker, client })
+}
+
+pub(crate) fn background_report(log: &Journal, repository: &str) -> Result<Value, String> {
+    let home = cerag_daemon::paths::home();
+    let proposal = verified(log, &home, repository, policy_gate::now()?)?;
+    let digest = document(log, "seal")?["report"].clone();
+    let Some(blob) = log.entries().iter().rev().find_map(|entry| match entry {
+        Entry::Artifact { kind, content } if kind == "signed_report" && digest == content.digest() => {
+            Some(content)
+        }
+        _ => None,
+    }) else {
+        return Err("signed background report is unavailable".into());
+    };
+    let verified_report =
+        cerag_sandbox::output::redact(&String::from_utf8(log.load(blob).map_err(err)?).map_err(err)?);
+    Ok(json!({
+        "patch":cerag_sandbox::output::redact(&proposal.patch),
+        "report":digest,
+        "verification":verified_report,
+        "teams":proposal.teams,
+        "reviewers":proposal.users,
+    }))
+}
+
+/// Finds a draft from an interrupted publication without issuing a second write.
+pub(crate) fn reconcile_background(log: &Journal, repository: &str) -> Result<Option<u64>, String> {
+    if let Ok(record) = document(log, "published_proposal")
+        && record["repo"] == repository
+        && record["host"] == "github"
+    {
+        return Ok(record["draft"].as_u64());
+    }
+    let pushed = match document(log, "pushed_proposal") {
+        Ok(record) if record["repo"] == repository && record["host"] == "github" => record,
+        _ => return Ok(None),
+    };
+    let branch = pushed["branch"].as_str().ok_or("missing recorded branch")?;
+    let owner = repository.split_once('/').ok_or("missing repository owner")?.0;
+    let pulls = background_get(repository, &format!("/pulls?state=all&head={owner}:{branch}"))?;
+    let mut matches = pulls
+        .as_array()
+        .ok_or("invalid GitHub pull request list")?
+        .iter()
+        .filter(|pull| {
+            pull["head"]["ref"] == branch
+                && pull["head"]["sha"] == pushed["commit"]
+                && pull["head"]["repo"]["full_name"]
+                    .as_str()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(repository))
+        });
+    let found = matches.next().and_then(|pull| pull["number"].as_u64());
+    if matches.next().is_some() {
+        return Err("multiple GitHub pull requests match the recorded proposal".into());
+    }
+    Ok(found)
+}
+
+pub(crate) fn background_get(repository: &str, path: &str) -> Result<Value, String> {
+    let host = background_github()?;
+    let now = policy_gate::now()?;
+    let grant = host.broker.grant(repository, now).map_err(err)?;
+    let credential = host
+        .broker
+        .credential(&grant, repository, "pull_requests:write", now)
+        .map_err(err)?;
+    let url = format!("https://api.github.com/repos/{repository}{path}");
+    host.client.call(
+        &url,
+        &[
+            ("authorization", credential.header()),
+            ("accept", "application/vnd.github+json".into()),
+        ],
+        None,
+    )
+}
+
+pub(crate) fn publish_background(
+    log: &mut Journal,
+    repository: &str,
+    category: &str,
+    teams: &BTreeSet<String>,
+    reviewers: &BTreeSet<String>,
+    guard: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<u64, String> {
+    if let Ok(record) = document(log, "published_proposal")
+        && record["repo"] == repository
+        && record["host"] == "github"
+        && log
+            .run()
+            .candidate()
+            .is_some_and(|candidate| record["candidate"] == candidate.patch)
+    {
+        return record["draft"]
+            .as_u64()
+            .ok_or_else(|| "missing published draft".into());
+    }
+    let home = cerag_daemon::paths::home();
+    let proposal = verified(log, &home, repository, policy_gate::now()?)?;
+    if proposal
+        .teams
+        .iter()
+        .any(|name| !teams.contains(&name.to_ascii_lowercase()))
+        || proposal
+            .users
+            .iter()
+            .any(|name| !reviewers.contains(&name.to_ascii_lowercase()))
+    {
+        return Err("proposal's code-owner assignments changed after capacity reservation".into());
+    }
+    publish_guarded(log, &home, &proposal, category, &mut background_github()?, guard)?["draft"]
+        .as_u64()
+        .ok_or_else(|| "missing published draft".into())
+}
+
+fn publish_guarded(
+    log: &mut Journal,
+    home: &Path,
+    proposal: &Verified,
+    category: &str,
+    host: &mut dyn Host,
+    guard: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<Value, String> {
     host_admission(log, home, proposal, "push")?;
     // The write pilot: owners' opt-in, allow-listed task categories and open-draft limits.
     let policy = pilot(home, &proposal.repository)?;
@@ -911,23 +1053,31 @@ fn publish(
         return Err("host base moved; verify the new base".into());
     }
     host_admission(log, home, proposal, "push")?;
+    guard()?;
     host.push(dir.path(), proposal, &commit, prior)?;
-    let record = json!({"repo":proposal.repository,"host":host.label(),"branch":branch,"commit":commit});
+    let record = json!({"repo":proposal.repository,"host":host.label(),"branch":branch,"commit":commit,
+        "candidate":blake3::hash(proposal.patch.as_bytes()).to_hex().as_str()});
     log.commit(vec![artifact(log, "pushed_proposal", &record)?])
         .map_err(err)?;
     if host.base(proposal)? != proposal.base {
         return Err("host base moved after push; draft refused".into());
     }
     host_admission(log, home, proposal, "open_draft_pr")?;
+    guard()?;
+    log.commit(vec![artifact(log, "draft_publication_intent", &record)?])
+        .map_err(err)?;
     let number = host.draft(proposal, &commit, &mut || {
+        guard()?;
         host_admission(log, home, proposal, "open_draft_pr")
     })?;
     host_admission(log, home, proposal, "draft_metadata")?;
+    guard()?;
     host.label_draft(proposal, number)?;
     host_admission(log, home, proposal, "draft_metadata")?;
     // The draft already exists. A host refusal, such as GitHub's refusal to request review from the
     // pull-request author, is recorded with the published draft. Branch protection still requires the
     // code owner's review.
+    guard()?;
     let reviewers = match host.reviewers(proposal, number) {
         Ok(()) => json!({"requested":true}),
         Err(error) => json!({"requested":false,"error":cerag_sandbox::output::redact(&error)}),

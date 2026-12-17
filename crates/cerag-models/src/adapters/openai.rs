@@ -13,18 +13,48 @@ use serde_json::{Value, json};
 pub struct OpenAi {
     endpoint: Endpoint,
     info: ModelInfo,
+    bearer_required: bool,
 }
 
 impl OpenAi {
     /// A model at an endpoint.
     pub fn new(endpoint: Endpoint, info: ModelInfo) -> Self {
-        Self { endpoint, info }
+        Self {
+            endpoint,
+            info,
+            bearer_required: true,
+        }
     }
-}
 
-fn auth(key: Option<&str>) -> Result<Vec<(&'static str, String)>, ModelError> {
-    let key = key.ok_or_else(|| ModelError::Refused("no key for this provider".into()))?;
-    Ok(vec![("authorization", format!("Bearer {key}"))])
+    /// A self-hosted model on a loopback listener. Local requests do not carry provider secrets.
+    pub fn loopback(base: &str, timeout: std::time::Duration, info: ModelInfo) -> Result<Self, ModelError> {
+        let url =
+            reqwest::Url::parse(base).map_err(|_| ModelError::Refused("invalid local model URL".into()))?;
+        if info.data_class != crate::DataClass::SelfHosted
+            || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(ModelError::Refused(
+                "local model requires a self-hosted loopback endpoint".into(),
+            ));
+        }
+        Ok(Self {
+            endpoint: Endpoint::direct(url.as_str(), timeout)?,
+            info,
+            bearer_required: false,
+        })
+    }
+
+    fn auth(&self, key: Option<&str>) -> Result<Vec<(&'static str, String)>, ModelError> {
+        if !self.bearer_required {
+            return Ok(Vec::new());
+        }
+        let key = key.ok_or_else(|| ModelError::Refused("no key for this provider".into()))?;
+        Ok(vec![("authorization", format!("Bearer {key}"))])
+    }
 }
 
 impl EmbeddingProvider for OpenAi {
@@ -46,7 +76,7 @@ impl EmbeddingProvider for OpenAi {
         if let Some(d) = req.dimensions {
             body["dimensions"] = json!(d);
         }
-        let v = self.endpoint.post("/v1/embeddings", &auth(key)?, &body)?;
+        let v = self.endpoint.post("/v1/embeddings", &self.auth(key)?, &body)?;
         let mut data: Vec<&Value> = v["data"]
             .as_array()
             .ok_or_else(|| ModelError::Provider("no data in the response".into()))?
@@ -93,7 +123,9 @@ impl ChatProvider for OpenAi {
                     .collect::<Vec<_>>()
             );
         }
-        let v = self.endpoint.post("/v1/chat/completions", &auth(key)?, &body)?;
+        let v = self
+            .endpoint
+            .post("/v1/chat/completions", &self.auth(key)?, &body)?;
         let choice = &v["choices"][0];
         let msg = &choice["message"];
         let tool_calls = msg["tool_calls"]

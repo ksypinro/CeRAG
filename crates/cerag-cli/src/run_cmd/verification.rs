@@ -558,6 +558,7 @@ mod tests {
             allow_draft: false,
             conventions: Default::default(),
             intent_replies: vec![json!({"beyond_scope":true,"reason":"scripted concern"}).to_string()],
+            background: None,
         };
         let manifest = Manifest {
             id: "seal-fixture".into(),

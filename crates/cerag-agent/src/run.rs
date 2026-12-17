@@ -54,6 +54,8 @@ pub enum Stop {
     Success,
     /// A reviewer rejected the proposal.
     Rejected,
+    /// The managed workspace has no changes to propose.
+    NoChange,
     /// The operator cancelled the run.
     Cancelled,
     /// A budget dimension is exhausted.

@@ -23,6 +23,7 @@
 //! [`pg::PgCatalog`]), which also holds the audit log (BP-24). Query nodes serving from server
 //! storage are [`fleet::node`] (BP-26); the admin API is the CLI (BP-25).
 
+pub mod background;
 pub mod bus;
 pub mod cache;
 pub mod config;

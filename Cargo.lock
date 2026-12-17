@@ -349,6 +349,7 @@ dependencies = [
 name = "cerag-cli"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "blake3",
  "cerag-agent",
  "cerag-api",
@@ -659,6 +660,7 @@ dependencies = [
  "tokio-postgres-rustls",
  "toml",
  "tracing",
+ "url",
 ]
 
 [[package]]

@@ -524,7 +524,7 @@ pending:
         Complete the independent penetration test after development and resolve any high or critical
         findings before the write pilot (REL-022).
   - phase: BP-51
-    merged: pending
+    merged: 2026-12-12
     local_evidence:
       - >-
         The proposer enforces the write pilot before pushing: the owners' recorded opt-in (REL-052),
@@ -554,3 +554,31 @@ pending:
       - >-
         Sign the analysis plan, the engineering-security approvals (REL-050) and each repository's
         opt-in (REL-052).
+  - phase: BP-52
+    merged: pending
+    local_evidence:
+      - >-
+        Postgres concurrent redelivery creates one run. Signed GitHub and Slack fixture requests
+        passed through HTTP intake and the worker with a loopback model. An A2 repository was
+        refused and a write switch blocked a queued run before workspace creation.
+      - >-
+        A simulated 20-target campaign completed. Independent failure and rejection drills halted
+        above the configured limits. Queue tests cover tenant capacity, campaign priority, and
+        read-only reconciliation of an interrupted publication.
+      - >-
+        The campaign budget counts managed execution attempts, including retries and resumptions,
+        and halts a campaign that spends it. The worker retries outcomes it cannot record and
+        tolerates brief store outages. CLI tests cover configuration checks, writer scoping,
+        dashboard escaping, exact-path background plans and the worker's outcome handling.
+    open_items:
+      - >-
+        Complete one campaign across at least 20 opted-in repositories against real GitHub and
+        retain draft, verification, review, and halt evidence.
+      - >-
+        Record the BP-51 release gate before enabling production background runs and campaigns.
+      - >-
+        Publication and reconciliation against GitHub (publish_background, reconcile_background)
+        are exercised only by the smoke drill's no-change runs, not by a scripted GitHub test.
+      - >-
+        Tenant queues are one JSON row each, rewritten on every scheduling pass and never pruned:
+        archive finished campaigns before queues grow large.
