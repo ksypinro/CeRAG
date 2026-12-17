@@ -79,6 +79,8 @@ fn ten() -> usize {
 
 /// Results fused across all pages; pages slice this list.
 const FUSED_MAX: usize = 200;
+/// Hits taken from each generated field (BP-53).
+const DERIVED_MAX: usize = 50;
 
 /// The plan for an explicit mode.
 fn explicit(mode: &str, q: &str) -> Plan {
@@ -128,6 +130,52 @@ fn path_passes(f: &FileInfo, filters: &Filters) -> bool {
         && (filters.languages.is_empty()
             || f.language.as_ref().is_some_and(|l| filters.languages.contains(l)))
         && f.classes & filters.exclude_classes == 0
+}
+
+/// Hits from a generated field (BP-53), kept only where the file still has the cited blob (INC-096)
+/// and passes the filters. The generated text itself is never returned: results show the code.
+fn generated_hits(
+    view: &View<'_>,
+    index: &cerag_derived::index::TextIndex,
+    query: &str,
+    filters: &Filters,
+    field: &str,
+) -> Vec<Hit> {
+    let reason = if field == "described" {
+        "description: generated, cites this code"
+    } else {
+        "summary: generated, cites this file"
+    };
+    // One catalog lookup per distinct file; hits past `DERIVED_MAX` add little under RRF (k = 60).
+    let mut files: std::collections::HashMap<String, Option<(FileInfo, String)>> =
+        std::collections::HashMap::new();
+    index
+        .search(query, DERIVED_MAX)
+        .into_iter()
+        .filter_map(|(score, t)| {
+            let (f, blob) = files
+                .entry(t.path.clone())
+                .or_insert_with(|| view.file_and_blob(&t.path).ok().flatten())
+                .clone()?;
+            if blob != t.blob {
+                return None;
+            }
+            path_passes(&f, filters).then(|| Hit {
+                path: t.path.clone(),
+                blob: t.blob.clone(),
+                language: f.language.clone(),
+                tier: 3,
+                classes: f.classes,
+                start_line: t.start_line,
+                end_line: t.end_line,
+                match_lines: Vec::new(),
+                score: score * class_factor(f.classes),
+                reason: reason.into(),
+                symbol: None,
+                also_in: Vec::new(),
+            })
+        })
+        .collect()
 }
 
 /// Files whose path matches `q` (TOOL-050, Path route).
@@ -787,7 +835,25 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     if (!engine.layers.dense || issue_lexical) && plan.paths.iter().any(|p| !p.uses_model()) {
         plan.paths.retain(|p| !p.uses_model());
     }
-    let mut route_paths: Vec<String> = Vec::new();
+    // Generated retrieval fields (BP-53): on Concept and Change routes, when their layer is on and the
+    // repository has a generated layer. A field is a ranking signal only: results show code.
+    let derived = engine
+        .derived
+        .get(&r.scope.repo)
+        .filter(|_| matches!(plan.class, QueryClass::Concept | QueryClass::Change))
+        .filter(|_| !overridden || matches!(a.mode.as_str(), "hybrid" | "semantic"));
+    let fields: Vec<&'static str> = derived
+        .map(|_| {
+            [
+                (engine.layers.descriptions, "described"),
+                (engine.layers.summaries, "summarised"),
+            ]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect()
+        })
+        .unwrap_or_default();
+    let mut route_paths: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
     for p in &plan.paths {
         if !route_paths.iter().any(|n| n == p.name()) {
             route_paths.push(p.name().to_string());
@@ -837,6 +903,19 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             engine.layers.dense.then_some(&dense),
         )
     })?;
+    if let Some(d) = derived {
+        for field in &fields {
+            let index = if *field == "described" {
+                &d.descriptions
+            } else {
+                &d.summaries
+            };
+            let hits = recorder::stage("derived", || {
+                generated_hits(&r.view, index, &query, &filters, field)
+            });
+            ran.lists.push((field, hits));
+        }
+    }
     if ran.timed_out {
         notes.push("the search hit its time limit; results are partial".into());
     }

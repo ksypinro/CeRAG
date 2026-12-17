@@ -105,3 +105,35 @@ fn an_unpriced_model_and_a_token_priced_reranker_are_bounded() {
     assert!(s[0] > s[1]);
     assert!((cap.spent() - 10.0 * 0.02 / 1e6).abs() < 1e-12, "{}", cap.spent());
 }
+
+#[test]
+fn parallel_callers_write_whole_ledger_lines() {
+    let m = MockProvider::start(8);
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().join("spend.jsonl");
+    let mut info = openrouter::candidate_by_id("openai/text-embedding-3-small")
+        .unwrap()
+        .info;
+    info.dimensions = vec![8];
+    let model = openrouter::embedding(openrouter::endpoint(&m.url).unwrap(), info);
+    let cap = Arc::new(SpendCap::new(1.0, Some(ledger.clone())).unwrap());
+    let g = gateway(cap.clone());
+    std::thread::scope(|s| {
+        for t in 0..8 {
+            let (g, model) = (&g, &model);
+            s.spawn(move || {
+                for i in 0..10 {
+                    let text = vec![format!("text {t} {i}")];
+                    g.embed(model, &caller(), &text, InputType::Document, None)
+                        .unwrap();
+                }
+            });
+        }
+    });
+    let text = std::fs::read_to_string(&ledger).unwrap();
+    assert_eq!(text.lines().count(), 80);
+    // Every line is one record, and a new process reads them all.
+    assert!(text.lines().all(|l| l.matches("\"at\"").count() == 1));
+    let again = SpendCap::new(1.0, Some(ledger)).unwrap();
+    assert!((again.spent() - cap.spent()).abs() < 1e-12);
+}

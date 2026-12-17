@@ -307,14 +307,17 @@ impl SpendCap {
     }
 
     fn record(&self, s: Spend) {
-        *self.spent.lock().unwrap_or_else(|e| e.into_inner()) += s.usd;
+        // The line is written whole, in one write, while the lock is held: concurrent callers (BP-53's
+        // parallel workers) must not interleave their lines.
+        let mut spent = self.spent.lock().unwrap_or_else(|e| e.into_inner());
+        *spent += s.usd;
         if let Some(p) = &self.ledger {
-            let line = serde_json::to_string(&s).unwrap_or_default();
+            let line = format!("{}\n", serde_json::to_string(&s).unwrap_or_default());
             let written = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(p)
-                .and_then(|mut f| writeln!(f, "{line}"));
+                .and_then(|mut f| f.write_all(line.as_bytes()));
             if let Err(e) = written {
                 tracing::error!(error = %e, "the spend ledger could not be written");
             }

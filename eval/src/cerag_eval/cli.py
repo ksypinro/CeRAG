@@ -456,6 +456,18 @@ def main(argv: list[str] | None = None) -> int:
                    help="waive the latency rule, with who decided it, when and why (recorded in each decision)")
     s.set_defaults(fn=cmd_layers)
 
+    s = sub.add_parser("derived", help="BP-53: generated-knowledge layer decisions (RET-040, ING-093, ING-094)")
+    s.add_argument("--ablation", required=True, help="directory of `cerag eval ablate` rows (B2, B2D, B2S, B2DS)")
+    s.add_argument("--out", required=True, help="where to write the records (docs/eval/bp53)")
+    s.add_argument("--generation", help="the report of `cerag derived generate --report`")
+    s.add_argument("--spend", help="the gateway's spend ledger, recorded once into the development ledger")
+    s.add_argument("--ledger", help="development ledger (default CERAG_LEDGER or ~/.cerag/ledger.json)")
+    s.add_argument("--normalise", action="store_true", help="rewrite --spend one record per line first")
+    s.add_argument("--tolerance", type=float, default=0.02)
+    s.add_argument("--min-queries", type=int, default=20)
+    s.add_argument("--cost-budget", type=float, default=0.001, help="USD per query")
+    s.set_defaults(fn=cmd_derived)
+
     s = sub.add_parser("utilisation", help="BP-34: explored versus used (CTX-052) and read-path outcomes (REL-043)")
     s.add_argument("--runs", required=True, help="a directory of run bundles")
     s.add_argument("--out", help="where to write the report (markdown)")
@@ -527,6 +539,18 @@ def cmd_shadow_gate(a: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md)
     print(f"{verdict}: {out}")
+    return 0
+
+
+def cmd_derived(a: argparse.Namespace) -> int:
+    from . import derived
+    if a.normalise and a.spend:
+        print(f"ledger: {derived.normalise_ledger(Path(a.spend))} records")
+    v = derived.run(Path(a.ablation), Path(a.out), Path(a.generation) if a.generation else None,
+                    Path(a.spend) if a.spend else None, Path(a.ledger) if a.ledger else None,
+                    a.tolerance, a.min_queries, a.cost_budget)
+    for k, x in v.items():
+        print(f"{k}: {x}")
     return 0
 
 

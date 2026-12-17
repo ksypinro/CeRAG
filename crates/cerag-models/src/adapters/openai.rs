@@ -14,6 +14,7 @@ pub struct OpenAi {
     endpoint: Endpoint,
     info: ModelInfo,
     bearer_required: bool,
+    reasoning_off: bool,
 }
 
 impl OpenAi {
@@ -23,7 +24,15 @@ impl OpenAi {
             endpoint,
             info,
             bearer_required: true,
+            reasoning_off: false,
         }
+    }
+
+    /// Ask the provider not to spend output tokens on hidden reasoning (OpenRouter's
+    /// `reasoning.enabled = false`), for short, formatted replies (BP-53).
+    pub fn without_reasoning(mut self) -> Self {
+        self.reasoning_off = true;
+        self
     }
 
     /// A self-hosted model on a loopback listener. Local requests do not carry provider secrets.
@@ -45,6 +54,7 @@ impl OpenAi {
             endpoint: Endpoint::direct(url.as_str(), timeout)?,
             info,
             bearer_required: false,
+            reasoning_off: false,
         })
     }
 
@@ -114,6 +124,9 @@ impl ChatProvider for OpenAi {
                 .map(|m| json!({"role": m.role, "content": m.content})),
         );
         let mut body = json!({"model": self.info.id, "messages": messages, "max_tokens": req.max_tokens});
+        if self.reasoning_off {
+            body["reasoning"] = json!({"enabled": false});
+        }
         if !req.tools.is_empty() {
             body["tools"] = json!(
                 req.tools

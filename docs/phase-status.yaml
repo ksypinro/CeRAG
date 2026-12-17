@@ -555,7 +555,7 @@ pending:
         Sign the analysis plan, the engineering-security approvals (REL-050) and each repository's
         opt-in (REL-052).
   - phase: BP-52
-    merged: pending
+    merged: 2026-12-17
     local_evidence:
       - >-
         Postgres concurrent redelivery creates one run. Signed GitHub and Slack fixture requests
@@ -582,3 +582,39 @@ pending:
       - >-
         Tenant queues are one JSON row each, rewritten on every scheduling pass and never pruned:
         archive finished campaigns before queues grow large.
+  - phase: BP-53
+    merged: pending
+    local_evidence:
+      - >-
+        A new cerag-derived crate builds cited descriptions and file, directory and repository
+        summaries bottom-up. Every sentence must cite evidence it was shown, may not copy 40 or more
+        characters of cited code, and may not carry hidden characters or instruction-like phrasing.
+        Artefacts are keyed by their inputs, inherit the least trusted source's trust, are written
+        only by the control plane, and stop counting when a cited blob changes (INC-096).
+      - >-
+        Descriptions and file summaries are BM25 fields fused into search on Concept and Change
+        routes, off by default (CERAG_DERIVED). Hits are checked against the current blob at query
+        time and results carry code only. Tests cover the checks, keys, invalidation, the store,
+        scripted bottom-up generation, duplicate code across files, and search with stale code.
+      - >-
+        The ablation on 300 public-crate queries: descriptions improve MRR@10 from 0.359 to 0.475
+        [+0.076, +0.155] (concept and change improve, no regression, +3 ms p50) and ship opt-in;
+        file summaries lower concept MRR by 0.012 and stay off (docs/eval/bp53). Generation cost
+        $0.822 of the $1 cap with deepseek-v4.1-flash, reasoning off.
+    open_items:
+      - >-
+        Run the description ablation on a repository no model has seen before enabling it by default:
+        the public-crate queries are the crates' own doc comments, so +0.115 is an upper bound.
+      - >-
+        Measure whether repository and directory summaries help agents on architecture questions
+        (the agent-level half of the card) in the BP-58 agent ablations; this gate is retrieval-only.
+      - >-
+        Regeneration on change is a manual `cerag derived generate`; the daemon does not yet
+        regenerate descriptions for changed blobs after an index update.
+      - >-
+        The daemon and MCP server load a layer at engine start; a layer regenerated later is picked
+        up only on restart.
+      - >-
+        Sign the decision records (reviewer and date) in docs/eval/bp53.
+      - >-
+        Rotate the OpenRouter key: it was shown in a terminal during the BP-53 run.

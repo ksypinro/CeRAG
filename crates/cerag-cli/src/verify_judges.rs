@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub(crate) const MODEL: &str = "anthropic/claude-haiku-5.5";
 
 /// Known prices (USD per million tokens in, out), as listed on 2026-11-21.
-fn price(id: &str) -> Option<(f64, f64)> {
+pub(crate) fn price(id: &str) -> Option<(f64, f64)> {
     match id {
         "anthropic/claude-haiku-5.5" => Some((0.10, 0.50)),
         "deepseek/deepseek-v4.1-flash" => Some((0.05, 0.199)),
@@ -72,12 +72,41 @@ impl Chat for GatewayChat {
 
 /// The BP-40 gateway: OpenRouter approved for generation on synthetic fixtures only, capped.
 pub(crate) fn chat(model_id: &str, cap: Arc<SpendCap>) -> Result<GatewayChat, String> {
+    let (gateway, model) = openrouter_chat(
+        model_id,
+        cap,
+        "project owner, BP-40 (judges on synthetic corpus fixtures only, $0.50 cap)",
+        "2026-11-21",
+    )?;
+    Ok(GatewayChat {
+        gateway,
+        model,
+        caller: Caller {
+            tenant: "local".into(),
+            repo: "cerag-verify-corpus".into(),
+            task_class: Some("verify-judges".into()),
+            task_id: None,
+        },
+        max_tokens: 2500,
+        calls: 0,
+        failures: 0,
+    })
+}
+
+/// A capped gateway approving OpenRouter for generation, and the chat model `model_id` at its recorded
+/// price.
+pub(crate) fn openrouter_chat(
+    model_id: &str,
+    cap: Arc<SpendCap>,
+    approved_by: &str,
+    approved_on: &str,
+) -> Result<(Gateway, OpenAi), String> {
     let (pin, pout) = price(model_id).ok_or_else(|| format!("{model_id}: no recorded price; use {MODEL}"))?;
     let register = Register::new([Approval {
         provider: openrouter::PROVIDER.into(),
         data_class: DataClass::InferenceAllowed,
-        approved_by: "project owner, BP-40 (judges on synthetic corpus fixtures only, $0.50 cap)".into(),
-        approved_on: "2026-11-21".into(),
+        approved_by: approved_by.into(),
+        approved_on: approved_on.into(),
     }]);
     let gateway = Gateway::new(
         register,
@@ -102,19 +131,7 @@ pub(crate) fn chat(model_id: &str, cap: Arc<SpendCap>) -> Result<GatewayChat, St
         usd_per_mtok_out: Some(pout),
         data_class: DataClass::InferenceAllowed,
     };
-    Ok(GatewayChat {
-        gateway,
-        model: OpenAi::new(endpoint, info),
-        caller: Caller {
-            tenant: "local".into(),
-            repo: "cerag-verify-corpus".into(),
-            task_class: Some("verify-judges".into()),
-            task_id: None,
-        },
-        max_tokens: 2500,
-        calls: 0,
-        failures: 0,
-    })
+    Ok((gateway, OpenAi::new(endpoint, info)))
 }
 
 fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {

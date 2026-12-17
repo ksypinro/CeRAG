@@ -376,6 +376,18 @@ impl<'a> View<'a> {
         }
     }
 
+    /// A file's information and blob id in one lookup, for an indexed generation.
+    pub fn file_and_blob(&self, path: &str) -> ViewResult<Option<(FileInfo, String)>> {
+        match self {
+            View::Indexed(i) => Ok(i
+                .index
+                .file(&i.generation.id, path)
+                .map_err(|e| e.to_string())?
+                .map(|r| (info(path.to_string(), &r), r.blob_oid.clone()))),
+            View::Live { .. } => Ok(None),
+        }
+    }
+
     /// Every file's blob id, for an indexed generation, in path order.
     pub fn blobs(&self) -> ViewResult<Vec<(String, String)>> {
         match self {

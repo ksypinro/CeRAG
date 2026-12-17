@@ -130,6 +130,9 @@ pub struct Engine {
     pub dense_backend: crate::dense::Backend,
     /// Retrieval layers that can be switched off or on for ablations (RET-040).
     pub layers: RetrievalLayers,
+    /// Generated retrieval fields by repository name (BP-53, ING-093, ING-094): used only when their
+    /// layer is on, and only where the cited code is unchanged (INC-096).
+    pub derived: BTreeMap<String, Arc<cerag_derived::index::Retrieval>>,
     /// The opt-in capture shim (BP-33): records tool calls on repositories whose owner consented.
     pub capture: Option<crate::capture::Capture>,
     /// Where memory notes live (`$CERAG_HOME`, BP-34).
@@ -162,6 +165,12 @@ pub struct RetrievalLayers {
     pub issue_models: bool,
     /// Memory notes in context packs (CTX-073): off until the repository's ablation decides (EVAL-082).
     pub memory_notes: bool,
+    /// Generated chunk descriptions as a retrieval field on Concept and Change routes (ING-094): off
+    /// until its ablation passes (docs/eval/bp53/).
+    pub descriptions: bool,
+    /// Generated file summaries as a file-level retrieval field (ING-093): off until its ablation
+    /// passes (docs/eval/bp53/).
+    pub summaries: bool,
     /// Weight of the `symbol` path in reciprocal-rank fusion (1: plain RRF). 2 since BP-33: a symbol the
     /// query names exactly was drowned by ranked paths agreeing on weaker files; shadow replay recall@10
     /// rose from 0.506 to 0.535 (pytest) and 0.399 to 0.451 (pylint), both held out
@@ -179,6 +188,8 @@ impl Default for RetrievalLayers {
             issue_models: false,
             symbol_weight: 2.0,
             memory_notes: false,
+            descriptions: false,
+            summaries: false,
         }
     }
 }
@@ -220,7 +231,7 @@ fn layer(g: &GenerationRecord, name: &str) -> LayerStatus {
 impl Engine {
     /// An engine over `index` serving `repos` (the first is the default).
     pub fn new(index: Index, cursor_key: CursorKey, repos: Vec<RepoTarget>) -> Self {
-        Self {
+        let mut e = Self {
             index,
             cursor_key,
             clock: Clock::System,
@@ -241,6 +252,7 @@ impl Engine {
                 .and_then(|root| cerag_models::trace_ranker::TraceRanker::active(&PathBuf::from(root))),
             dense_backend: crate::dense::Backend::Auto,
             layers: RetrievalLayers::default(),
+            derived: BTreeMap::new(),
             capture: Some(crate::capture::Capture::from_env()),
             context_files: crate::context_files::Policy::from_home(
                 &std::env::var_os("CERAG_HOME")
@@ -259,6 +271,31 @@ impl Engine {
             graphs: Default::default(),
             cochange: Mutex::new(Vec::new()),
             diffs: Mutex::new(Vec::new()),
+        };
+        // `CERAG_DERIVED=descriptions[,summaries]` turns on generated retrieval fields (BP-53) and loads
+        // each repository's generated layer, if one was written. Off by default.
+        if let Ok(fields) = std::env::var("CERAG_DERIVED") {
+            let on = |f: &str| fields.split(',').any(|x| x.trim() == f);
+            e.layers.descriptions = on("descriptions");
+            e.layers.summaries = on("summaries");
+            if e.layers.descriptions || e.layers.summaries {
+                e.load_derived();
+            }
+        }
+        e
+    }
+
+    /// Load each served repository's generated layer from `$CERAG_HOME/derived` (BP-53). Stale
+    /// artefacts are skipped per hit at query time, where the file's current blob is known.
+    pub fn load_derived(&mut self) {
+        for t in &self.repos {
+            if let Some(store) = cerag_derived::Store::existing(&self.notes_home, &t.name) {
+                let artefacts = store.load_unchecked();
+                self.derived.insert(
+                    t.name.clone(),
+                    Arc::new(cerag_derived::index::Retrieval::build(&artefacts)),
+                );
+            }
         }
     }
 

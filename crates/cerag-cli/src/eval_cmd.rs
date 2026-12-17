@@ -25,7 +25,7 @@ use std::time::Instant;
 const USAGE: &str =
     "usage: cerag eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
        cerag eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
-                         [--profiles B2,B3,B4,B5] [--cap USD] [--estimate]
+                         [--profiles B2,B3,B4,B5,B2D,B2S,...] [--cap USD] [--estimate]
        cerag eval issues --set DIR --model ID --reranker ID --ledger FILE --out DIR
                          [--profiles L2,I2,L4,I4] [--cap USD] [--estimate]
        cerag eval prune --repo DIR --queries FILE --out DIR";
@@ -440,15 +440,45 @@ pub(crate) fn citation_span(c: &str) -> (&str, u64, u64) {
 }
 
 /// One retrieval profile (requirement.md Section 16 profiles, retrieval-only).
-fn profile(name: &str) -> Result<(bool, bool, bool), String> {
-    // (dense, rerank, graph expansion)
-    match name {
-        "B2" => Ok((false, false, false)),
-        "B3" => Ok((true, false, false)),
-        "B4" => Ok((true, true, false)),
-        "B5" => Ok((true, true, true)),
-        _ => Err(format!("unknown profile {name}: B2, B3, B4 or B5")),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Profile {
+    dense: bool,
+    rerank: bool,
+    graph: bool,
+    /// Generated chunk descriptions (BP-53, ING-094).
+    descriptions: bool,
+    /// Generated file summaries (BP-53, ING-093).
+    summaries: bool,
+}
+
+/// `B2` to `B5`, optionally followed by `D` (generated descriptions) and `S` (generated file
+/// summaries), for example `B2D` or `B2DS`.
+fn profile(name: &str) -> Result<Profile, String> {
+    let base = name.get(..2).unwrap_or_default();
+    let extra = name.get(2..).unwrap_or_default();
+    let (dense, rerank, graph) = match base {
+        "B2" => (false, false, false),
+        "B3" => (true, false, false),
+        "B4" => (true, true, false),
+        "B5" => (true, true, true),
+        _ => {
+            return Err(format!(
+                "unknown profile {name}: B2, B3, B4 or B5, then D and/or S"
+            ));
+        }
+    };
+    if !matches!(extra, "" | "D" | "S" | "DS") {
+        return Err(format!(
+            "unknown profile {name}: B2, B3, B4 or B5, then D and/or S"
+        ));
     }
+    Ok(Profile {
+        dense,
+        rerank,
+        graph,
+        descriptions: extra.contains('D'),
+        summaries: extra.contains('S'),
+    })
 }
 
 /// `cerag eval ablate`: indexes and embeds the repository, then runs every query through `search`
@@ -457,15 +487,25 @@ fn ablate(args: &[&str]) -> Result<(), String> {
     let repo_dir = std::fs::canonicalize(need(args, "--repo")?).map_err(|e| e.to_string())?;
     let queries = read_jsonl(Path::new(need(args, "--queries")?))?;
     let out = PathBuf::from(need(args, "--out")?);
-    let model_id = need(args, "--model")?;
-    let rerank_id = need(args, "--reranker")?;
     let profiles: Vec<&str> = value(args, "--profiles")
         .unwrap_or("B2,B3,B4,B5")
         .split(',')
         .collect();
+    let mut models_needed = false;
     for p in &profiles {
-        profile(p)?;
+        models_needed |= profile(p)?.dense;
     }
+    // Lexical-only profiles need no model and make no paid call.
+    let model_id = if models_needed {
+        need(args, "--model")?
+    } else {
+        value(args, "--model").unwrap_or("none")
+    };
+    let rerank_id = if models_needed {
+        need(args, "--reranker")?
+    } else {
+        value(args, "--reranker").unwrap_or("none")
+    };
     let cap = cap(args)?;
     let target = cerag_tools::RepoTarget::local(&repo_dir).map_err(|e| e.to_string())?;
     let repo = cerag_git::Repo::open(&repo_dir).map_err(|e| e.to_string())?;
@@ -483,62 +523,103 @@ fn ablate(args: &[&str]) -> Result<(), String> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let (c, model) = embedder(model_id)?;
     let g = gateway(cap.clone());
-    let who = caller(&target.name, "ablation-index");
-    if args.contains(&"--estimate") {
-        let ins =
-            cerag_catalog::embed::inputs(&repo, &idx.store, &r.generation).map_err(|e| e.to_string())?;
-        let texts: Vec<String> = ins.into_iter().map(|(i, _)| i.text).collect();
-        let t = cerag_models::adapters::estimate_tokens(&texts);
+    let mut index_usd = 0.0;
+    let mut embedders: Vec<Arc<dyn EmbeddingProvider>> = Vec::new();
+    let mut rr = None;
+    if models_needed {
+        let (c, model) = embedder(model_id)?;
+        let who = caller(&target.name, "ablation-index");
+        if args.contains(&"--estimate") {
+            let ins =
+                cerag_catalog::embed::inputs(&repo, &idx.store, &r.generation).map_err(|e| e.to_string())?;
+            let texts: Vec<String> = ins.into_iter().map(|(i, _)| i.text).collect();
+            let t = cerag_models::adapters::estimate_tokens(&texts);
+            println!(
+                "{} chunks, ~{:.2}M tokens: about ${:.4} with {model_id}; spent ${:.4} of ${:.2}",
+                texts.len(),
+                t as f64 / 1e6,
+                t as f64 * c.info.usd_per_mtok_in.unwrap_or(0.0) / 1e6,
+                cap.spent(),
+                cap.limit()
+            );
+            return Ok(());
+        }
+        let before = cap.spent();
+        let (set_key, report) = cerag_catalog::embed::embed_generation(
+            &repo,
+            &idx.store,
+            &r.generation,
+            &g,
+            model.as_ref(),
+            &who,
+            &opts(),
+        )
+        .map_err(|e| format!("embedding: {e}"))?;
+        let published =
+            cerag_catalog::embed::publish(&idx.catalog, &r.generation, &set_key, &model.info().key(), "HEAD")
+                .map_err(|e| e.to_string())?;
+        index_usd = cap.spent() - before;
         println!(
-            "{} chunks, ~{:.2}M tokens: about ${:.4} with {model_id}; spent ${:.4} of ${:.2}",
-            texts.len(),
-            t as f64 / 1e6,
-            t as f64 * c.info.usd_per_mtok_in.unwrap_or(0.0) / 1e6,
-            cap.spent(),
-            cap.limit()
+            "{}: {} chunks embedded ({} cached, {} new, {} truncated) for ${index_usd:.4} -> {}",
+            target.name,
+            report.cached + report.embedded,
+            report.cached,
+            report.embedded,
+            report.truncated,
+            published.id
         );
+        embedders.push(model);
+        rr = Some(reranker(rerank_id)?);
+    } else if args.contains(&"--estimate") {
+        println!("lexical profiles only: no model calls, $0");
         return Ok(());
     }
-    let before = cap.spent();
-    let (set_key, report) = cerag_catalog::embed::embed_generation(
-        &repo,
-        &idx.store,
-        &r.generation,
-        &g,
-        model.as_ref(),
-        &who,
-        &opts(),
-    )
-    .map_err(|e| format!("embedding: {e}"))?;
-    let published =
-        cerag_catalog::embed::publish(&idx.catalog, &r.generation, &set_key, &model.info().key(), "HEAD")
-            .map_err(|e| e.to_string())?;
-    let index_usd = cap.spent() - before;
-    println!(
-        "{}: {} chunks embedded ({} cached, {} new, {} truncated) for ${index_usd:.4} -> {}",
-        target.name,
-        report.cached + report.embedded,
-        report.cached,
-        report.embedded,
-        report.truncated,
-        published.id
-    );
+    // Generated retrieval fields (BP-53), loaded only where the cited code is unchanged (INC-096).
+    let derived = profiles
+        .iter()
+        .any(|p| profile(p).is_ok_and(|p| p.descriptions || p.summaries))
+        .then(|| -> Result<_, String> {
+            let store = cerag_derived::Store::open(&crate::derived_cmd::home(), &target.name)
+                .map_err(|e| e.to_string())?;
+            let root = r.generation.root().ok_or("malformed generation")?;
+            let blobs = cerag_catalog::manifest::files(&idx.store, &root)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|(p, f)| (p, f.blob_oid))
+                .collect();
+            let loaded = store.load(&blobs);
+            println!(
+                "{}: {} generated artefacts valid, {} stale, {} broken",
+                target.name,
+                loaded.artefacts.len(),
+                loaded.stale.len(),
+                loaded.broken.len()
+            );
+            Ok(Arc::new(cerag_derived::index::Retrieval::build(
+                &loaded.artefacts,
+            )))
+        })
+        .transpose()?;
     let mut engine = cerag_tools::Engine::new(
         idx,
         cerag_tools::cursor::CursorKey::from_bytes([0; 32]),
-        vec![target],
+        vec![target.clone()],
     );
     engine.gateway = Arc::new(g);
-    engine.embedders = vec![model];
-    let rr = reranker(rerank_id)?;
+    engine.embedders = embedders;
+    if let Some(d) = derived {
+        engine.derived.insert(target.name.clone(), d);
+    }
     let ctx = cerag_tools::CallContext::default();
     for p in &profiles {
-        let (dense, rerank, graph) = profile(p)?;
-        engine.layers.dense = dense;
-        engine.layers.graph_expansion = graph;
-        engine.reranker = rerank.then(|| rr.clone());
+        let pr = profile(p)?;
+        engine.layers.dense = pr.dense;
+        engine.layers.graph_expansion = pr.graph;
+        engine.layers.descriptions = pr.descriptions;
+        engine.layers.summaries = pr.summaries;
+        engine.reranker = if pr.rerank { rr.clone() } else { None };
+        let (dense, rerank, graph) = (pr.dense, pr.rerank, pr.graph);
         let mut rows = Vec::new();
         let (mut hit1, mut rr10, mut r10, mut line10) = (0.0, 0.0, 0.0, 0.0);
         let mut lat = Vec::new();
@@ -618,6 +699,7 @@ fn ablate(args: &[&str]) -> Result<(), String> {
             "profile": p, "repo": need(args, "--repo")?, "queries": rows.len(),
             "embedding_model": model_id, "reranker": if rerank { Some(rerank_id) } else { None },
             "graph_expansion": graph, "dense": dense,
+            "descriptions": pr.descriptions, "summaries": pr.summaries,
             "hit1": hit1 / n, "mrr10": rr10 / n, "recall10": r10 / n, "line_hit10": line10 / n,
             "latency_ms": {"p50": pct(&lat, 0.5), "p95": pct(&lat, 0.95)},
             "usd_per_query": usd / n, "usd": usd, "index_usd": index_usd, "degraded_queries": degraded,
@@ -1017,7 +1099,17 @@ mod tests {
         assert!((ndcg - 1.0 / 3f64.log2()).abs() < 1e-9);
         assert_eq!((rr, r10, r100), (0.5, 1.0, 1.0));
         assert_eq!(metrics(&["z".to_string()], &rel), (0.0, 0.0, 0.0, 0.0));
-        assert_eq!(profile("B4").unwrap(), (true, true, false));
+        let b4 = profile("B4").unwrap();
+        assert_eq!(
+            (b4.dense, b4.rerank, b4.graph, b4.descriptions),
+            (true, true, false, false)
+        );
+        let b2ds = profile("B2DS").unwrap();
+        assert_eq!(
+            (b2ds.dense, b2ds.descriptions, b2ds.summaries),
+            (false, true, true)
+        );
+        assert!(profile("B2X").is_err() && profile("B").is_err());
         assert_eq!(citation_span("src/a.rs:10-20@abc1234"), ("src/a.rs", 10, 20));
         assert_eq!(citation_span("src/a.rs:7@abc1234"), ("src/a.rs", 7, 7));
         assert_eq!(citation_span("src/a.rs@abc1234"), ("src/a.rs", 0, u64::MAX));
