@@ -32,12 +32,14 @@ pub mod gates;
 pub mod judges;
 pub mod mutation;
 pub mod patch;
+pub mod property;
 pub mod refeval;
 pub mod replay;
 pub mod report;
 pub mod runner;
 pub mod scope;
 pub mod security;
+pub mod select;
 pub mod tamper;
 pub mod trees;
 pub mod uncertainty;
@@ -80,11 +82,13 @@ pub enum GateId {
     G12,
     /// The uncertainty statement and the attestation.
     G13,
+    /// Property-based, fuzz and formal checks where the project has them (VER-102, VER-109).
+    G14,
 }
 
 impl GateId {
     /// Every gate, in order.
-    pub const ALL: [GateId; 14] = [
+    pub const ALL: [GateId; 15] = [
         GateId::G0,
         GateId::G1,
         GateId::G2,
@@ -99,6 +103,7 @@ impl GateId {
         GateId::G11,
         GateId::G12,
         GateId::G13,
+        GateId::G14,
     ];
 
     /// Parses `G4` (or `g4`).
@@ -125,6 +130,7 @@ impl GateId {
             GateId::G11 => "scope and policy",
             GateId::G12 => "independent review",
             GateId::G13 => "report and attestation",
+            GateId::G14 => "property, fuzz and formal checks",
         }
     }
 }
@@ -190,6 +196,8 @@ impl Policy {
         modes.insert(GateId::G11, Mode::Blocking);
         modes.insert(GateId::G12, Mode::Informational);
         modes.insert(GateId::G13, Mode::Blocking);
+        // A formal check's result is a gate (VER-109); a counterexample the patch introduces blocks.
+        modes.insert(GateId::G14, Mode::Blocking);
         Policy {
             modes,
             retries: 2,

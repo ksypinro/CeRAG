@@ -2039,6 +2039,7 @@ pub fn verify_full<'r>(
         Box::new(crate::advanced::G10),
         Box::new(crate::advanced::G11),
         Box::new(crate::advanced::G12),
+        Box::new(crate::property::G14),
         Box::new(crate::advanced::G13),
     ];
     for g in gates {

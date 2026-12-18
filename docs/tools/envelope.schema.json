@@ -1819,6 +1819,9 @@
           "format": "uint64",
           "minimum": 0
         },
+        "native": {
+          "description": "The pack in a provider's native citable form, when `native` asked for one (CTX-078): for\n`anthropic`, `{format, blocks, lines}` with one `search_result` block per item and each text\nblock's first and last line, so `search_result_location` citations map back to lines."
+        },
         "near_empty": {
           "description": "The focus files already hold what the task needs; the pack is near-empty (CTX-075).",
           "type": "boolean"

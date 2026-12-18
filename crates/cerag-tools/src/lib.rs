@@ -25,6 +25,7 @@ pub mod dense;
 pub mod engine;
 pub mod envelope;
 pub mod explain;
+pub mod learned;
 pub mod locate;
 pub mod notes;
 pub mod prune;
@@ -36,6 +37,6 @@ pub mod tokens;
 pub mod tools;
 pub mod view;
 
-pub use engine::{CallContext, Clock, Engine, RepoTarget, RetrievalLayers};
+pub use engine::{CallContext, Clock, Engine, RepoTarget, RetrievalLayers, Trigger};
 pub use envelope::{Envelope, ErrorCode, ToolError};
 pub use tools::{Profile, TOOLS_VERSION, call, definitions, manifest, manifest_hash};

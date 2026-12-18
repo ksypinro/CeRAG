@@ -203,6 +203,26 @@ Exact tokenizers arrive with the model gateway (BP-29).
 lines, never on `note:` lines. In the structured result, repository names appear only inside labelled
 results (EVAL-041).
 
+### Native citations (CTX-078, BP-56)
+
+`native: "anthropic"` (CLI `--native anthropic`) also returns the pack as Anthropic `search_result` content
+blocks in the header's `native` field, one block per item, with `source` set to the item's citation.
+
+- **Splitting.** Items shown in full are split into text blocks of 8 lines. `native.lines` gives each block's
+  first and last line.
+- **Resolving.** `cerag_context::native::resolve` maps a `search_result_location` citation from the model's
+  answer back to `path:start-end@commit` and checks that its `cited_text` occurs in the cited blocks.
+- **Default.** The text pack is unchanged. The record is `docs/eval/bp56/citations.md`.
+
+### Per-class reserves (CTX-076, BP-56)
+
+`budget.reserves_by_class` in the rule file overrides category reserves for one task class:
+`{T3: {tests: 0.20}}`.
+
+- A category the entry leaves out keeps the global reserve.
+- `cerag_context::tune` derives such entries from utilisation records.
+- None are set by default, since no utilisation data exists yet (`docs/eval/bp56/budget-policy.md`).
+
 ## Snapshots and the session (CTX-003, CTX-004, CTX-070)
 
 Every item comes from one generation, possibly an overlay, named in the scope.

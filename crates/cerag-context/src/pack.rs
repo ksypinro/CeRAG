@@ -489,7 +489,8 @@ pub fn assemble(
         .saturating_sub(overflow_reserve.min(req.budget / 10))
         .saturating_sub(req.budget / 50);
     // Stage 5.
-    let mut choices = Fitter::new(&cands, &mut costs, &rules.budget, items_budget).fit();
+    let policy = rules.policy(req.class);
+    let mut choices = Fitter::new(&cands, &mut costs, &policy, items_budget).fit();
     enforce(&cands, &mut choices);
     // Stage 6 and the hard cap: render, measure, trim the least useful item until it fits.
     let order = |choices: &[Choice]| -> Vec<(String, Vec<usize>)> {

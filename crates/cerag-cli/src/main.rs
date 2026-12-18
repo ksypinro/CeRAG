@@ -146,7 +146,7 @@ Read tools (the same operations as the MCP server; --json for structured output)
                  Projects, entry points and key files with their signatures
   index-status   What the index covers, its freshness and capabilities
   context [TASK] [--class T1-T6] [--seed S]... [--focus PATH]... [--budget TOKENS] [--format F]
-                 [--family F] [--snapshot TOKEN] [--manifest] [--rules FILE]
+                 [--family F] [--snapshot TOKEN] [--manifest] [--native anthropic] [--rules FILE]
                  Budgeted, cited context for a task: seeds (ids, paths, citations, key:NAME,
                  diff:REV, or the task's search matches) and what they connect to
   validate [FILE|-] [--class T1-T6]
@@ -187,6 +187,8 @@ Read tools (the same operations as the MCP server; --json for structured output)
   watch [PATH] [--once] [--workspace W]
                  Keep a searchable overlay of the working tree (uncommitted work)
   status [PATH]  Show HEAD, the indexed base, the overlay and snapshots
+  queue [PATH] [--base BRANCH] [--remote NAME] [--json]
+                 Overlays of the merge queue into BRANCH: refs queue/BRANCH/pr-N and queue/BRANCH
   snapshot [PATH] [-m MESSAGE]
                  Record the working tree as a private commit (refs/cerag/snapshots)
   snapshots [PATH]
@@ -433,6 +435,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["update", rest @ ..] => daemon_cmd::update_cmd(rest),
         ["watch", rest @ ..] => worktree_cmd::watch(rest),
         ["status", rest @ ..] => worktree_cmd::status(rest),
+        ["queue", rest @ ..] => worktree_cmd::queue(rest),
         ["snapshot", rest @ ..] => worktree_cmd::snapshot(rest),
         ["snapshots", rest @ ..] => worktree_cmd::snapshots(rest),
         ["restore", rest @ ..] => worktree_cmd::restore(rest),

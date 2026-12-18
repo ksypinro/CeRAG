@@ -56,6 +56,14 @@ pub(super) fn def() -> super::ToolDef {
             "context_window",
             integer("Model window, for the ceiling.", 8_000, 2_000_000, 128_000),
         ),
+        (
+            "native",
+            enumeration(
+                "Also emit the pack as native citable content.",
+                &["anthropic"],
+                "anthropic",
+            ),
+        ),
         ("snapshot", string("snapshot of the previous pack.")),
         ("state", super::state_pack::schema()),
         ("manifest", boolean("Include every candidate.")),
@@ -94,6 +102,8 @@ struct Args {
     snapshot: Option<String>,
     #[serde(default)]
     manifest: bool,
+    #[serde(default)]
+    native: Option<String>,
     /// Compaction to cited state (CTX-071): handled by `state_pack`.
     #[serde(default)]
     #[allow(dead_code)]
@@ -491,6 +501,16 @@ fn run_with(
         Some(f) => Format::parse(f)
             .ok_or_else(|| ToolError::param("format", "unknown format", &["markdown", "tagged", "json"]))?,
     };
+    match a.native.as_deref() {
+        None | Some("anthropic") => {}
+        Some(_) => {
+            return Err(ToolError::param(
+                "native",
+                "unknown native format",
+                &["anthropic"],
+            ));
+        }
+    }
     if a.task.trim().is_empty() && a.seeds.is_empty() {
         return Err(ToolError::param("task", "pass `task`, `seeds`, or both", &[]));
     }
@@ -729,6 +749,10 @@ fn run_with(
         ceiling_tokens: pack.ceiling,
         near_empty: pack.near_empty,
         rules: pack.rules.clone(),
+        native: a.native.as_ref().map(|_| {
+            let (blocks, map) = cerag_context::native::anthropic(&pack.items);
+            cerag_context::native::to_value(&blocks, &map)
+        }),
         text: pack.text.clone(),
     };
     Ok(Envelope {

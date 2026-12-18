@@ -608,30 +608,8 @@ fn rerank(
     hits: &mut Vec<Hit>,
 ) -> Result<(), String> {
     let n = hits.len().min(RERANK_IN);
-    let docs: Vec<String> = hits[..n]
-        .iter()
-        .map(|h| {
-            let body = if h.start_line > 0 {
-                match view.render(&h.path, Some((h.start_line as usize, h.end_line as usize))) {
-                    Ok(cerag_catalog::Rendered::Text(t)) => t,
-                    _ => String::new(),
-                }
-            } else {
-                String::new()
-            };
-            format!(
-                "path: {}\nlanguage: {}\n\n{body}",
-                h.path,
-                h.language.as_deref().unwrap_or("unknown")
-            )
-        })
-        .collect();
-    let caller = cerag_models::gateway::Caller {
-        tenant: "local".into(),
-        repo: repo.to_string(),
-        task_class: Some("search".into()),
-        task_id: None,
-    };
+    let docs = rerank_docs(view, &hits[..n]);
+    let caller = search_caller(repo);
     let scores = engine
         .gateway
         .rerank(model, &caller, query, &docs)
@@ -656,6 +634,104 @@ fn rerank(
     }
     *hits = reordered;
     Ok(())
+}
+
+/// The text a reranker sees for each hit: its path, language and lines.
+fn rerank_docs(view: &View<'_>, hits: &[Hit]) -> Vec<String> {
+    hits.iter()
+        .map(|h| {
+            let body = if h.start_line > 0 {
+                match view.render(&h.path, Some((h.start_line as usize, h.end_line as usize))) {
+                    Ok(cerag_catalog::Rendered::Text(t)) => t,
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            format!(
+                "path: {}\nlanguage: {}\n\n{body}",
+                h.path,
+                h.language.as_deref().unwrap_or("unknown")
+            )
+        })
+        .collect()
+}
+
+fn search_caller(repo: &str) -> cerag_models::gateway::Caller {
+    cerag_models::gateway::Caller {
+        tenant: "local".into(),
+        repo: repo.to_string(),
+        task_class: Some("search".into()),
+        task_id: None,
+    }
+}
+
+/// Reasoning-aware listwise reranking (RET-065, BP-56): the top candidates, within the budget, put in
+/// the order a chat model reasons out. The rest keep their order below them.
+fn reason_rerank(
+    engine: &Engine,
+    chat: &dyn cerag_models::ChatProvider,
+    view: &View<'_>,
+    repo: &str,
+    query: &str,
+    hits: &mut Vec<Hit>,
+) -> Result<(), String> {
+    let budget = cerag_models::reasoning::Budget::default();
+    let n = hits.len().min(budget.max_candidates);
+    let docs = rerank_docs(view, &hits[..n]);
+    let scores =
+        cerag_models::reasoning::listwise(&engine.gateway, chat, &search_caller(repo), query, &docs, &budget)
+            .map_err(|e| e.to_string())?;
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]).then(a.cmp(b)));
+    recorder::decide("reason_rerank", || {
+        json!({
+            "in": n, "model": chat.info().key(),
+            "order": order.iter().map(|i| json!({"was": i + 1, "path": hits[*i].path})).collect::<Vec<_>>(),
+        })
+    });
+    let mut reordered: Vec<Hit> = order.iter().map(|i| hits[*i].clone()).collect();
+    for (rank, h) in reordered.iter_mut().enumerate() {
+        h.reason = format!("{} · reasoned #{}", h.reason, rank + 1);
+    }
+    reordered.extend(hits.drain(n..));
+    *hits = reordered;
+    Ok(())
+}
+
+/// Query decomposition and hypothetical code (RET-068, BP-56): extra ranked paths for a Change or Issue
+/// query, from a chat model. Their lists are fused with the route's own.
+fn model_paths(engine: &Engine, repo: &str, query: &str, plan: &mut router::Plan, notes: &mut Vec<String>) {
+    let Some(chat) = engine.reasoner.as_deref() else {
+        return;
+    };
+    if !matches!(plan.class, QueryClass::Change | QueryClass::Issue) {
+        return;
+    }
+    let caller = search_caller(repo);
+    if engine.layers.decompose {
+        match recorder::stage("decompose", || {
+            cerag_models::reasoning::decompose(&engine.gateway, chat, &caller, query)
+        }) {
+            Ok(subs) => {
+                recorder::decide("decomposition", || json!({ "queries": subs }));
+                plan.paths.extend(subs.into_iter().map(router::Path::Ranked));
+            }
+            Err(e) => notes.push(format!("query decomposition did not run: {e}")),
+        }
+    }
+    if engine.layers.hypothetical {
+        match recorder::stage("hypothetical", || {
+            cerag_models::reasoning::hypothetical(&engine.gateway, chat, &caller, query)
+        }) {
+            Ok(code) if !code.is_empty() => {
+                recorder::decide("hypothetical", || json!({ "chars": code.len() }));
+                plan.paths.push(router::Path::Salient(code));
+            }
+            Ok(_) => {}
+            Err(e) => notes.push(format!("hypothetical code did not run: {e}")),
+        }
+    }
 }
 
 /// Candidates kept per retrieval path in a decision record.
@@ -835,6 +911,9 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     if (!engine.layers.dense || issue_lexical) && plan.paths.iter().any(|p| !p.uses_model()) {
         plan.paths.retain(|p| !p.uses_model());
     }
+    if !overridden {
+        model_paths(engine, &r.scope.repo, &query, &mut plan, &mut notes);
+    }
     // Generated retrieval fields (BP-53): on Concept and Change routes, when their layer is on and the
     // repository has a generated layer. A field is a ranking signal only: results show code.
     let derived = engine
@@ -975,6 +1054,27 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
             Ok(()) => {}
             Err(e) => notes.push(format!("reranking did not run: {e}")),
         }
+    }
+    // Reasoning-aware reranking (RET-065, BP-56): ablation-gated, off by default.
+    let reason = match engine.layers.reasoning_rerank {
+        crate::engine::Trigger::Off => false,
+        crate::engine::Trigger::Always => true,
+        crate::engine::Trigger::Auto => {
+            matches!(plan.class, QueryClass::Change | QueryClass::Issue) || router::is_multi_hop(&query)
+        }
+    };
+    if let Some(chat) = engine.reasoner.as_deref()
+        && reason
+        && matches!(
+            plan.class,
+            QueryClass::Concept | QueryClass::Change | QueryClass::Issue
+        )
+        && hits.len() > 1
+        && let Err(e) = recorder::stage("reason_rerank", || {
+            reason_rerank(engine, chat, &r.view, &r.scope.repo, &query, &mut hits)
+        })
+    {
+        notes.push(format!("reasoning rerank did not run: {e}"));
     }
     let total = hits.len() as u64;
     recorder::decide(

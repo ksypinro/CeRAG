@@ -25,10 +25,11 @@ use std::time::Instant;
 const USAGE: &str =
     "usage: cerag eval bakeoff --set DIR --models ID,... --ledger FILE --out DIR [--cap USD] [--estimate]
        cerag eval ablate --repo DIR --queries FILE --model ID --reranker ID --ledger FILE --out DIR
-                         [--profiles B2,B3,B4,B5,B2D,B2S,...] [--cap USD] [--estimate]
+                         [--profiles B2,B3,B4,B5,B2D,B2S,B2R,...] [--chat ID] [--sample N] [--cap USD] [--estimate]
        cerag eval issues --set DIR --model ID --reranker ID --ledger FILE --out DIR
-                         [--profiles L2,I2,L4,I4] [--cap USD] [--estimate]
-       cerag eval prune --repo DIR --queries FILE --out DIR";
+                         [--profiles L2,I2,L4,I4,I2R,I2Q,I2H] [--chat ID] [--cap USD] [--estimate]
+       cerag eval prune --repo DIR --queries FILE --out DIR
+       cerag eval router --set FILE --out DIR [--folds N] [--threshold P]";
 
 pub(crate) fn value<'a>(args: &'a [&'a str], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1])
@@ -45,6 +46,7 @@ pub fn eval(args: &[&str]) -> ExitCode {
         ["ablate", rest @ ..] => ablate(rest),
         ["issues", rest @ ..] => issues(rest),
         ["prune", rest @ ..] => prune(rest),
+        ["router", rest @ ..] => learned_router(rest),
         _ => Err(USAGE.to_string()),
     };
     match r {
@@ -449,6 +451,8 @@ struct Profile {
     descriptions: bool,
     /// Generated file summaries (BP-53, ING-093).
     summaries: bool,
+    /// Research-stage layers (BP-56).
+    research: Research,
 }
 
 /// `B2` to `B5`, optionally followed by `D` (generated descriptions) and `S` (generated file
@@ -467,17 +471,21 @@ fn profile(name: &str) -> Result<Profile, String> {
             ));
         }
     };
-    if !matches!(extra, "" | "D" | "S" | "DS") {
+    let generated: String = extra.chars().filter(|c| matches!(c, 'D' | 'S')).collect();
+    let research: String = extra.chars().filter(|c| !matches!(c, 'D' | 'S')).collect();
+    let research = Research::parse(&research);
+    if !matches!(generated.as_str(), "" | "D" | "S" | "DS") || research.is_none() {
         return Err(format!(
-            "unknown profile {name}: B2, B3, B4 or B5, then D and/or S"
+            "unknown profile {name}: B2, B3, B4 or B5, then D and/or S, then any of R, Q, H"
         ));
     }
     Ok(Profile {
         dense,
         rerank,
         graph,
-        descriptions: extra.contains('D'),
-        summaries: extra.contains('S'),
+        descriptions: generated.contains('D'),
+        summaries: generated.contains('S'),
+        research: research.unwrap_or_default(),
     })
 }
 
@@ -485,7 +493,17 @@ fn profile(name: &str) -> Result<Profile, String> {
 /// under each profile and scores the files returned against the query's gold file and line.
 fn ablate(args: &[&str]) -> Result<(), String> {
     let repo_dir = std::fs::canonicalize(need(args, "--repo")?).map_err(|e| e.to_string())?;
-    let queries = read_jsonl(Path::new(need(args, "--queries")?))?;
+    let mut queries = read_jsonl(Path::new(need(args, "--queries")?))?;
+    // `--sample N`: N queries evenly spaced through the set, the same N every run.
+    if let Some(n) = value(args, "--sample") {
+        let n: usize = n.parse().map_err(|_| "--sample takes a count")?;
+        if n > 0 && n < queries.len() {
+            let step = queries.len() as f64 / n as f64;
+            queries = (0..n)
+                .map(|i| queries[(i as f64 * step) as usize].clone())
+                .collect();
+        }
+    }
     let out = PathBuf::from(need(args, "--out")?);
     let profiles: Vec<&str> = value(args, "--profiles")
         .unwrap_or("B2,B3,B4,B5")
@@ -606,7 +624,18 @@ fn ablate(args: &[&str]) -> Result<(), String> {
         cerag_tools::cursor::CursorKey::from_bytes([0; 32]),
         vec![target.clone()],
     );
-    engine.gateway = Arc::new(g);
+    // With a chat model the gateway also approves generation (public data only, BP-56), under the same
+    // cap.
+    if profiles
+        .iter()
+        .any(|p| profile(p).is_ok_and(|p| p.research.any()))
+    {
+        let (g, chat) = research_chat(args, cap.clone())?;
+        engine.gateway = Arc::new(g);
+        engine.reasoner = Some(chat);
+    } else {
+        engine.gateway = Arc::new(g);
+    }
     engine.embedders = embedders;
     if let Some(d) = derived {
         engine.derived.insert(target.name.clone(), d);
@@ -619,6 +648,7 @@ fn ablate(args: &[&str]) -> Result<(), String> {
         engine.layers.descriptions = pr.descriptions;
         engine.layers.summaries = pr.summaries;
         engine.reranker = if pr.rerank { rr.clone() } else { None };
+        pr.research.apply(&mut engine);
         let (dense, rerank, graph) = (pr.dense, pr.rerank, pr.graph);
         let mut rows = Vec::new();
         let (mut hit1, mut rr10, mut r10, mut line10) = (0.0, 0.0, 0.0, 0.0);
@@ -700,6 +730,9 @@ fn ablate(args: &[&str]) -> Result<(), String> {
             "embedding_model": model_id, "reranker": if rerank { Some(rerank_id) } else { None },
             "graph_expansion": graph, "dense": dense,
             "descriptions": pr.descriptions, "summaries": pr.summaries,
+            "chat_model": pr.research.any().then(|| value(args, "--chat")).flatten(),
+            "reasoning_rerank": pr.research.reason, "decompose": pr.research.decompose,
+            "hypothetical": pr.research.hypothetical,
             "hit1": hit1 / n, "mrr10": rr10 / n, "recall10": r10 / n, "line_hit10": line10 / n,
             "latency_ms": {"p50": pct(&lat, 0.5), "p95": pct(&lat, 0.95)},
             "usd_per_query": usd / n, "usd": usd, "index_usd": index_usd, "degraded_queries": degraded,
@@ -729,15 +762,78 @@ fn ablate(args: &[&str]) -> Result<(), String> {
 }
 
 /// An issue-localisation profile: (issue route, dense and reranking).
-fn issue_profile(name: &str) -> Result<(bool, bool), String> {
-    match name {
-        "L2" => Ok((false, false)),
-        "I2" => Ok((true, false)),
-        "L4" => Ok((false, true)),
-        "I4" => Ok((true, true)),
-        _ => Err(format!(
-            "unknown profile {name}: L2, I2, L4 or I4 (L: the routes before RET-064; I: the issue route; 2: lexical; 4: with dense and reranking)"
-        )),
+/// The research-stage layers a profile name's suffix turns on (BP-56): `R` reasoning-aware reranking
+/// (on every Concept, Change and Issue query: the ablation arm), `Q` query decomposition, `H`
+/// hypothetical code. Each needs `--chat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Research {
+    reason: bool,
+    decompose: bool,
+    hypothetical: bool,
+}
+
+impl Research {
+    fn parse(suffix: &str) -> Option<Self> {
+        let mut r = Research::default();
+        for c in suffix.chars() {
+            let slot = match c {
+                'R' => &mut r.reason,
+                'Q' => &mut r.decompose,
+                'H' => &mut r.hypothetical,
+                _ => return None,
+            };
+            if *slot {
+                return None;
+            }
+            *slot = true;
+        }
+        Some(r)
+    }
+
+    fn any(self) -> bool {
+        self.reason || self.decompose || self.hypothetical
+    }
+
+    fn apply(self, e: &mut cerag_tools::Engine) {
+        e.layers.reasoning_rerank = if self.reason {
+            cerag_tools::Trigger::Always
+        } else {
+            cerag_tools::Trigger::Off
+        };
+        e.layers.decompose = self.decompose;
+        e.layers.hypothetical = self.hypothetical;
+    }
+}
+
+/// The chat model of the research-stage layers (BP-56), and a gateway approving OpenRouter for
+/// generation on public evaluation data only, under the same cap.
+fn research_chat(
+    args: &[&str],
+    cap: Arc<SpendCap>,
+) -> Result<(Gateway, Arc<dyn cerag_models::ChatProvider>), String> {
+    let id = need(args, "--chat")?;
+    let (g, model) = crate::verify_judges::openrouter_chat(
+        id,
+        cap,
+        "project owner, BP-56 (public SWE-bench Lite issues and public crates only, $0.25 cap)",
+        "2026-12-18",
+    )?;
+    Ok((g, Arc::new(model.without_reasoning())))
+}
+
+fn issue_profile(name: &str) -> Result<(bool, bool, Research), String> {
+    let err = || {
+        format!(
+            "unknown profile {name}: L2, I2, L4 or I4, then any of R, Q, H (L: the routes before RET-064; I: the issue route; 2: lexical; 4: with dense and reranking; R: reasoning rerank, Q: decomposition, H: hypothetical code)"
+        )
+    };
+    let research = Research::parse(name.get(2..).unwrap_or_default()).ok_or_else(err)?;
+    match name.get(..2).unwrap_or_default() {
+        "L2" => Ok((false, false, research)),
+        "I2" => Ok((true, false, research)),
+        "L4" => Ok((false, true, research)),
+        "I4" => Ok((true, true, research)),
+        _ => Err(err()),
     }
 }
 
@@ -754,8 +850,11 @@ fn issues(args: &[&str]) -> Result<(), String> {
         .split(',')
         .collect();
     let mut models_needed = false;
+    let mut chat_needed = false;
     for p in &profiles {
-        models_needed |= issue_profile(p)?.1;
+        let (_, models, research) = issue_profile(p)?;
+        models_needed |= models;
+        chat_needed |= research.any();
     }
     let cap = cap(args)?;
     let all = read_jsonl(&set.join("issues.jsonl"))?;
@@ -867,8 +966,14 @@ fn issues(args: &[&str]) -> Result<(), String> {
         return Ok(());
     }
     drop(idx);
-    // One engine per repository: `search` reads its engine's default repository.
-    let g = Arc::new(g);
+    // One engine per repository: `search` reads its engine's default repository. With a chat model the
+    // gateway also approves generation (public data only, BP-56), under the same cap.
+    let (g, chat) = if chat_needed {
+        let (g, chat) = research_chat(args, cap.clone())?;
+        (Arc::new(g), Some(chat))
+    } else {
+        (Arc::new(g), None)
+    };
     let rr = reranker(rerank_id)?;
     let mut engines: Vec<(String, cerag_tools::Engine)> = Vec::new();
     for t in targets {
@@ -879,12 +984,14 @@ fn issues(args: &[&str]) -> Result<(), String> {
         );
         e.gateway = g.clone();
         e.embedders = vec![model.clone()];
+        e.reasoner = chat.clone();
         engines.push((t.name, e));
     }
     let ctx = cerag_tools::CallContext::default();
     for p in &profiles {
-        let (issue_route, models) = issue_profile(p)?;
+        let (issue_route, models, research) = issue_profile(p)?;
         for (_, e) in engines.iter_mut() {
+            research.apply(e);
             e.layers.issue_route = issue_route;
             e.layers.dense = models;
             e.layers.issue_models = models;
@@ -947,6 +1054,8 @@ fn issues(args: &[&str]) -> Result<(), String> {
         let s = json!({
             "profile": p, "set": set.display().to_string(), "queries": rows.len(), "issue_route": issue_route,
             "embedding_model": models.then_some(model_id), "reranker": models.then_some(rerank_id),
+            "chat_model": research.any().then(|| value(args, "--chat")).flatten(),
+            "reasoning_rerank": research.reason, "decompose": research.decompose, "hypothetical": research.hypothetical,
             "hit1": mean("hit1"), "mrr10": mean("rr10"), "recall5": mean("recall5"), "recall10": mean("recall10"),
             "latency_ms": {"p50": pct(&lat, 0.5), "p95": pct(&lat, 0.95)},
             "usd_per_query": mean("usd"), "index_usd": index_usd,
@@ -972,6 +1081,43 @@ fn issues(args: &[&str]) -> Result<(), String> {
         );
     }
     println!("spent ${:.4} of ${:.2}", cap.spent(), cap.limit());
+    Ok(())
+}
+
+/// `cerag eval router` (TOOL-054, BP-56, offline): the learned query classifier against the rules,
+/// cross-validated on the labelled router set; writes `router.json` with every query's classes.
+fn learned_router(args: &[&str]) -> Result<(), String> {
+    use cerag_tools::learned;
+    let set = std::fs::read_to_string(need(args, "--set")?).map_err(|e| e.to_string())?;
+    let out = PathBuf::from(need(args, "--out")?);
+    let folds: usize = value(args, "--folds")
+        .unwrap_or("5")
+        .parse()
+        .map_err(|_| "--folds takes a count")?;
+    let threshold: f32 = value(args, "--threshold")
+        .unwrap_or("0.6")
+        .parse()
+        .map_err(|_| "--threshold takes a probability")?;
+    let examples = learned::parse_set(&set);
+    let t = Instant::now();
+    let r = learned::cross_validate(&examples, folds.max(2), threshold, &learned::Train::default());
+    let ms = t.elapsed().as_secs_f64() * 1e3;
+    let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+    v["threshold"] = json!(threshold);
+    v["elapsed_ms"] = json!(ms);
+    write(
+        &out,
+        "router.json",
+        &serde_json::to_string_pretty(&v).unwrap_or_default(),
+    )?;
+    for (arm, c) in &r.correct {
+        println!(
+            "  {arm}: {c}/{} = {:.3}",
+            r.queries,
+            *c as f64 / r.queries.max(1) as f64
+        );
+    }
+    println!("  {} queries the rules route with low confidence", r.unconfident);
     Ok(())
 }
 

@@ -128,6 +128,9 @@ pub struct Engine {
     pub embedders: Vec<Arc<dyn cerag_models::EmbeddingProvider>>,
     /// A reranker for Concept and Change routes (RET-042); none by default.
     pub reranker: Option<Arc<dyn cerag_models::Reranker>>,
+    /// A chat model for the research-stage retrieval layers (BP-56): reasoning reranking, query
+    /// decomposition and hypothetical code. None by default; each layer is also off by default.
+    pub reasoner: Option<Arc<dyn cerag_models::ChatProvider>>,
     pub(crate) trace_ranker: Option<cerag_models::trace_ranker::TraceRanker>,
     /// Which vector store holds a generation's vectors.
     pub dense_backend: crate::dense::Backend,
@@ -181,6 +184,30 @@ pub struct RetrievalLayers {
     /// rose from 0.506 to 0.535 (pytest) and 0.399 to 0.451 (pylint), both held out
     /// (docs/eval/bp33/gate.md).
     pub symbol_weight: f64,
+    /// Reasoning-aware listwise reranking with [`Engine::reasoner`] (RET-065, BP-56). `Always` by
+    /// default, so it runs on Concept, Change and Issue routes whenever a reasoner is attached, as the
+    /// cross-encoder does when a reranker is: the gate enabled it (issues MRR@10 0.299 to 0.505, crates
+    /// 0.294 to 0.470), adding 1.7 s p50 per search. Nothing attaches a reasoner by default
+    /// (docs/eval/bp56/reasoning.md).
+    pub reasoning_rerank: Trigger,
+    /// Query decomposition of Change and Issue queries with [`Engine::reasoner`] (RET-068, BP-56): off,
+    /// inconclusive and slightly negative in its trial.
+    pub decompose: bool,
+    /// Model-written hypothetical code as an extra query on Change and Issue routes (RET-068, BP-56):
+    /// off, inconclusive and slightly negative in its trial.
+    pub hypothetical: bool,
+}
+
+/// When a model-driven layer runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Trigger {
+    /// Never.
+    #[default]
+    Off,
+    /// For multi-hop and "why" queries, and on Change and Issue routes (RET-065).
+    Auto,
+    /// On every Concept, Change and Issue query: the configuration BP-56 measured, and the default.
+    Always,
 }
 
 impl Default for RetrievalLayers {
@@ -195,6 +222,9 @@ impl Default for RetrievalLayers {
             memory_notes: false,
             descriptions: false,
             summaries: false,
+            reasoning_rerank: Trigger::Always,
+            decompose: false,
+            hypothetical: false,
         }
     }
 }
@@ -253,6 +283,7 @@ impl Engine {
                 Arc::new(cerag_models::adapters::local::HashEmbedder::new(256))
                     as Arc<dyn cerag_models::Reranker>
             }),
+            reasoner: None,
             trace_ranker: std::env::var_os("CERAG_RANKER_DIR")
                 .and_then(|root| cerag_models::trace_ranker::TraceRanker::active(&PathBuf::from(root))),
             dense_backend: crate::dense::Backend::Auto,

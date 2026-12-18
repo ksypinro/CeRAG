@@ -18,6 +18,8 @@ const USAGE: &str = "usage: cerag verify --patch FILE [--repo DIR] [--base REV] 
        cerag verify refeval --out DIR
        cerag verify replay --out DIR [--repo DIR] [--rev REV] [--last N] [--labels FILE] [--registry live|offline] [--from replay.json]
        cerag verify ci-event --run ID --round N --status passed|failed [--pr REF] [--log FILE] [--events FILE]
+       cerag verify select --candidate ID=PATCH ... [--repo DIR] [--base REV] [--kind fix|feature|refactor]
+                           [--task TEXT] [--scope-functions F,...] [--out FILE] [--registry live|offline]
        cerag verify corpus --out DIR [--reruns N] [--only NAME] [--live]
        cerag verify deps --package ECOSYSTEM:NAME[@VERSION] ... [--internal PREFIX,...]
        cerag verify disposition --fingerprint F --as true_positive|false_positive --by NAME";
@@ -50,11 +52,88 @@ pub fn verify(args: &[&str]) -> ExitCode {
         ["ci-event", rest @ ..] => crate::verify_attest::ci_event(rest),
         ["refeval", rest @ ..] => run_refeval(rest),
         ["replay", rest @ ..] => run_replay(rest),
+        ["select", rest @ ..] => run_select(rest),
         _ => run(args),
     };
     match r {
         Ok(c) => c,
         Err(e) => fail(e),
+    }
+}
+
+/// `cerag verify select` (CHG-097, BP-56): verifies several candidate patches for one task from the same
+/// base and chooses one by verification results and the differential vote. Exits 0 with a winner, 1
+/// without.
+fn run_select(args: &[&str]) -> Result<ExitCode, String> {
+    let mut candidates = Vec::new();
+    for w in args.windows(2).filter(|w| w[0] == "--candidate") {
+        let (id, file) = w[1].split_once('=').ok_or("--candidate takes ID=PATCH_FILE")?;
+        let patch = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+        candidates.push(cerag_verify::select::Candidate { id: id.into(), patch });
+    }
+    if candidates.is_empty() {
+        return Err(USAGE.into());
+    }
+    let kind = match value(args, "--kind").unwrap_or("fix") {
+        "fix" => Kind::Fix,
+        "feature" => Kind::Feature,
+        "refactor" => Kind::Refactor,
+        k => return Err(format!("--kind {k}: fix, feature or refactor")),
+    };
+    let work = scratch("select");
+    let input = Input {
+        repo: PathBuf::from(value(args, "--repo").unwrap_or(".")),
+        base: value(args, "--base").unwrap_or("HEAD").to_string(),
+        patch: String::new(),
+        kind,
+        justification: value(args, "--justification").map(String::from),
+        policy: None,
+        work: work.clone(),
+        deps: Some(deps_policy(args)),
+        dispositions: Some(dispositions_file()),
+        plan: None,
+        task: value(args, "--task").unwrap_or_default().to_string(),
+        scope_functions: value(args, "--scope-functions")
+            .map(|s| s.split(',').map(String::from).collect())
+            .unwrap_or_default(),
+        now: None,
+        origin: cerag_verify::gates::Origin::Agent,
+        only: None,
+        inferred_taint: vec![],
+    };
+    let live;
+    let offline = cerag_verify::deps::Offline;
+    let registry: &dyn cerag_verify::deps::Registry = match value(args, "--registry").unwrap_or("live") {
+        "live" => {
+            live = crate::registry_live::Live::new()?;
+            &live
+        }
+        "offline" => &offline,
+        r => return Err(format!("--registry {r}: live or offline")),
+    };
+    let mut runner = runner()?;
+    let sel = cerag_verify::select::select(&input, &candidates, &mut runner, registry);
+    let _ = std::fs::remove_dir_all(&work);
+    let text = serde_json::to_string_pretty(&sel).map_err(|e| e.to_string())?;
+    match value(args, "--out") {
+        Some(f) => std::fs::write(f, &text).map_err(|e| format!("{f}: {e}"))?,
+        None => println!("{text}"),
+    }
+    for s in &sel.ranked {
+        eprintln!(
+            "  {}: {:?}, agrees with {}, {} warning(s), {} line(s)",
+            s.id, s.verdict, s.agreement, s.warnings, s.changed_lines
+        );
+    }
+    match &sel.winner {
+        Some(w) => {
+            eprintln!("winner: {w} ({})", sel.reason);
+            Ok(ExitCode::SUCCESS)
+        }
+        None => {
+            eprintln!("no winner: {}", sel.reason);
+            Ok(ExitCode::from(1))
+        }
     }
 }
 

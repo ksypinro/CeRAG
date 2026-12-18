@@ -355,16 +355,17 @@ impl Repo {
 
     /// Branches and tags with their commit IDs.
     pub fn refs(&self) -> Result<Vec<(String, String)>> {
-        let out = run(
-            Some(&self.path),
+        self.refs_under(&["refs/heads", "refs/tags"])
+    }
+
+    /// Refs under the given prefixes (`refs/remotes/origin`, ...) with their commit IDs, tags peeled.
+    pub fn refs_under(&self, prefixes: &[&str]) -> Result<Vec<(String, String)>> {
+        let mut args = vec![
             "for-each-ref",
-            [
-                "for-each-ref",
-                "--format=%(refname)%00%(objectname)%00%(*objectname)",
-                "refs/heads",
-                "refs/tags",
-            ],
-        )?;
+            "--format=%(refname)%00%(objectname)%00%(*objectname)",
+        ];
+        args.extend_from_slice(prefixes);
+        let out = run(Some(&self.path), "for-each-ref", args)?;
         Ok(String::from_utf8_lossy(&out)
             .lines()
             .filter_map(|l| {

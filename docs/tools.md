@@ -30,7 +30,7 @@ BP-16 added `tests`, `impact`, and the `history` modes `diff` and `cochange` (to
 | `dependencies` |  | A project's projects and packages with versions, licences and declaring lines; the projects that use a package; or imports between files | `target`, `direction`, `transitive`, `external`, `limit` |
 | `tests` |  | Ranked tests with static and coverage signals, run commands, and optional CI outcomes and flakiness | `symbol`, `name`, `depth`, `project`, `include_history`, `history_window`, `limit` |
 | `impact` |  | What a change may affect: tests, owners, then dependent code with tier and connecting path | `symbol`, `name`, `depth`, `min_tier`, `project`, `limit` |
-| `context_pack` |  | Budgeted, cited context for a task: seeds and what they connect to, fitted to a token budget, with a manifest and a snapshot token (BP-19, `docs/context.md`). With `state`, compaction to cited state instead (CTX-071, BP-34) | `task`, `task_class`, `seeds`, `focus`, `budget_tokens`, `format`, `model_family`, `snapshot`, `manifest`, `state` |
+| `context_pack` |  | Budgeted, cited context for a task: seeds and what they connect to, fitted to a token budget, with a manifest and a snapshot token (BP-19, `docs/context.md`). With `state`, compaction to cited state instead (CTX-071, BP-34) | `task`, `task_class`, `seeds`, `focus`, `budget_tokens`, `format`, `model_family`, `snapshot`, `manifest`, `native`, `state` |
 | `validate` |  | Check every citation in an answer (commit, path, range, blob), compare quoted code, and say whether a T2 to T5 answer is grounded (BP-20, `docs/citations.md`) | `text`, `task_class` |
 | `issues` |  | Pull requests and issues synced from the code host: search, or read one in full with its reviews and comments, each entry labelled by its author's trust class (BP-23, `docs/pipeline.md`) | `query`, `number`, `kind`, `state`, `label`, `author`, `limit` |
 | `index_status` |  | Coverage, freshness, overlay, per-language tier, built layers | `repo` |
@@ -221,6 +221,15 @@ stand-in (feature hashing, not a learned model). BP-31 measured a learned rerank
 repository-level set, adding 1.0 s p50 and 4.2 s p95 per query from this machine. The gate enabled
 dense retrieval and reranking with the latency rule waived while models are hosted, and kept graph
 expansion off (`docs/eval/bp31/`).
+
+**Reasoning rerank** (RET-065, BP-56). When a chat model is attached (`Engine::reasoner`), the top 20
+hits of a Concept, Change or Issue search, each cut to 1,200 characters, go to it after the cross-encoder.
+The prompt is fitted to 12,000 input and 800 output tokens, and the model returns an order (reason suffix
+`· reasoned #n`). BP-56 measured it with deepseek-v4.1-flash: MRR@10 0.299 to 0.505 on SWE-bench Lite issues
+and 0.294 to 0.470 on public crate queries, at up to $0.00015 per query, adding 1.7 s p50.
+`RetrievalLayers::reasoning_rerank` is `Always` by default; set `Auto` (change and issue routes and multi-hop
+questions) or `Off`. Query decomposition and hypothetical code (RET-068) are off: inconclusive and slightly
+negative (`docs/eval/bp56/reasoning.md`).
 
 **Retrieval layers** (`RetrievalLayers`, RET-040). Dense retrieval and graph expansion (RET-043: one hop
 along resolved `Defines`, `Calls`, `Instantiates` and `Tests` edges from the top 10 fused candidates)
