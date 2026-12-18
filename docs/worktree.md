@@ -66,6 +66,20 @@ for every repository an agent uses, so `cerag watch` is only needed without the 
 
 Snapshot commits are ordinary commits. They can be indexed (`cerag index --rev <sha>`) and cited.
 
+## Merge-queue overlays (INC-094, BP-56)
+
+`cerag queue [PATH] [--base BRANCH] [--remote NAME] [--json]` builds overlays for a merge queue into BRANCH.
+It reads GitHub's `gh-readonly-queue/BRANCH/pr-N-SHA` branches, local or under the remote.
+
+- **Refs.** Each entry gets `queue/BRANCH/pr-N`, an overlay of its merge-group commit over the base tip.
+  `queue/BRANCH` names the last entry: the branch as it will be once the queue lands.
+- **Order and pruning.** Entries are ordered by ancestry. Entries that leave the queue lose their refs, and
+  unchanged entries are not rebuilt.
+- **Using them.** Pass `ref: "queue/main"` to any read tool.
+- **Not automatic yet.** The server does not poll for queue changes; run `cerag queue` after `git fetch`.
+
+The record is `docs/eval/bp56/merge-queue.md`.
+
 ## Evidence
 
 | Claim | Test |

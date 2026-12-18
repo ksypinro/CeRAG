@@ -1001,6 +1001,14 @@
             ],
             "type": "string"
           },
+          "native": {
+            "default": "anthropic",
+            "description": "Also emit the pack as native citable content.",
+            "enum": [
+              "anthropic"
+            ],
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           },
@@ -1427,5 +1435,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.12.0"
+  "version": "1.13.0"
 }

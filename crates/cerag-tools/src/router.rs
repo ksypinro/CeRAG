@@ -104,6 +104,30 @@ impl Path {
     }
 }
 
+/// Whether a query is a multi-hop or "why" question (RET-065): it asks for a cause or a path through
+/// several pieces of code. "Why", "how does … reach", "what happens when", "from … to", flows and call
+/// chains. Change and issue routes count as multi-hop on their own.
+pub fn is_multi_hop(q: &str) -> bool {
+    let lower = q.to_lowercase();
+    let first = lower.split_whitespace().next().unwrap_or_default();
+    const CUES: [&str; 12] = [
+        "what happens when",
+        "what happens if",
+        " reach ",
+        " reaches ",
+        "end up",
+        "flow from",
+        "flows from",
+        "call chain",
+        "who calls",
+        "what calls",
+        "how come",
+        "led to",
+    ];
+    let from_to = lower.contains(" from ") && lower.contains(" to ") && lower.split_whitespace().count() >= 6;
+    first == "why" || lower.contains(" why ") || CUES.iter().any(|c| lower.contains(c)) || from_to
+}
+
 /// A request to change behaviour, or a question about structure (TOOL-050, Change or architecture):
 /// an imperative change verb opening a request of five words or more, a structural keyword, or several
 /// clauses.

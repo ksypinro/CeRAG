@@ -635,3 +635,73 @@ fn golden_packs_for_fixture_tasks() {
         );
     }
 }
+
+#[test]
+fn native_anthropic_blocks_carry_every_item_and_their_citations_map_back_to_lines() {
+    let (_t, src, e) = build();
+    let r = pack(
+        &e,
+        json!({"seeds": ["app/service.py"], "budget_tokens": 4000, "native": "anthropic"}),
+    );
+    let header = r.pack.as_ref().unwrap();
+    let native = header.native.as_ref().expect("native output");
+    assert_eq!(native["format"], "anthropic.search_result");
+    let blocks = native["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len() as u64, header.included);
+    let map = cerag_context::native::from_value(native).unwrap();
+    let mut multi = 0;
+    for (i, b) in blocks.iter().enumerate() {
+        assert_eq!(b["type"], "search_result");
+        assert_eq!(b["citations"]["enabled"], true);
+        let content = b["content"].as_array().unwrap();
+        assert!(!content.is_empty());
+        // A citation of the whole result resolves to lines whose text, read from the repository at
+        // those lines, contains what the block shows (exact items) or lies within the item's span.
+        let c = json!({"type": "search_result_location", "search_result_index": i, "start_block_index": 0,
+                       "end_block_index": content.len(), "cited_text": content[0]["text"]});
+        let got = cerag_context::native::resolve(&map, &c).unwrap();
+        assert!(got.grounded, "{got:?} {b}");
+        let source = b["source"].as_str().unwrap();
+        if content.len() == 1 {
+            assert_eq!(got.citation, source);
+            continue;
+        }
+        // Several blocks: the item is shown in full, so the cited lines read from the repository
+        // equal the blocks' text.
+        multi += 1;
+        let (path, rest) = got.citation.split_once(':').unwrap();
+        let span = rest.split('@').next().unwrap();
+        let (a, z) = span.split_once('-').unwrap();
+        let (a, z): (usize, usize) = (a.parse().unwrap(), z.parse().unwrap());
+        let file = std::fs::read_to_string(src.join(path)).unwrap();
+        let lines: Vec<&str> = file.lines().collect();
+        let shown: Vec<&str> = content.iter().map(|t| t["text"].as_str().unwrap()).collect();
+        assert_eq!(lines[a - 1..z].join("\n"), shown.join("\n"));
+        // A citation of the second block alone starts BLOCK_LINES lines further down.
+        let c2 = json!({"type": "search_result_location", "search_result_index": i, "start_block_index": 1,
+                        "end_block_index": 2, "cited_text": content[1]["text"]});
+        let second = cerag_context::native::resolve(&map, &c2).unwrap();
+        assert!(second.citation.starts_with(&format!(
+            "{path}:{}-",
+            a + cerag_context::native::BLOCK_LINES as usize
+        )));
+    }
+    assert!(
+        multi > 0,
+        "no item was split into blocks: {:?}",
+        r.results
+            .iter()
+            .map(|i| (&i.citation, i.data.clone()))
+            .collect::<Vec<_>>()
+    );
+    let plain = pack(&e, json!({"seeds": ["app/service.py"], "budget_tokens": 4000}));
+    assert!(plain.pack.unwrap().native.is_none());
+    assert!(
+        call(
+            &e,
+            "context_pack",
+            json!({"seeds": ["app/service.py"], "native": "gemini"})
+        )
+        .is_err()
+    );
+}

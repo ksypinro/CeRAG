@@ -23,11 +23,13 @@ pub mod cite;
 pub mod expand;
 pub mod fit;
 pub mod grounding;
+pub mod native;
 pub mod pack;
 pub mod render;
 pub mod rules;
 pub mod snapshot;
 pub mod tokens;
+pub mod tune;
 
 pub use pack::{ManifestEntry, Pack, PackItem, assemble};
 pub use rules::Rules;

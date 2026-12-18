@@ -296,3 +296,160 @@ fn overlay_latency_large() {
         times[10], times[18], times[19]
     );
 }
+
+/// The commit a branch or `HEAD` points at.
+fn rev(src: &Path, r: &str) -> String {
+    let out = Command::new("git")
+        .args(["rev-parse", r])
+        .current_dir(src)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn queue_opts() -> cerag_catalog::queue::QueueOptions {
+    cerag_catalog::queue::QueueOptions {
+        repo_name: "t".into(),
+        base: "main".into(),
+        namespace: "refs/heads".into(),
+        isolation: Default::default(),
+    }
+}
+
+fn generation_of(idx: &Index, r: &str) -> Option<String> {
+    use cerag_catalog::CatalogStore;
+    CatalogStore::resolve(&idx.catalog, "t", r)
+        .unwrap()
+        .map(|s| s.generation)
+}
+
+#[test]
+fn merge_queue_entries_get_overlays_in_queue_order_and_leave_with_their_entries() {
+    let (_t, src, repo, idx) = setup();
+    let main = rev(&src, "main");
+    // Queue: pr-11 (adds queue_first) then pr-7 (on top, replaces old_handler).
+    git(
+        &src,
+        &["checkout", "-q", "-b", "gh-readonly-queue/main/pr-11-aaaa111"],
+    );
+    write(&src, "app/first.py", "def queue_first():\n    pass\n");
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "merge group 11"]);
+    let one = rev(&src, "HEAD");
+    git(
+        &src,
+        &["checkout", "-q", "-b", "gh-readonly-queue/main/pr-7-bbbb222"],
+    );
+    write(
+        &src,
+        "app/server.py",
+        "def serve():\n    return queued_handler()\n",
+    );
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "merge group 7"]);
+    let two = rev(&src, "HEAD");
+    // An entry for another base and a branch that is not a queue entry are ignored.
+    git(&src, &["branch", "gh-readonly-queue/release/pr-3-cccc333", &main]);
+    git(&src, &["branch", "feature/pr-4-dddd", &main]);
+    git(&src, &["checkout", "-q", "main"]);
+
+    let r = cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &queue_opts()).unwrap();
+    assert_eq!(r.base_commit, main);
+    let order: Vec<(u64, &str)> = r
+        .entries
+        .iter()
+        .map(|p| (p.entry.number, p.entry.commit.as_str()))
+        .collect();
+    assert_eq!(
+        order,
+        [(11, one.as_str()), (7, two.as_str())],
+        "queue order is commit order"
+    );
+    assert_eq!(r.entries[0].ref_name, "queue/main/pr-11");
+    assert_eq!((r.entries[1].changed, r.entries[1].deleted), (2, 0), "{r:?}");
+    assert!(r.removed.is_empty() && r.warnings.is_empty(), "{r:?}");
+
+    let g11 = generation_of(&idx, "queue/main/pr-11").unwrap();
+    let g7 = generation_of(&idx, "queue/main/pr-7").unwrap();
+    assert_eq!(
+        generation_of(&idx, "queue/main").as_deref(),
+        Some(g7.as_str()),
+        "the tail"
+    );
+    assert_eq!(find(&idx, &repo, &g11, "queue_first"), ["app/first.py"]);
+    assert!(
+        find(&idx, &repo, &g11, "queued_handler").is_empty(),
+        "pr-7 is behind pr-11"
+    );
+    assert_eq!(
+        find(&idx, &repo, &g7, "queue_first"),
+        ["app/first.py"],
+        "pr-7 holds pr-11"
+    );
+    assert_eq!(find(&idx, &repo, &g7, "queued_handler"), ["app/server.py"]);
+    assert!(find(&idx, &repo, &g7, "old_handler").is_empty());
+    let main_gen = generation_of(&idx, "refs/heads/main").unwrap();
+    assert_eq!(
+        find(&idx, &repo, &main_gen, "old_handler"),
+        ["app/server.py"],
+        "main is untouched"
+    );
+
+    // Unchanged entries are not rebuilt.
+    let again = cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &queue_opts()).unwrap();
+    assert_eq!(
+        again
+            .entries
+            .iter()
+            .map(|p| p.generation.clone())
+            .collect::<Vec<_>>(),
+        [g11.clone(), g7.clone()]
+    );
+
+    // pr-11 merges: main moves to its commit and its branch goes; pr-7 remains.
+    git(&src, &["merge", "-q", "--ff-only", &one]);
+    git(&src, &["branch", "-D", "gh-readonly-queue/main/pr-11-aaaa111"]);
+    let r = cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &queue_opts()).unwrap();
+    assert_eq!(r.entries.len(), 1);
+    assert_eq!(r.removed, ["queue/main/pr-11"]);
+    assert!(generation_of(&idx, "queue/main/pr-11").is_none());
+    assert!(generation_of(&idx, "queue/main/pr-7").is_some());
+
+    // The queue drains: every queue ref goes.
+    git(&src, &["merge", "-q", "--ff-only", &two]);
+    git(&src, &["branch", "-D", "gh-readonly-queue/main/pr-7-bbbb222"]);
+    let r = cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &queue_opts()).unwrap();
+    assert!(r.entries.is_empty());
+    assert!(
+        r.removed.contains(&"queue/main".to_string()) && r.removed.contains(&"queue/main/pr-7".to_string()),
+        "{r:?}"
+    );
+    assert!(generation_of(&idx, "queue/main").is_none());
+}
+
+#[test]
+fn a_queue_entry_that_does_not_build_on_the_one_ahead_is_left_out() {
+    let (_t, src, repo, idx) = setup();
+    let main = rev(&src, "main");
+    git(&src, &["checkout", "-q", "-b", "gh-readonly-queue/main/pr-1-aa"]);
+    write(&src, "a.py", "A = 1\n");
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "one"]);
+    git(
+        &src,
+        &["checkout", "-q", "-b", "gh-readonly-queue/main/pr-2-bb", &main],
+    );
+    write(&src, "b.py", "B = 2\n");
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "two, rebuilt apart"]);
+    git(&src, &["checkout", "-q", "main"]);
+    let r = cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &queue_opts()).unwrap();
+    assert_eq!(r.entries.len(), 1, "{r:?}");
+    assert_eq!(r.entries[0].entry.number, 1);
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("pr-2-bb") && w.contains("does not build on")),
+        "{r:?}"
+    );
+}

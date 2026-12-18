@@ -662,7 +662,7 @@ pending:
         Communities are compared with the directory tree but not judged by people; check them on a
         repository whose module boundaries are known.
   - phase: BP-55
-    merged: pending
+    merged: 2026-12-18
     local_evidence:
       - >-
         Path-level permissions (SEC-025): rules per repository (directories, files, `*`; the longest
@@ -718,3 +718,61 @@ pending:
       - >-
         The compliance framework references are an indicative mapping, not reviewed by an auditor.
         No schedule runs `compliance run` yet; the Helm chart has no CronJob for it.
+  - phase: BP-56
+    merged: pending
+    local_evidence:
+      - >-
+        A decision record for each technique (docs/eval/bp56/). Enabled: G14 property, fuzz and formal
+        checks; `cerag verify select` for parallel candidates; native Anthropic citations
+        (`context_pack` `native`); `cerag queue` merge-queue overlays. Rejected: the learned router.
+        Built but not enabled: per-class budget reserves and their tuner. Pending: the reasoning trial.
+      - >-
+        G14 (VER-102, VER-109): detects Hypothesis, proptest, quickcheck, fast-check, Go fuzzing,
+        cargo-fuzz, Atheris, Kani, Dafny, Lean, TLA+ and CrossHair harnesses that cover a change. It
+        runs them time-boxed in the sandbox, and reruns failures on the base. A Hypothesis property
+        fails the gate on a broken `clamp`, passes a correct rewrite, and is skipped for an unrelated
+        change (crates/cerag-verify/tests/property.rs).
+      - >-
+        Parallel candidates (CHG-097): each candidate is verified in its own work directory, followed
+        by a differential vote over the changed Python functions. The ranking uses execution evidence
+        only; G12 and G13 are left out. Of four candidates, a wrong-but-compiling one loses on the vote
+        and a syntax error fails (crates/cerag-verify/tests/candidates.rs).
+      - >-
+        Learned router (TOOL-054): logistic regression on hashed features, 5-fold cross-validation on
+        132 labelled queries: rules 0.985, learned 0.750, augment 0.924. Rejected
+        (`cerag eval router`).
+      - >-
+        Native citations (CTX-078): one `search_result` block per pack item, split into 8-line text
+        blocks. `search_result_location` citations resolve back to `path:start-end@commit` and are
+        checked against the cited text. Tested against the fixture repository's files.
+      - >-
+        Merge-queue overlays (INC-094): `gh-readonly-queue/<base>/pr-N-sha` entries become
+        `queue/<base>/pr-N` overlays in ancestry order, with `queue/<base>` naming the tail. Entries
+        that leave the queue lose their refs (crates/cerag-catalog/tests/overlay.rs).
+      - >-
+        Reasoning rerank, query decomposition and hypothetical code (RET-065, RET-068) are built behind
+        ablation flags, off by default, and run through the gateway. They are tested with a scripted
+        model, and the paid commands were dry-run against a local stand-in server.
+    open_items:
+      - >-
+        The approved paid 56.1 trial (OpenRouter, public data, $0.25 cap) has not run, so reasoning
+        rerank, decomposition and hypothetical code have no decision yet. Today's free I2 baseline is
+        MRR@10 0.299, against BP-32's 0.379: later ranking changes moved it.
+      - >-
+        The router and budget policy are evaluated without logged traces (EVAL-060, CTX-052), because none
+        exist. The router used the BP-30 labelled set, and the budget tuner has no input. A bridge from
+        `cerag_eval utilisation` to the tuner's records is not built.
+      - >-
+        Parallel candidates are tested on hand-written patches only. No change run generates candidates,
+        and the differential vote covers Python only.
+      - >-
+        G14 ran for real with Hypothesis only. cargo-fuzz (nightly), Kani, Dafny, Lean, TLC,
+        CrossHair, Go and fast-check are not installed; their detection and outcome reading have unit
+        tests only. G14 does not generate harnesses.
+      - >-
+        Native citations were not tried with a model: whether answers cite at block granularity, and
+        how often their cited text is grounded, is unmeasured.
+      - >-
+        `cerag queue` is run by hand; the server does not poll the host for queue changes, and only
+        GitHub's queue branch names are read. Commit overlays label citations `@worktree` and report lag
+        against HEAD, as pull-request overlays already do.

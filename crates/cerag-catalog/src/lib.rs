@@ -23,6 +23,7 @@ pub mod migrate;
 pub mod overlay;
 pub mod packages;
 pub mod precise;
+pub mod queue;
 pub mod runtime;
 pub mod sample;
 pub mod services;

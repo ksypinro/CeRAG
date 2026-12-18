@@ -291,6 +291,9 @@ pub struct Rules {
     pub hash: String,
     seed_kinds: BTreeMap<SeedKind, Vec<Step>>,
     overrides: BTreeMap<TaskClass, Override>,
+    /// Category reserves per task class (CTX-076), tuned from utilisation data; a class not listed uses
+    /// [`Policy::reserves`].
+    pub class_reserves: BTreeMap<TaskClass, [f64; 6]>,
 }
 
 fn err(s: impl Into<String>) -> ContextError {
@@ -474,6 +477,25 @@ impl Rules {
         if total > 1.0 + 1e-9 {
             return Err(err(format!("category reserves sum to {total:.2}, more than 1")));
         }
+        // Learned budget policy (CTX-076): `reserves_by_class: { T3: { tests: 0.2, ... } }`; a category
+        // not given keeps the global reserve.
+        let mut class_reserves = BTreeMap::new();
+        if let Some(m) = get(&b, "reserves_by_class").and_then(Value::as_mapping) {
+            for (k, body) in m {
+                let name = k.as_str().unwrap_or("");
+                let class = TaskClass::parse(name)
+                    .ok_or_else(|| err(format!("unknown task class `{name}`; known: T1 to T6")))?;
+                let mut r = [0.0; 6];
+                for (i, c) in Category::ALL.iter().enumerate() {
+                    r[i] = num(body, c.name(), reserves[i])?;
+                }
+                let t: f64 = r.iter().sum();
+                if t > 1.0 + 1e-9 {
+                    return Err(err(format!("{name} reserves sum to {t:.2}, more than 1")));
+                }
+                class_reserves.insert(class, r);
+            }
+        }
         let lv = get(&b, "levels").cloned().unwrap_or(Value::Null);
         let levels = [
             num(&lv, "full", 1.0)?,
@@ -501,7 +523,18 @@ impl Rules {
             hash: blake3::hash(text.as_bytes()).to_hex()[..16].to_string(),
             seed_kinds,
             overrides,
+            class_reserves,
         })
+    }
+
+    /// The budget policy for a task class: the global policy with the class's reserves, if it has any
+    /// (CTX-076).
+    pub fn policy(&self, class: TaskClass) -> Policy {
+        let mut p = self.budget.clone();
+        if let Some(r) = self.class_reserves.get(&class) {
+            p.reserves = *r;
+        }
+        p
     }
 
     /// The steps for a seed kind under a task class, with depths capped by the limits.

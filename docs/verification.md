@@ -50,7 +50,8 @@ The default modes are from Section 14.3. A policy can change them.
 | G10 Coverage and adequacy | Changed-line coverage, mutation adequacy and differential behaviour (BP-40, below). | Warning |
 | G11 Scope and policy | Files outside the plan's items, the size limits (400 changed lines, 20 files) and protected paths (VER-072, VER-073). | Blocking for size; protected paths need elevated review |
 | G12 Independent review | The review model, when one is configured, and security validation for sensitive changes (VER-070, VER-103, SEC-089). A code owner's review is always required. | Informational until the reviewer's precision is measured |
-| G13 Report and attestation | The uncertainty statement. The attestation is signed over the finished report. | Blocking |
+| G14 Property, fuzz and formal checks | The project's own property-based tests, fuzz targets and proofs that cover the change (VER-102, VER-109, BP-56, below). | Blocking; skipped where no harness covers the change |
+| G13 Report and attestation | The uncertainty statement. The attestation is signed over the finished report. It runs last, after G14. | Blocking |
 
 If the build or tests cannot run, G2, G4 and G5 report **not verified by execution** (VER-025).
 
@@ -171,6 +172,41 @@ The report attaches the bill-of-materials difference (VER-056).
 - **The review model (VER-070, VER-071).** It sees the task, the diff, the gate results and the changed files' previous content, never the author's reasoning. It answers with findings, each with a location, category, severity, confidence and evidence. `cerag verify --review` turns it on through the model gateway, with a spend cap.
 - **Judges are evaluated (VER-074, VER-108).** A judge may block only after it reaches 90% precision on at least 10 positive decisions on its labelled set (`--reviewer-score judges.json`). Until then its findings are warnings at most.
 - **Sensitive changes (VER-103, SEC-089).** A change that touches authentication, authorisation, cryptography, parsing or deserialisation is listed with how it was validated: static analysis (G7), dynamic analysis with sanitisers (not run: no sanitiser toolchain), fuzzing (whether a harness exists), and the model's judgement. It always needs a person's security review.
+
+## Property, fuzz and formal checks (G14, VER-102, VER-109)
+
+G14 runs the checks a project already has, where they cover the change: a harness counts when it changed, or
+when it sits with or imports the changed code. It finds at most 8 harnesses, with these tools:
+- property-based: Hypothesis, proptest, quickcheck, fast-check;
+- fuzzing: Go native fuzzing, cargo-fuzz, Atheris;
+- formal: Kani, Dafny, Lean (Lake), TLA+ (TLC), CrossHair contracts.
+
+Each check runs in the sandbox on the patched tree, with a fixed seed and a time limit (30 s for Go fuzzing,
+60 s for cargo-fuzz and Atheris). Outcomes:
+
+| Outcome | Result |
+|---|---|
+| Fails only with the change | error `G14-failed`, with the counterexample line; the gate fails |
+| Also fails on the base | warning `G14-preexisting` |
+| Tool not installed | note `G14-missing`; with every check missing, the gate is not verified (never a pass) |
+
+G14 does not generate harnesses. Only Hypothesis was run for real in BP-56; the record is
+`docs/eval/bp56/property-checks.md`.
+
+## Parallel candidates (CHG-097)
+
+`cerag verify select --candidate ID=PATCH ...` verifies several candidate patches for one task. Each is
+verified in its own work directory, and the winner is chosen by execution evidence only:
+1. verdict;
+2. failed blocking gates;
+3. new tests that fail on the base and pass with the patch;
+4. agreement in a differential vote (VER-100) over the changed Python functions;
+5. out-of-scope behaviour changes;
+6. warnings;
+7. size.
+
+G12 and G13 are left out, since they are a model's reading. There is a winner only if the first candidate
+passed. The record is `docs/eval/bp56/candidates.md`.
 
 ## The uncertainty statement (G13, VER-080 to VER-083)
 

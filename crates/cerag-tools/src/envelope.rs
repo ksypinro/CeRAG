@@ -715,6 +715,11 @@ pub struct PackHeader {
     pub near_empty: bool,
     /// Rule-file version and hash.
     pub rules: String,
+    /// The pack in a provider's native citable form, when `native` asked for one (CTX-078): for
+    /// `anthropic`, `{format, blocks, lines}` with one `search_result` block per item and each text
+    /// block's first and last line, so `search_result_location` citations map back to lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<serde_json::Value>,
     /// The rendered pack (the text rendering of this result).
     #[serde(skip)]
     #[schemars(skip)]

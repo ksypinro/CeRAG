@@ -350,12 +350,13 @@ pub fn run(tool: &str, argv: &[&str]) -> ExitCode {
                 ("--window", "context_window", Kind::Int),
                 ("--snapshot", "snapshot", Kind::Str),
                 ("--manifest", "manifest", Kind::Bool),
+                ("--native", "native", Kind::Str),
                 ("--rules", "__rules", Kind::Str),
             ],
             "task",
             "cerag context [TASK] [--class T1-T6] [--seed ID|PATH|CITATION|key:NAME|diff:REV]... [--focus PATH]... \
 [--budget TOKENS] [--format markdown|tagged|json] [--family generic|claude|gpt|gemini] [--window TOKENS] \
-[--snapshot TOKEN] [--manifest] [--rules FILE] [--json]",
+[--snapshot TOKEN] [--manifest] [--native anthropic] [--rules FILE] [--json]",
         ),
         "validate" => (
             &[

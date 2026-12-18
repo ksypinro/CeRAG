@@ -1,6 +1,6 @@
 //! `cerag watch`, `status`, `snapshot`, `snapshots` and `restore` (BP-10).
 
-use crate::index_cmd::{fail, open};
+use crate::index_cmd::{fail, open, parse_isolation};
 use cerag_catalog::overlay_ref;
 use cerag_git::Repo;
 use cerag_git::worktree;
@@ -273,4 +273,90 @@ pub fn restore(args: &[&str]) -> ExitCode {
         }
         Err(e) => fail(e),
     }
+}
+
+/// `cerag queue [PATH] [--base BRANCH] [--remote NAME] [--name REPO] [--json]`: overlays of the
+/// merge queue into BRANCH (INC-094), read from `gh-readonly-queue/BRANCH/pr-N-SHA` branches, local
+/// or under the remote.
+pub fn queue(args: &[&str]) -> ExitCode {
+    let mut rest: Vec<&str> = Vec::new();
+    let (mut base, mut remote, mut json) = ("main".to_string(), None::<String>, false);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match *arg {
+            "--base" | "--remote" => {
+                let Some(v) = it.next() else {
+                    return fail(format!("`{arg}` needs a value"));
+                };
+                if *arg == "--base" {
+                    base = v.to_string();
+                } else {
+                    remote = Some(v.to_string());
+                }
+            }
+            "--json" => json = true,
+            s => rest.push(s),
+        }
+    }
+    let a = match parse(&rest, false) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    let (name, idx) = match (repo_name(&a), open()) {
+        (Ok(n), Ok(i)) => (n, i),
+        (Err(e), _) | (_, Err(e)) => return fail(e),
+    };
+    let repo = match Repo::open(&a.repo) {
+        Ok(r) => r,
+        Err(e) => return fail(e),
+    };
+    let opts = cerag_catalog::queue::QueueOptions {
+        repo_name: name.clone(),
+        base: base.clone(),
+        namespace: match &remote {
+            Some(r) => format!("refs/remotes/{r}"),
+            None => "refs/heads".into(),
+        },
+        isolation: parse_isolation(),
+    };
+    let r = match cerag_catalog::queue::update_queue(&repo, &idx.store, &idx.catalog, &opts) {
+        Ok(r) => r,
+        Err(e) => return fail(e),
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        return ExitCode::SUCCESS;
+    }
+    println!("repository  {name}");
+    println!(
+        "base        {base} at {}",
+        &r.base_commit[..r.base_commit.len().min(12)]
+    );
+    if r.entries.is_empty() {
+        println!("queue       empty");
+    }
+    for p in &r.entries {
+        println!(
+            "{:<22} pull request {} at {} · {} changed, {} deleted against the base",
+            p.ref_name,
+            p.entry.number,
+            &p.entry.commit[..p.entry.commit.len().min(12)],
+            p.changed,
+            p.deleted
+        );
+    }
+    if let Some(last) = r.entries.last() {
+        println!(
+            "{:<22} the base once the queue lands (= {})",
+            cerag_catalog::queue::queue_ref(&base, None),
+            last.ref_name
+        );
+    }
+    for x in &r.removed {
+        println!("removed     {x}");
+    }
+    for w in &r.warnings {
+        eprintln!("cerag: warning: {w}");
+    }
+    ExitCode::SUCCESS
 }
