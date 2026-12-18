@@ -30,6 +30,7 @@ from .executors import DockerExecutor, LocalReadOnlyExecutor
 from .harness import run_loop
 from .model import ModelClient, Prices
 from .recorder import RecordingClient
+from .issues import ANSWER_KEYS
 from .profiles import CORE_TOOLS, SYSTEM, Profile, long_context_prompt, task_prompt, tool_budget, wall_clock
 from .tasks import TaskRecord
 from .trace import Trace
@@ -73,7 +74,7 @@ class ShellHarnessAdapter:
             try:
                 run_loop(self._client(trace), SYSTEM, task_prompt(task), executor, trace,
                          max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task),
-                         prices=self.prices)
+                         prices=self.prices, answer_key=ANSWER_KEYS.get(task.task_class))
             finally:
                 executor.close()
             return
@@ -89,7 +90,8 @@ class ShellHarnessAdapter:
             else:
                 executor = LocalReadOnlyExecutor(workspace)
         run_loop(self._client(trace), SYSTEM, prompt, executor, trace,
-                 max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task), prices=self.prices)
+                 max_tool_calls=tool_budget(task, use_max=True), wall_clock_s=wall_clock(task), prices=self.prices,
+                 answer_key=ANSWER_KEYS.get(task.task_class))
 
     def _client(self, trace: Trace) -> ModelClient:
         """The model client for a run: recorded into the run bundle when there is one (BP-57)."""

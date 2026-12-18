@@ -129,14 +129,17 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         ..Default::default()
     };
     if let Some(p) = a.path.as_deref().filter(|p| !p.is_empty()) {
-        let g = globset::GlobBuilder::new(p)
-            .literal_separator(true)
-            .build()
-            .map_err(|e| ToolError::param("path", format!("invalid glob: {e}"), &[]))?;
+        let mut set = globset::GlobSetBuilder::new();
+        for g in crate::tools::search::path_globs(p) {
+            set.add(
+                globset::GlobBuilder::new(&g)
+                    .literal_separator(true)
+                    .build()
+                    .map_err(|e| ToolError::param("path", format!("invalid glob: {e}"), &[]))?,
+            );
+        }
         filters.paths = Some(
-            globset::GlobSetBuilder::new()
-                .add(g)
-                .build()
+            set.build()
                 .map_err(|e| ToolError::param("path", e.to_string(), &[]))?,
         );
     }

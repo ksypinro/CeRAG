@@ -114,6 +114,20 @@ class SeededFaults(unittest.TestCase):
                                   "output_tokens": 4096})
         self.assertNotIn("answer cut off", classes(s2.done()))
 
+    def test_a_run_that_never_answered_is_blamed_on_its_budget_not_on_unused_evidence(self):
+        b = Seeded(error="budget exhausted").tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)]).done()
+        self.assertIn("budget exhausted", classes(b))
+        self.assertNotIn("unused evidence", classes(b))
+
+    def test_format_miss_when_an_answer_lacks_its_json(self):
+        s = Seeded(answer=f"The bug is in {GOLD}:1-9, where the loop copies the original request.")
+        s.bundle.write_manifest(task={"id": "t1", "class": "T1"}, gold_files=[GOLD], profile="B1", harness="shell",
+                                seed=0, trace_id=TRACE, cerag={"version": "0"}, expected={})
+        b = s.tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)]).done()
+        i = self.one(b, "format miss")
+        self.assertEqual(i.evidence["expected_key"], "locations")
+        self.assertNotIn("wrong answer with evidence", classes(b))
+
     def test_ranking_miss(self):
         b = (Seeded().tool("search", {"query": "refund", "limit": 1}, results=[item("src/other.py")], omitted=1)
              .decision("fused", count=2, top=[place("src/other.py"), place(GOLD, 2)])

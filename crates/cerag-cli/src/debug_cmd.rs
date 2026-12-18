@@ -229,7 +229,8 @@ fn difference(recorded: &Value, was_error: bool, replayed: &Value, is_error: boo
     }))
 }
 
-/// `cerag replay BUNDLE [--repo DIR] [--name REPO] [--json] [--out FILE]`.
+/// `cerag replay BUNDLE [--repo DIR] [--name REPO] [--json] [--out FILE]`. The repository defaults to the
+/// workspace the bundle's manifest records, then to the current directory.
 pub fn replay(args: &[&str]) -> ExitCode {
     let with_value = ["--repo", "--name", "--out", "--mode"];
     let [bundle] = positionals(args, &with_value)[..] else {
@@ -237,7 +238,7 @@ pub fn replay(args: &[&str]) -> ExitCode {
     };
     let get = |flag| option(args, flag);
     let (repo, name, out, mode) = match (get("--repo"), get("--name"), get("--out"), get("--mode")) {
-        (Ok(r), Ok(n), Ok(o), Ok(m)) => (r.unwrap_or("."), n, o, m.unwrap_or("tools")),
+        (Ok(r), Ok(n), Ok(o), Ok(m)) => (r, n, o, m.unwrap_or("tools")),
         (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e)) => return fail(e),
     };
     if mode != "tools" {
@@ -246,6 +247,14 @@ pub fn replay(args: &[&str]) -> ExitCode {
         ));
     }
     let bundle = Path::new(bundle);
+    // Without `--repo`, the workspace the run recorded, when it is still there: replaying against the
+    // current directory compared a run with another repository (BP-58).
+    let recorded_workspace = std::fs::read_to_string(bundle.join("manifest.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|m| m["workspace"].as_str().map(String::from))
+        .filter(|w| Path::new(w).is_dir());
+    let repo = repo.or(recorded_workspace.as_deref()).unwrap_or(".");
     let mut index = read_jsonl(&bundle.join("cassette").join("index.jsonl"));
     index.retain(|e| e["kind"] == "tool");
     if index.is_empty() {

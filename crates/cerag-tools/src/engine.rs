@@ -479,6 +479,33 @@ impl Engine {
     }
 
     /// The commit `HEAD` points at, read at most once per [`HEAD_TTL`].
+    /// A ref the catalog does not publish by name, matched by commit: a commit ID, full or abbreviated as
+    /// citations show it (`@d648e30`), or a branch, resolved with Git and served by a published generation
+    /// of that commit, HEAD's first. Agents copy the commit from citations (BP-58).
+    fn by_commit(
+        &self,
+        repo: &str,
+        git: Option<&Repo>,
+        r: &str,
+    ) -> Result<Option<cerag_catalog::RefState>, ToolError> {
+        let Some(commit) = git.and_then(|g| g.resolve(r).ok()) else {
+            return Ok(None);
+        };
+        let mut refs = self.index.catalog.refs(repo).map_err(ToolError::internal)?;
+        refs.sort_by_key(|(name, _)| name != "HEAD");
+        for (_, state) in refs {
+            let record = self
+                .index
+                .catalog
+                .generation(&state.generation)
+                .map_err(ToolError::internal)?;
+            if record.is_some_and(|g| g.commit == commit) {
+                return Ok(Some(state));
+            }
+        }
+        Ok(None)
+    }
+
     fn head(&self, root: &std::path::Path, git: Option<&Repo>) -> Option<String> {
         let git = git?;
         let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
@@ -543,13 +570,16 @@ impl Engine {
             return self.indexed(target, git, head, state, Some(a.clone()), require_fresh);
         }
         let state = match ref_name {
-            Some(r) if !r.is_empty() => Some(resolve(r)?.ok_or_else(|| {
-                ToolError::param(
-                    "ref",
-                    "this repository has no generation for that ref; omit `ref` to use the working tree or HEAD",
-                    &["HEAD", "worktree/default"],
-                )
-            })?),
+            Some(r) if !r.is_empty() => Some(match resolve(r)? {
+                Some(s) => s,
+                None => self.by_commit(&target.name, git.as_deref(), r)?.ok_or_else(|| {
+                    ToolError::param(
+                        "ref",
+                        "this repository has no generation for that ref; omit `ref` to use the working tree or HEAD",
+                        &["HEAD", "worktree/default"],
+                    )
+                })?,
+            }),
             _ => match resolve(&cerag_catalog::overlay_ref("default"))? {
                 Some(s) => Some(s),
                 None => resolve("HEAD")?,

@@ -82,7 +82,8 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         a.common.require_fresh,
     )?;
     let files = r.view.files().map_err(ToolError::internal)?;
-    let prefix = a.path.trim_matches('/').to_string();
+    // `.`, `./src` and `src/` name the same places as ``, `src` and `src` (BP-58: agents pass `.`).
+    let prefix = crate::tools::search::normalise_path_arg(&a.path);
     let visible_files: Vec<_> = files
         .iter()
         .filter(|f| f.classes & class::IGNORED == 0)

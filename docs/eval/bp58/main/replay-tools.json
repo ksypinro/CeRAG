@@ -1,0 +1,1547 @@
+[
+ {
+  "bundle": "t1-psf__requests-1963.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-psf__requests-2148.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-psf__requests-2317.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-psf__requests-2674.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-psf__requests-3362.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-psf__requests-863.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "mode": "literal",
+     "paths": [
+      "test_requests.py",
+      "tests"
+     ],
+     "query": "hooks"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/test_requests.py:695-711",
+     "tests/test_requests.py:713-745"
+    ]
+   },
+   {
+    "tool": "tree",
+    "args": {
+     "depth": 1,
+     "path": "."
+    },
+    "kind": "now_succeeds",
+    "added": []
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-5859.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-6506.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-7080.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-7114.B1.shell.s0",
+  "calls": 10,
+  "identical": 9,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "tests"
+     ],
+     "query": "namespace"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/checkers/unittest_non_ascii_name.py:251-255",
+     "tests/functional/c/ctor_arguments.py:68-69",
+     "tests/functional/d/decorator_scope.py:1-4",
+     "tests/functional/r/regression_02/regression_too_many_arguments_2335.py:10-11",
+     "tests/lint/unittest_lint.py:917-935"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-7228.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pylint-dev__pylint-7993.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "tests"
+     ],
+     "query": "Don't recognize the argument"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/checkers/unittest_utils.py:28-29",
+     "tests/config/pylint_config/test_pylint_config_generate.py:19-36",
+     "tests/data/clientmodule_test.py:14-16",
+     "tests/data/suppliermodule_test.py:5-6",
+     "tests/functional/a/abstract/abstract_class_instantiated.py:18-19"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 20,
+     "paths": [
+      "tests"
+     ],
+     "query": "msg_template"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/reporters/unittest_reporting.py:40-48",
+     "tests/reporters/unittest_reporting.py:65-81",
+     "tests/reporters/unittest_reporting.py:84-113"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-11143.B1.shell.s0",
+  "calls": 7,
+  "identical": 6,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "src/_pytest/assertion/rewrite.py"
+     ],
+     "query": "docstring",
+     "ref": "1a7b93e25722"
+    },
+    "kind": "now_succeeds",
+    "added": []
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-11148.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5103.B1.shell.s0",
+  "calls": 10,
+  "identical": 9,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "testing"
+     ],
+     "query": "all( generator unroll assertion report"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/acceptance_test.py:166-176",
+     "testing/python/approx.py:20-25",
+     "testing/test_assertion.py:36-64",
+     "testing/test_cacheprovider.py:153-162",
+     "testing/test_compat.py:19-27"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5221.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5227.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 15,
+     "paths": [
+      "doc"
+     ],
+     "query": "log_format"
+    },
+    "kind": "results_changed",
+    "added": [
+     "doc/en/logging.rst:56-60",
+     "doc/en/reference.rst:1217-1221",
+     "doc/en/reference.rst:1226-1230"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 20,
+     "paths": [
+      "doc"
+     ],
+     "query": "logging"
+    },
+    "kind": "results_changed",
+    "added": [
+     "doc/en/announce/release-2.0.1.rst:24-28",
+     "doc/en/announce/release-2.0.1.rst:54-58",
+     "doc/en/builtin.rst:83-87",
+     "doc/en/contents.rst:30-34",
+     "doc/en/logging.rst:112-116"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5413.B1.shell.s0",
+  "calls": 10,
+  "identical": 9,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "changelog",
+      "doc"
+     ],
+     "query": "5413 excinfo str"
+    },
+    "kind": "results_changed",
+    "added": [
+     "doc/en/announce/release-2.3.5.rst:1",
+     "doc/en/assert.rst:1",
+     "doc/en/example/assertion/failure_demo.py:164-188",
+     "doc/en/example/multipython.py:1-6",
+     "doc/en/example/nonpython.rst:1"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5495.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "testing/test_assertion.py"
+     ],
+     "query": "bytes",
+     "ref": "2f5f956",
+     "require_fresh": true
+    },
+    "kind": "now_succeeds",
+    "added": []
+   },
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "changelog",
+      "CHANGELOG.rst"
+     ],
+     "query": "5359 OR 5495 OR byte strings",
+     "ref": "2f5f956"
+    },
+    "kind": "now_succeeds",
+    "added": []
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-5692.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-6116.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "doc",
+      "changelog"
+     ],
+     "query": "collect-only",
+     "require_fresh": true
+    },
+    "kind": "results_changed",
+    "added": [
+     "doc/en/announce/release-2.4.0.rst:137-141",
+     "doc/en/announce/sprint2016.rst:15-19",
+     "doc/en/conftest.py:1",
+     "doc/en/example/conftest.py:1",
+     "doc/en/example/nonpython.rst:87-91"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "mode": "literal",
+     "paths": [
+      "doc"
+     ],
+     "query": "collect-only",
+     "require_fresh": true
+    },
+    "kind": "results_changed",
+    "added": [
+     "doc/en/announce/release-2.4.0.rst:137-141",
+     "doc/en/announce/sprint2016.rst:15-19",
+     "doc/en/example/nonpython.rst:87-91",
+     "doc/en/example/parametrize.rst:157-161",
+     "doc/en/example/parametrize.rst:236-240"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-7168.B1.shell.s0",
+  "calls": 10,
+  "identical": 5,
+  "different": 5,
+  "differences": [
+   {
+    "tool": "tree",
+    "args": {
+     "depth": 2,
+     "path": "."
+    },
+    "kind": "now_succeeds",
+    "added": []
+   },
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "src/_pytest"
+     ],
+     "query": "__class__.__name__"
+    },
+    "kind": "results_changed",
+    "added": [
+     "src/_pytest/_code/code.py:525-530",
+     "src/_pytest/_code/code.py:543-548",
+     "src/_pytest/_code/code.py:828-867",
+     "src/_pytest/_io/saferepr.py:6-12",
+     "src/_pytest/fixtures.py:78-88"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "paths": [
+      "src/_pytest"
+     ],
+     "query": "__class__"
+    },
+    "kind": "results_changed",
+    "added": [
+     "src/_pytest/_code/code.py:359-365",
+     "src/_pytest/_code/code.py:543-548",
+     "src/_pytest/_code/code.py:925-926",
+     "src/_pytest/_code/source.py:185-229",
+     "src/_pytest/_io/saferepr.py:15-24"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "src/_pytest"
+     ],
+     "query": "repr_failure"
+    },
+    "kind": "results_changed",
+    "added": [
+     "src/_pytest/doctest.py:173-178",
+     "src/_pytest/doctest.py:263-268",
+     "src/_pytest/doctest.py:321-325",
+     "src/_pytest/nodes.py:364-372",
+     "src/_pytest/nodes.py:410-428"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "paths": [
+      "testing"
+     ],
+     "query": "saferepr"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/io/test_saferepr.py:1-8",
+     "testing/io/test_saferepr.py:102-121",
+     "testing/io/test_saferepr.py:11-15",
+     "testing/io/test_saferepr.py:18-25",
+     "testing/io/test_saferepr.py:28-56"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-7220.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-7373.B1.shell.s0",
+  "calls": 10,
+  "identical": 8,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 10,
+     "mode": "regex",
+     "paths": [
+      "testing"
+     ],
+     "query": "skipif.*cache|evalcache|_store"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/logging/test_fixture.py:131-140",
+     "testing/test_junitxml.py:876-879",
+     "testing/test_resultlog.py:180-193",
+     "testing/test_runner.py:873-901",
+     "testing/test_store.py:6-60"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "testing"
+     ],
+     "query": "skipif string evaluation globals"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/code/test_source.py:392-404",
+     "testing/example_scripts/junit-10.xsd:1",
+     "testing/io/test_saferepr.py:1-6",
+     "testing/python/collect.py:14-16",
+     "testing/python/collect.py:498-509"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-7432.B1.shell.s0",
+  "calls": 8,
+  "identical": 7,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 20,
+     "paths": [
+      "testing/"
+     ],
+     "query": "runxfail"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/test_skipping.py:222-236",
+     "testing/test_skipping.py:322-335",
+     "testing/test_skipping.py:337-358"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-7490.B1.shell.s0",
+  "calls": 7,
+  "identical": 7,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-8365.B1.shell.s0",
+  "calls": 7,
+  "identical": 7,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-8906.B1.shell.s0",
+  "calls": 10,
+  "identical": 9,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "testing"
+     ],
+     "query": "Using pytest.skip outside of a test"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/python/collect.py:18-20",
+     "testing/test_collection.py:29-34",
+     "testing/test_config.py:38-63",
+     "testing/test_debugging.py:20",
+     "testing/test_mark.py:16-45"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t1-pytest-dev__pytest-9359.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t3-pylint-1a86c24deb.B1.shell.s0",
+  "calls": 40,
+  "identical": 35,
+  "different": 5,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "detail": "snippets",
+     "limit": 30,
+     "paths": [
+      "tests"
+     ],
+     "query": "signature"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/functional/s/signature_differs.py:21-22",
+     "tests/functional/u/unexpected_special_method_signature.py:11-12",
+     "tests/functional/u/unexpected_special_method_signature.py:14-15",
+     "tests/functional/u/unexpected_special_method_signature.py:17-18",
+     "tests/functional/u/unexpected_special_method_signature.py:20-21"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "snippets",
+     "limit": 30,
+     "paths": [
+      "tests"
+     ],
+     "query": "_ArgumentsManager"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/test_regr.py:121-138"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "locations",
+     "limit": 40,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "register_option|own_group|OptionsProviderMixIn|OptionsProviderMixin|OptionsManagerMixIn|_ArgumentsManager"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_argparse_config.py:32-57",
+     "tests/test_regr.py:121-138"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "snippets",
+     "limit": 40,
+     "paths": [
+      "tests"
+     ],
+     "query": "provider"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_argparse_config.py:32-57",
+     "tests/functional/c/confidence_filter.py:5-13",
+     "tests/functional/m/member/member_checks.py:17-64",
+     "tests/functional/m/member/member_checks.py:4-14"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "locations",
+     "limit": 40,
+     "paths": [
+      "tests"
+     ],
+     "query": "register_checker"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/benchmark/test_baseline_benchmarks.py:213-231",
+     "tests/benchmark/test_baseline_benchmarks.py:233-251",
+     "tests/benchmark/test_baseline_benchmarks.py:253-277",
+     "tests/benchmark/test_baseline_benchmarks.py:279-304",
+     "tests/checkers/unittest_format.py:156-181"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-4fb07dfe2c.B1.shell.s0",
+  "calls": 28,
+  "identical": 26,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "paths": [
+      "pylint/pyreverse"
+     ],
+     "query": "interfaces",
+     "ref": ""
+    },
+    "kind": "results_changed",
+    "added": [
+     "pylint/pyreverse/inspector.py:174-202",
+     "pylint/pyreverse/inspector.py:27-29",
+     "pylint/pyreverse/inspector.py:45-67",
+     "pylint/pyreverse/printer.py:20"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "mode": "regex",
+     "paths": [
+      "pylint/pyreverse"
+     ],
+     "query": "inherited_interfaces|inherited-interfaces|inherited"
+    },
+    "kind": "results_changed",
+    "added": [
+     "pylint/pyreverse/inspector.py:138-148",
+     "pylint/pyreverse/inspector.py:174-202"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-6574d715c2.B1.shell.s0",
+  "calls": 35,
+  "identical": 31,
+  "different": 4,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 20,
+     "paths": [
+      "tests"
+     ],
+     "query": "load-plugins"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/functional/toml/issue_4580/empty_list.2.out:1-2",
+     "tests/config/functional/toml/issue_4580/empty_list.toml:1-3",
+     "tests/config/functional/toml/issue_4580/invalid_data_for_basic.2.out:1-3",
+     "tests/config/functional/toml/issue_4580/invalid_data_for_basic.toml:1-4",
+     "tests/config/functional/toml/issue_4746/loaded_plugin_does_not_exists.toml:1-3"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "ignore_case": true,
+     "limit": 20,
+     "mode": "literal",
+     "paths": [
+      "tests/lint"
+     ],
+     "query": "load_plugin"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/lint/unittest_lint.py:488-501",
+     "tests/lint/unittest_lint.py:504-518",
+     "tests/lint/unittest_lint.py:521-535",
+     "tests/lint/unittest_lint.py:538-544"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 20,
+     "mode": "literal",
+     "paths": [
+      "tests"
+     ],
+     "query": "load-plugins"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/functional/toml/issue_4580/empty_list.2.out:1-2",
+     "tests/config/functional/toml/issue_4580/empty_list.toml:1-3",
+     "tests/config/functional/toml/issue_4580/invalid_data_for_basic.2.out:1-3",
+     "tests/config/functional/toml/issue_4580/invalid_data_for_basic.toml:1-4",
+     "tests/config/functional/toml/issue_4580/invalid_data_for_import.toml:1-3"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "mode": "literal",
+     "paths": [
+      "tests",
+      "pylint/testutils"
+     ],
+     "query": "plugin"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/benchmark/test_baseline_benchmarks.py:323-348",
+     "tests/config/functional/toml/issue_4746/loaded_plugin_does_not_exists.2.out:1-2",
+     "tests/config/functional/toml/issue_4746/loaded_plugin_does_not_exists.result.json:1-3",
+     "tests/config/functional/toml/issue_4746/loaded_plugin_does_not_exists.toml:1-3",
+     "tests/functional/ext/plugin_does_not_exists.py"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-68107f722b.B1.shell.s0",
+  "calls": 38,
+  "identical": 35,
+  "different": 3,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 50,
+     "mode": "literal",
+     "paths": [
+      "tests"
+     ],
+     "query": "generate-toml-config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/test_self.py:1458-1497",
+     "tests/test_self.py:1500-1513"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "locations",
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests/config"
+     ],
+     "query": "_generate"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/pylint_config/test_pylint_config_generate.py:16-29"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 30,
+     "mode": "literal",
+     "paths": [
+      "tests"
+     ],
+     "query": "_patch_streams"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/test_self.py:1435-1455",
+     "tests/test_self.py:149-156",
+     "tests/test_self.py:1500-1513",
+     "tests/test_self.py:38-42",
+     "tests/test_similar.py:16-20"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-811b35d0a3.B1.shell.s0",
+  "calls": 40,
+  "identical": 28,
+  "different": 12,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "paths": [
+      "tests"
+     ],
+     "query": "_config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/pyreverse/test_writer.py:48-53",
+     "tests/test_self.py:64-73"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "locations",
+     "limit": 30,
+     "paths": [
+      "tests/config"
+     ],
+     "query": "config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/conftest.py",
+     "tests/config/data/logging_format_interpolation_style.py",
+     "tests/config/data/logging_format_interpolation_style.rc",
+     "tests/config/file_to_lint.py",
+     "tests/config/functional/ini/pylintrc_with_message_control.ini"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "paths": [
+      "tests"
+     ],
+     "query": "linter.config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/functional/toml/issue_3181/toml_decode_error.1.out:1-2",
+     "tests/config/test_deprecations.py:3-7",
+     "tests/config/test_find_default_config_files.py:123-140",
+     "tests/config/test_find_default_config_files.py:14-19",
+     "tests/config/test_find_default_config_files.py:164-169"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "paths": [
+      "tests"
+     ],
+     "query": "optparse"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/functional/d/deprecated/deprecated_module_py3.py:2-4",
+     "tests/functional/d/deprecated/deprecated_module_py3.txt:1",
+     "tests/functional/d/deprecated/deprecated_module_py36.py:2-4",
+     "tests/functional/d/deprecated/deprecated_relative_import/dot_relative_import.py:1-7",
+     "tests/functional/d/deprecated/deprecated_relative_import/dot_relative_import.txt:1"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "\\.config\\b"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_find_default_config_files.py:15-19",
+     "tests/functional/d/disable_ungrouped_imports.py:4-8",
+     "tests/functional/u/ungrouped_imports.py:3-7",
+     "tests/functional/u/ungrouped_imports_suppression.py:6-10",
+     "tests/pyreverse/test_diadefs.py:165-177"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests/config/unittest_config.py",
+      "tests/lint"
+     ],
+     "query": "config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/lint/unittest_lint.py:504-518",
+     "tests/lint/unittest_lint.py:521-535",
+     "tests/lint/unittest_lint.py:622-642",
+     "tests/lint/unittest_lint.py:646-661",
+     "tests/lint/unittest_lint.py:665-691"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests/lint",
+      "tests/config",
+      "tests/testutils",
+      "tests/checkers"
+     ],
+     "query": "\\.config\\b"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_find_default_config_files.py:15-19"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "paths": [
+      "tests"
+     ],
+     "query": "Namespace"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_argparse_config.py:25-29",
+     "tests/lint/unittest_lint.py:243-244",
+     "tests/test_regr.py:121-137"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "paths": [
+      "tests"
+     ],
+     "query": "Values"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/functional/a/assignment/assignment_expression.py:23-26",
+     "tests/functional/a/assignment/assignment_expression.py:52-55",
+     "tests/functional/b/bad_string_format_type.py:36",
+     "tests/functional/g/generic_alias/generic_alias_postponed_evaluation_py37.py:150",
+     "tests/functional/i/iterable_context.py:145"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "ranked",
+     "paths": [
+      "tests"
+     ],
+     "query": ".config attribute checker config linter config"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/benchmark/test_baseline_benchmarks.py:33-57",
+     "tests/checkers/unittest_base_checker.py:12-23",
+     "tests/checkers/unittest_format.py:20",
+     "tests/checkers/unittest_spelling.py:31",
+     "tests/checkers/unittest_typecheck.py:25-72"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "optparse|Namespace"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/functional/d/deprecated/deprecated_module_py3.py:2-4",
+     "tests/functional/d/deprecated/deprecated_module_py3.txt:1",
+     "tests/functional/d/deprecated/deprecated_module_py36.py:2-4",
+     "tests/functional/d/deprecated/deprecated_relative_import/dot_relative_import.py:1-7",
+     "tests/functional/d/deprecated/deprecated_relative_import/dot_relative_import.txt:1"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "\\.config\\b|_config\\b|optparse|Namespace"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/config/test_deprecations.py:38-41",
+     "tests/config/test_find_default_config_files.py:164-169",
+     "tests/config/test_find_default_config_files.py:196-201",
+     "tests/functional/e/external_classmethod_crash.py:19",
+     "tests/functional/e/external_classmethod_crash.py:6-15"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-9fe6b475df.B1.shell.s0",
+  "calls": 15,
+  "identical": 14,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "literal",
+     "paths": [
+      "tests"
+     ],
+     "query": "load_command_line_configuration"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/checkers/unittest_format.py:156-181",
+     "tests/lint/test_pylinter.py:21-35"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pylint-ff64888cc0.B1.shell.s0",
+  "calls": 18,
+  "identical": 16,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "signature|annotation|return_annotation|__annotations__"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/checkers/unittest_similar.py:184-194",
+     "tests/functional/s/signature_differs.py:21-22",
+     "tests/functional/u/unexpected_special_method_signature.py:11-12",
+     "tests/functional/u/unexpected_special_method_signature.py:14-15",
+     "tests/functional/u/unexpected_special_method_signature.py:17-18"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "load_plugin_configuration|pylinter"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/lint/test_pylinter.py:10-14",
+     "tests/lint/unittest_expand_modules.py:63-69",
+     "tests/lint/unittest_expand_modules.py:98-102",
+     "tests/lint/unittest_lint.py:521-535",
+     "tests/regrtest_data/dummy_plugin/dummy_plugin.py:1-4"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pytest-1278f8b97e.B1.shell.s0",
+  "calls": 8,
+  "identical": 7,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "make_numbered_dir"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/test_assertrewrite.py:32-36",
+     "testing/test_assertrewrite.py:854-874",
+     "testing/test_tmpdir.py:15-19",
+     "testing/test_tmpdir.py:250-260",
+     "testing/test_tmpdir.py:307-317"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pytest-2b14edb108.B1.shell.s0",
+  "calls": 10,
+  "identical": 10,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t3-pytest-52fef811c2.B1.shell.s0",
+  "calls": 39,
+  "identical": 37,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "paths": [
+      "testing/"
+     ],
+     "query": "\\.warn\\("
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/example_scripts/warnings/test_group_warnings_by_message.py:6-7",
+     "testing/python/fixtures.py:3855-3886",
+     "testing/test_recwarn.py:202-208",
+     "testing/test_recwarn.py:217-222",
+     "testing/test_recwarn.py:229-242"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "paths": [
+      "src/"
+     ],
+     "query": "\\.warn\\("
+    },
+    "kind": "results_changed",
+    "added": [
+     "src/_pytest/cacheprovider.py:137-166",
+     "src/_pytest/cacheprovider.py:86-94",
+     "src/_pytest/config/__init__.py:1298-1339",
+     "src/_pytest/config/__init__.py:421-442",
+     "src/_pytest/config/argparsing.py:214-218"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pytest-54a154c86f.B1.shell.s0",
+  "calls": 39,
+  "identical": 35,
+  "different": 2,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "paths": [
+      "testing"
+     ],
+     "query": "from_parent"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/acceptance_test.py:297-314",
+     "testing/conftest.py:107-130",
+     "testing/python/collect.py:1109-1123",
+     "testing/python/collect.py:293-300",
+     "testing/python/collect.py:775-789"
+    ]
+   },
+   {
+    "tool": "tree",
+    "args": {
+     "depth": 2,
+     "path": "."
+    },
+    "kind": "now_succeeds",
+    "added": []
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pytest-afc7442e22.B1.shell.s0",
+  "calls": 40,
+  "identical": 35,
+  "different": 5,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "imply"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/deprecated_test.py:191-200",
+     "testing/freeze/runtests_script.py:1-4"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "legacy_path("
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/deprecated_test.py:163-188",
+     "testing/test_nodes.py:57-84"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "pytest_ignore_collect"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/acceptance_test.py:283-294",
+     "testing/deprecated_test.py:163-188",
+     "testing/example_scripts/collect/package_infinite_recursion/conftest.py:1-2",
+     "testing/test_collection.py:335-349",
+     "testing/test_collection.py:351-364"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "fspath"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/deprecated_test.py:163-188",
+     "testing/example_scripts/collect/package_infinite_recursion/conftest.py:1-2",
+     "testing/example_scripts/fixtures/custom_item/conftest.py:14-15",
+     "testing/example_scripts/issue88_initial_file_multinodes/conftest.py:9-10",
+     "testing/plugins_integration/pytest.ini:3-5"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "mode": "literal",
+     "paths": [
+      "testing"
+     ],
+     "query": "legacy_path"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/deprecated_test.py:163-188",
+     "testing/deprecated_test.py:7-11",
+     "testing/test_main.py:205-241",
+     "testing/test_nodes.py:57-84",
+     "testing/test_nodes.py:6-10"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-pytest-d6becfa177.B1.shell.s0",
+  "calls": 14,
+  "identical": 14,
+  "different": 0,
+  "differences": []
+ },
+ {
+  "bundle": "t3-pytest-e622cb7c41.B1.shell.s0",
+  "calls": 40,
+  "identical": 36,
+  "different": 4,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 30,
+     "paths": [
+      "testing"
+     ],
+     "query": "Pattern"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/test_assertrewrite.py:1301-1318",
+     "testing/test_doctest.py:106-115"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 30,
+     "paths": [
+      "testing"
+     ],
+     "query": "signature"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/test_collection.py:1032-1049",
+     "testing/test_runner.py:460-464"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 30,
+     "paths": [
+      "testing"
+     ],
+     "query": "ExceptionInfo"
+    },
+    "kind": "results_changed",
+    "added": [
+     "testing/code/test_code.py:144-152",
+     "testing/code/test_code.py:154-156",
+     "testing/code/test_code.py:160-172",
+     "testing/code/test_code.py:174-181",
+     "testing/code/test_code.py:197-211"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "detail": "full",
+     "limit": 50,
+     "paths": [
+      "src"
+     ],
+     "query": "match="
+    },
+    "kind": "results_changed",
+    "added": [
+     "src/_pytest/_code/code.py:628-640",
+     "src/_pytest/doctest.py:142-149",
+     "src/_pytest/main.py:523-533",
+     "src/_pytest/mark/__init__.py:134-181",
+     "src/_pytest/mark/expression.py:173-186"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-requests-228c5e68ae.B1.shell.s0",
+  "calls": 17,
+  "identical": 16,
+  "different": 1,
+  "differences": [
+   {
+    "tool": "search",
+    "args": {
+     "limit": 50,
+     "paths": [
+      "docs"
+     ],
+     "query": "iter_lines"
+    },
+    "kind": "results_changed",
+    "added": [
+     "docs/user/advanced.rst:262-266",
+     "docs/user/advanced.rst:275-279"
+    ]
+   }
+  ]
+ },
+ {
+  "bundle": "t3-requests-5287b8cd9f.B1.shell.s0",
+  "calls": 33,
+  "identical": 28,
+  "different": 4,
+  "differences": [
+   {
+    "tool": "tree",
+    "args": {
+     "depth": 2,
+     "path": "."
+    },
+    "kind": "now_succeeds",
+    "added": []
+   },
+   {
+    "tool": "search",
+    "args": {
+     "mode": "literal",
+     "paths": [
+      "tests"
+     ],
+     "query": "utils"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/integration/test_requests.py:15-19"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 40,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "url|build"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/integration/test_requests.py:143-156",
+     "tests/integration/test_requests.py:15-19",
+     "tests/integration/test_requests.py:159-173",
+     "tests/integration/test_requests.py:176-185",
+     "tests/integration/test_requests.py:188-198"
+    ]
+   },
+   {
+    "tool": "search",
+    "args": {
+     "limit": 30,
+     "mode": "regex",
+     "paths": [
+      "tests"
+     ],
+     "query": "encode_params|build_url|utils"
+    },
+    "kind": "results_changed",
+    "added": [
+     "tests/integration/test_requests.py:15-19"
+    ]
+   }
+  ]
+ }
+]

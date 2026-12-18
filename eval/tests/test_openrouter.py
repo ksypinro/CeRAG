@@ -199,3 +199,63 @@ class CutOffTests(unittest.TestCase):
         t2 = Trace(task_id="t", profile="B0", harness="shell", seed=0)
         self.assertEqual(run_loop(m2, "s", "q", None, t2, max_tool_calls=3, wall_clock_s=30), "")
         self.assertEqual(len(m2.seen), 2)
+
+
+class BudgetTests(unittest.TestCase):
+    def test_a_spent_budget_ends_with_one_turn_that_asks_for_the_answer(self):
+        from cerag_eval.harness import FINAL_ANSWER, run_loop
+        from cerag_eval.model import ModelReply
+        from cerag_eval.trace import Trace
+
+        class Searcher:
+            model = "searcher"
+
+            def __init__(self):
+                self.last = None
+
+            def complete(self, system, messages, tools=None, max_tokens=4096):
+                self.last = messages[-1]["content"]
+                if isinstance(self.last, list) and any(b.get("text") == FINAL_ANSWER for b in self.last):
+                    return ModelReply([{"type": "text", "text": '{"locations": ["a.py:1-2"]}'}], "end_turn", 10, 5)
+                return ModelReply([{"type": "tool_use", "id": "x", "name": "list_files", "input": {}}],
+                                  "tool_use", 10, 5)
+
+        class Files:
+            writable = False
+
+            def list_files(self, path="."):
+                return "a.py"
+
+        t = Trace(task_id="t", profile="B0", harness="shell", seed=0)
+        self.assertIn("a.py:1-2", run_loop(Searcher(), "s", "q", Files(), t, max_tool_calls=2, wall_clock_s=30))
+        self.assertEqual(t.error, "budget exhausted; answered on the last turn")
+
+
+class FormatTests(unittest.TestCase):
+    def test_a_prose_answer_gets_one_reminder_for_its_json(self):
+        from cerag_eval.harness import run_loop
+        from cerag_eval.model import ModelReply
+        from cerag_eval.trace import Trace
+
+        class Prose:
+            model = "prose"
+
+            def __init__(self, fixes):
+                self.fixes, self.calls = fixes, 0
+
+            def complete(self, system, messages, tools=None, max_tokens=4096):
+                self.calls += 1
+                if self.calls > 1 and self.fixes:
+                    return ModelReply([{"type": "text", "text": '{"locations": ["a.py:1-2"]}'}], "end_turn", 10, 5)
+                return ModelReply([{"type": "text", "text": "The bug is in a.py:1-2."}], "end_turn", 10, 5)
+
+        t = Trace(task_id="t", profile="B0", harness="shell", seed=0)
+        self.assertIn('"locations"', run_loop(Prose(True), "s", "q", None, t, 3, 30, answer_key="locations"))
+        stubborn = Prose(False)
+        t2 = Trace(task_id="t", profile="B0", harness="shell", seed=0)
+        self.assertEqual(run_loop(stubborn, "s", "q", None, t2, 3, 30, answer_key="locations"), "The bug is in a.py:1-2.")
+        self.assertEqual(stubborn.calls, 2)
+        # Without a key (T2 prose answers) nothing is asked.
+        once = Prose(True)
+        run_loop(once, "s", "q", None, Trace(task_id="t", profile="B0", harness="shell", seed=0), 3, 30)
+        self.assertEqual(once.calls, 1)

@@ -7,6 +7,7 @@ the evidence, and the replay command that reproduces it.
 | Class | Detected by |
 |---|---|
 | answer cut off | a failed run whose last model turn stopped at its output cap with no answer (hidden reasoning can use the whole turn) |
+| format miss | a failed run that answered without the final JSON object its task class asks for, so nothing could be graded |
 | retrieval miss | a failed run in which no gold file was among any candidates, results or opened files |
 | ranking miss | a gold file was among the candidates and ranked below everything returned |
 | cut by cap | a gold file was ranked inside the requested page and left out by the token cap |
@@ -17,7 +18,7 @@ the evidence, and the replay command that reproduces it.
 | stale index | a call was answered by an index behind the working tree |
 | tool error | a tool returned an error, grouped by tool and error class |
 | loop | the same call was made three times or more, or results were repeatedly omitted and never paged |
-| budget exhausted | the run ended on its tool-call, time or cost budget |
+| budget exhausted | the run ended on its tool-call, time or cost budget; with no answer, it is the failed run's cause |
 | slow stage | a call was slower than its latency objective, with the stage that took longest |
 | harness fault | the harness, the container or the grader failed; such runs are not quality results |
 
@@ -37,10 +38,10 @@ from typing import Any
 
 from .attribution import FAIL_BELOW
 from .cerag_tools import operation, target_path
-from .grading import citations_in, normalise_path
+from .grading import citations_in, final_json, normalise_path
 from .recorder import Bundle
 
-CLASSES = ("harness fault", "answer cut off", "retrieval miss", "ranking miss", "cut by cap", "wrong route", "wrong tool",
+CLASSES = ("harness fault", "answer cut off", "format miss", "retrieval miss", "ranking miss", "cut by cap", "wrong route", "wrong tool",
            "unused evidence", "wrong answer with evidence", "stale index", "tool error", "loop",
            "budget exhausted", "slow stage")
 
@@ -48,6 +49,8 @@ CLASSES = ("harness fault", "answer cut off", "retrieval miss", "ranking miss", 
 OBJECTIVE_MS = {"search": 300, "symbol": 100, "outline": 100, "open": 100, "tree": 100, "repo_map": 500,
                 "history": 500, "index_status": 100}
 CERAG_OPS = set(OBJECTIVE_MS)
+# The key of the final JSON object each graded class asks for (profiles.ANSWER_FORMAT).
+ANSWER_KEYS = {"T1": "locations", "T3": "affected", "T4": "findings"}
 LOOP_REPEATS = 3
 
 
@@ -126,7 +129,12 @@ def find(bundle: Bundle) -> list[Issue]:
             [e["trace_id"] for e in es if e.get("trace_id")], tool=tool, error_class=cls,
             parameters=sorted({str(e.get("parameter")) for e in es if e.get("parameter")}),
             request_hashes=[e.get("request_hash") for e in es][:5])
-    harness_errors = Counter(operation(e.get("tool", "?")) for e in harness_calls if e.get("status") == "error")
+    # The harness's own refusals once a budget is spent are not tool errors: they are reported as
+    # "budget exhausted" (BP-58: they were most of the live run's "tool errors").
+    refused = {e.get("result_blob") for e in harness_calls if e.get("status") == "error"
+               and "budget exhausted" in (bundle.blob_text(e.get("result_blob")) or "")}
+    harness_errors = Counter(operation(e.get("tool", "?")) for e in harness_calls
+                             if e.get("status") == "error" and e.get("result_blob") not in refused)
     for tool, n in sorted(harness_errors.items()):
         if not any(t == tool for t, _ in errors):
             add("tool error", f"`{tool}` returned an error to the model {n} time(s)", trace_ids=run_trace, tool=tool)
@@ -216,8 +224,22 @@ def find(bundle: Bundle) -> list[Issue]:
             "tokens with no answer", trace_ids=run_trace, turns=len(model_turns),
             cut_turns=sum(1 for e in model_turns if e.get("stop_reason") == "max_tokens"))
 
+    # ---------------------------------------------------------------- format miss (failed runs)
+    answer = (result.get("answer") or "").strip()
+    key = ANSWER_KEYS.get(str((manifest.get("task") or {}).get("class")))
+    if failed and answer and key:
+        obj = final_json(answer)
+        if not isinstance(obj, dict) or not isinstance(obj.get(key), list):
+            add("format miss", f"the answer has no final JSON object with `{key}`, so it could not be graded",
+                trace_ids=run_trace, expected_key=key, answer_chars=len(answer))
+
     # ---------------------------------------------------------------- the retrieval chain (failed runs)
-    if failed and gold and not any(i.cls in ("harness fault", "answer cut off") for i in issues):
+    # A failed run gets the first cause that applies. A run that ended with no answer (its budget spent, or
+    # its last turn cut off) or with an answer the grader could not read lost nothing to retrieval or to
+    # unused evidence (BP-58: 14 runs were blamed on unused evidence that had never answered).
+    ended_unanswered = not answer and any(i.cls == "budget exhausted" for i in issues)
+    if failed and gold and not ended_unanswered and \
+            not any(i.cls in ("harness fault", "answer cut off", "format miss") for i in issues):
         returned: set[str] = set()
         for x in responses.values():
             if not x.get("is_error"):
