@@ -236,10 +236,11 @@ pub fn min_tier(s: Option<&str>) -> Result<Tier, ToolError> {
         "resolved" => Ok(Tier::Resolved),
         "exact" => Ok(Tier::Exact),
         "candidate" => Ok(Tier::Candidate),
+        "inferred" => Ok(Tier::Inferred),
         other => Err(ToolError::param(
             "min_tier",
             format!("unknown tier `{}`", visible(other)),
-            &["resolved", "candidate", "exact"],
+            &["resolved", "candidate", "exact", "inferred"],
         )),
     }
 }

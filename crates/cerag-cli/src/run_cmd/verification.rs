@@ -311,6 +311,7 @@ fn verify_candidate(
         now: None,
         origin: Origin::Agent,
         only,
+        inferred_taint: vec![],
     });
     let report = match result {
         Ok(report) => report,

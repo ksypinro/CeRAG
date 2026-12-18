@@ -15,19 +15,24 @@
 //!    near-duplicate clusters ([`similar`]).
 
 pub mod accuracy;
+pub mod callsites;
+pub mod communities;
 pub mod docs;
+pub mod export;
 pub mod model;
 pub mod modules;
 pub mod owners;
 pub mod precise;
 pub mod rank;
 pub mod resolve;
+pub mod sarif;
 pub mod scip;
 pub mod similar;
 pub mod stats;
 pub mod summary;
 pub mod symtab;
 pub mod table;
+pub mod taint;
 pub mod tests;
 pub mod traverse;
 

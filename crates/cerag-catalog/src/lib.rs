@@ -16,6 +16,7 @@ pub mod freshness;
 pub mod gc;
 pub mod generation;
 pub mod graph;
+pub mod inference;
 pub mod ingest;
 pub mod manifest;
 pub mod migrate;

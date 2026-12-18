@@ -307,3 +307,9 @@ Independent exact observation remains open. See [runtime evidence](runtime-evide
 `cerag graph services` adds schema entities, framework registrations, service
 and test-support links, and configuration evidence. Each attached rule carries
 its extractor version. See [services](services.md).
+
+`cerag graph infer` adds the inference layer: `FLOWS_TO` and `TAINTS` edges imported from
+external analysers' SARIF, model-resolved calls at tier `inferred` (applied to a language only after
+their precision against SCIP passes), and inferred taint flows for review. `cerag graph communities`
+finds modules from resolved edges, and `cerag graph export` writes a bounded subgraph
+(`cerag-subgraph/1`). See [graph inference](graph-inference.md).

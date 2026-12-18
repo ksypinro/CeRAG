@@ -62,6 +62,7 @@ fn input(repo: &Path, work: &Path, patch: String) -> Input {
         now: None,
         origin: Default::default(),
         only: None,
+        inferred_taint: vec![],
     }
 }
 
@@ -221,4 +222,54 @@ fn a_measured_reviewer_may_block_and_sensitive_changes_need_a_security_review() 
             .iter()
             .any(|f| f.rule == "G11-protected" && f.path == "app/auth.py")
     );
+}
+
+#[test]
+fn inferred_taint_through_changed_files_is_a_finding_for_review() {
+    use cerag_verify::advanced::TaintFlow;
+    let repo = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let patch = feature_patch(repo.path());
+    let flow = |path: &str| TaintFlow {
+        source: "web.param".into(),
+        sink: "store.run".into(),
+        path: path.into(),
+        line: 3,
+        spec: "proposed by test/model".into(),
+    };
+    let mut i = input(repo.path(), work.path(), patch.clone());
+    i.only = Some(vec![GateId::G0, GateId::G12]);
+    i.inferred_taint = vec![flow("mathx.py"), flow("unchanged.py")];
+    let services = Services {
+        registry: &cerag_verify::deps::Offline,
+        reviewer: None,
+        reviewer_model: None,
+        reviewer_score: None,
+    };
+    let r = cerag_verify::verify_full(&i, &mut HostRunner, services).unwrap();
+    let g12 = r.gates.iter().find(|x| x.gate == GateId::G12).unwrap();
+    let taint: Vec<_> = g12
+        .findings
+        .iter()
+        .filter(|f| f.rule == "G12-inferred-taint")
+        .collect();
+    assert_eq!(taint.len(), 1, "only flows through changed files: {taint:?}");
+    assert_eq!(taint[0].path, "mathx.py");
+    assert_eq!(taint[0].level, cerag_verify::tamper::Level::Warning);
+    assert!(taint[0].message.contains("not proof"));
+    assert_eq!(r.advanced.inferred_taint, vec![flow("mathx.py")]);
+    assert!(r.advanced.human_security_review_required);
+    // Without flows nothing is claimed either way.
+    let mut none = input(repo.path(), work.path(), patch);
+    none.only = Some(vec![GateId::G0, GateId::G12]);
+    let services = Services {
+        registry: &cerag_verify::deps::Offline,
+        reviewer: None,
+        reviewer_model: None,
+        reviewer_score: None,
+    };
+    let r = cerag_verify::verify_full(&none, &mut HostRunner, services).unwrap();
+    let g12 = r.gates.iter().find(|x| x.gate == GateId::G12).unwrap();
+    assert!(!g12.findings.iter().any(|f| f.rule == "G12-inferred-taint"));
+    assert!(r.advanced.inferred_taint.is_empty());
 }

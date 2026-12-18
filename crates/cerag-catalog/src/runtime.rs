@@ -136,15 +136,15 @@ struct SymbolRange {
     end: u32,
 }
 
-struct Source {
+pub(crate) struct Source {
     lines: Vec<u32>,
     bytes: u32,
     symbols: Vec<SymbolRange>,
-    file: u32,
+    pub(crate) file: u32,
 }
 
 impl Source {
-    fn read(
+    pub(crate) fn read(
         index: &Index,
         repo: &Repo,
         table: &LinkTable,
@@ -196,6 +196,21 @@ impl Source {
             symbols,
             file,
         }))
+    }
+
+    /// The innermost symbol whose body spans `line`; the file when none does.
+    pub(crate) fn enclosing(&self, line: u32) -> u32 {
+        self.symbols
+            .iter()
+            .filter(|s| s.start <= line && line <= s.end)
+            .min_by_key(|s| s.end - s.start)
+            .map_or(self.file, |s| s.node)
+    }
+
+    /// Byte offset of a 1-based line and column (columns count bytes, 1-based).
+    pub(crate) fn offset(&self, line: u32, column: u32) -> Option<u32> {
+        let start = *self.lines.get(line.checked_sub(1)? as usize)?;
+        Some((start + column.saturating_sub(1)).min(self.bytes))
     }
 
     fn range(&self, first: u32, last: u32) -> Option<(u32, u32)> {
@@ -381,7 +396,7 @@ fn inherit(
     Ok(())
 }
 
-fn eligible(rec: &FileRecord) -> bool {
+pub(crate) fn eligible(rec: &FileRecord) -> bool {
     crate::precise::eligible(rec)
         && rec.size <= SOURCE_CAP
         && rec.class_flags & cerag_classify::class::UNSCANNED == 0

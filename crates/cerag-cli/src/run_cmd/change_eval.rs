@@ -298,6 +298,7 @@ fn attempt(
                 now: None,
                 origin: Origin::Agent,
                 only: None,
+                inferred_taint: vec![],
             },
             &mut runner,
         )?)

@@ -48,6 +48,8 @@ pub struct Input {
     pub origin: Origin,
     /// Run only these gates (the write profile's `check`); every gate when `None`.
     pub only: Option<Vec<GateId>>,
+    /// Inferred taint flows from the graph (GRA-094), shown by G12 for review.
+    pub inferred_taint: Vec<crate::advanced::TaintFlow>,
 }
 
 /// Who wrote a change.
@@ -158,6 +160,8 @@ pub struct Context<'r> {
     pub results_so_far: Vec<GateResult>,
     /// The clock for time-based checks.
     pub now: Option<u64>,
+    /// Inferred taint flows (GRA-094) for G12.
+    pub inferred_taint: Vec<crate::advanced::TaintFlow>,
 }
 
 impl Context<'_> {
@@ -2019,6 +2023,7 @@ pub fn verify_full<'r>(
         reviewer_score,
         results_so_far: Vec::new(),
         now: input.now,
+        inferred_taint: input.inferred_taint.clone(),
     };
     let gates: Vec<Box<dyn Gate>> = vec![
         Box::new(G0),

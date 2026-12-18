@@ -208,6 +208,11 @@ pub fn load<S: SegmentStore>(
         Ok(None) => {}
         Err(error) => tracing::warn!(generation = %generation.id, %error, "service evidence unavailable"),
     }
+    match crate::inference::load(store, generation) {
+        Ok(Some(layer)) => table = layer.apply(table),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(generation = %generation.id, %error, "inference evidence unavailable"),
+    }
     Ok(Some(table))
 }
 

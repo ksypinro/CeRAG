@@ -583,7 +583,7 @@ pending:
         Tenant queues are one JSON row each, rewritten on every scheduling pass and never pruned:
         archive finished campaigns before queues grow large.
   - phase: BP-53
-    merged: pending
+    merged: 2026-12-17
     local_evidence:
       - >-
         A new cerag-derived crate builds cited descriptions and file, directory and repository
@@ -618,3 +618,46 @@ pending:
         Sign the decision records (reviewer and date) in docs/eval/bp53.
       - >-
         Rotate the OpenRouter key: it was shown in a terminal during the BP-53 run.
+  - phase: BP-54
+    merged: pending
+    local_evidence:
+      - >-
+        New edge kinds FLOWS_TO and TAINTS and three rules (analyser_flow, model_resolved,
+        inferred_taint_spec), each with an extractor identity. An inference layer (inference-v1)
+        attaches beside the static graph and never replaces an edge: SARIF flows from CodeQL, Joern
+        or Semgrep anchored to enclosing symbols, at tier exact or inferred by the analyser's
+        guarantee; model-resolved calls at tier inferred with the model identifier; and inferred
+        taint flows from checked specifications.
+      - >-
+        Model-resolved calls choose only among the static candidate set (2 to 12 candidates; a site
+        with a resolved or exact edge is never offered), from masked code, and are applied to a
+        language only when at least 50 sites judged against SCIP reach 0.90 precision. Measured on
+        aho-corasick against rust-analyzer: the no-model baseline 0.414 over 665 judged sites;
+        deepseek/deepseek-v4.1-flash 0.777 over 466 judged (301 abstained), $0.0262 of a $0.10
+        cap. Neither passes, so no language is enabled (docs/eval/bp54).
+      - >-
+        Inferred taint flows through changed files are G12 warnings that require a person's
+        security review (`cerag verify --taint`, from `cerag graph infer flows`); an empty list
+        claims nothing. Module communities (deterministic Louvain over resolved file edges, with
+        directory purity) and bounded subgraph export (cerag-subgraph/1) need no model.
+      - >-
+        The graph tool gains data_flow, data_sources, taints and tainted_by and min_tier inferred
+        (tools manifest 1.12.0); explain labels model, analyser and inferred-taint evidence.
+    open_items:
+      - >-
+        Model-resolved calls are enabled for no language: Rust measured 0.777 against the 0.90 gate,
+        on one crate. Most errors are calls to the standard library or a dependency matched to a
+        same-named method in the repository. Python, TypeScript, Java and Go need their SCIP
+        indexers installed before they can be measured at all.
+      - >-
+        No analyser is installed: SARIF import is tested with hand-written logs only. Run CodeQL or
+        Semgrep on a public repository and check the anchoring on real output.
+      - >-
+        Inferred taint is call-graph reachability, not data flow, and has no labelled corpus;
+        measure its precision on a benchmark with known vulnerabilities before relying on it.
+      - >-
+        The write path does not yet pass inferred taint to verification: `cerag verify --taint` takes
+        the flows from a file.
+      - >-
+        Communities are compared with the directory tree but not judged by people; check them on a
+        repository whose module boundaries are known.

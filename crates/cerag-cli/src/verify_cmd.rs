@@ -12,7 +12,7 @@ const USAGE: &str = "usage: cerag verify --patch FILE [--repo DIR] [--base REV] 
                     [--justification TEXT] [--out DIR] [--registry live|offline] [--internal PREFIX,...]
                     [--static] [--origin agent|human] [--task TEXT] [--scope-functions F,...] [--review [--reviewer-score judges.json]]
                     [--agent NAME] [--model ID] [--human NAME] [--agent-patch FILE | --all-agent]
-                    [--run-id ID] [--generation ID] [--note-commit REV]
+                    [--run-id ID] [--generation ID] [--note-commit REV] [--taint FILE]
        cerag verify attest-verify --attestation FILE --patch FILE [--key PEM] [--report FILE]
        cerag verify judges --out DIR [--model ID | --no-model] [--cap USD] [--ledger FILE] [--only NAME]
        cerag verify refeval --out DIR
@@ -91,6 +91,12 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             cerag_verify::gates::Origin::Agent
         },
         only: None,
+        // `cerag graph infer flows` output: inferred taint flows, shown by G12 for review (GRA-094).
+        inferred_taint: match value(args, "--taint") {
+            Some(f) => serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?)
+                .map_err(|e| format!("{f}: {e}"))?,
+            None => vec![],
+        },
     };
     let live;
     let offline = cerag_verify::deps::Offline;

@@ -73,6 +73,9 @@ pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
                     cerag_link::model::Rule::Observed => Some("observed"),
                     cerag_link::model::Rule::Coverage => Some("coverage"),
                     cerag_link::model::Rule::ReportedCall => Some("reported"),
+                    cerag_link::model::Rule::ModelResolved => Some("model"),
+                    cerag_link::model::Rule::AnalyserFlow => Some("analyser"),
+                    cerag_link::model::Rule::InferredTaintSpec => Some("inferred_taint"),
                     _ => None,
                 },
             });
@@ -80,7 +83,15 @@ pub fn edge(engine: &Engine, from: &str, to: &str) -> Result<Value, ToolError> {
     }
     let observed = out.iter().any(|e| e.evidence_kind == Some("observed"));
     let reported = out.iter().any(|e| e.evidence_kind == Some("reported"));
+    let inferred = out
+        .iter()
+        .any(|e| matches!(e.evidence_kind, Some("model" | "inferred_taint")));
     let mut v = json!({ "generation": r.view.generation_id(), "edges": out });
+    if inferred {
+        v["note"] = json!(
+            "Model-resolved calls and inferred taint are guesses: calls are applied only for languages whose measured precision passed, and taint flows are findings for review, never proof."
+        );
+    }
     if reported {
         v["note"] = json!("In-process call reports are unverified.");
     }

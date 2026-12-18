@@ -648,11 +648,12 @@
           },
           "min_tier": {
             "default": "resolved",
-            "description": "candidate adds name matches.",
+            "description": "candidate adds name matches; inferred adds model and analyser guesses.",
             "enum": [
               "resolved",
               "candidate",
-              "exact"
+              "exact",
+              "inferred"
             ],
             "type": "string"
           },
@@ -680,7 +681,11 @@
               "imports",
               "imported_by",
               "services",
-              "service_users"
+              "service_users",
+              "data_flow",
+              "data_sources",
+              "taints",
+              "tainted_by"
             ],
             "type": "string"
           },
@@ -1422,5 +1427,5 @@
       "title": "Find tools"
     }
   ],
-  "version": "1.11.0"
+  "version": "1.12.0"
 }

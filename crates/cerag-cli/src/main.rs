@@ -29,6 +29,7 @@ mod fleet_cmd;
 mod graph_cmd;
 mod hybrid_cmd;
 mod index_cmd;
+mod infer_cmd;
 mod issues_cmd;
 mod live_graph;
 mod models_cmd;
@@ -195,6 +196,11 @@ Read tools (the same operations as the MCP server; --json for structured output)
   graph precise --registry FILE [--repo DIR] [--ref REF]
   graph live definition|references|hover|incoming|outgoing FILE LINE COLUMN --server FILE [--repo DIR]
                  Inspect the syntactic graph: counts, one node, a path, unresolved calls, import cycles
+  graph infer sarif|sites|calls|taint|flows|show [--repo DIR]
+                 Inferred edges: SARIF data flows, model-resolved call sites (applied per language
+                 only after precision against SCIP passes), inferred taint for review
+  graph communities [--json] | graph export SYMBOL... [--depth N] [--max-nodes N] [--out FILE]
+                 Module communities from the graph; a bounded subgraph with node text (cerag-subgraph/1)
   doctor [PATH] [--json]
                  Check permissions, watcher limits, disk space, index health and versions
   update BINARY [--sig FILE] [--allow-downgrade]
@@ -384,6 +390,9 @@ fn run(args: &[&str]) -> ExitCode {
         ["graph", "services", rest @ ..] => runtime_cmd::run(rest, true),
         ["graph", "precise", rest @ ..] => precise_cmd::graph(rest),
         ["graph", "live", rest @ ..] => live_graph::graph(rest),
+        ["graph", "infer", rest @ ..] => infer_cmd::infer(rest),
+        ["graph", "communities", rest @ ..] => infer_cmd::communities(rest),
+        ["graph", "export", rest @ ..] => infer_cmd::export(rest),
         ["__lsp-session"] => live_graph::session(),
         ["graph", rest @ ..] => tools_cmd::run("graph", rest),
         ["references", rest @ ..] => tools_cmd::run("references", rest),
