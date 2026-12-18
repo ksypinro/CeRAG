@@ -184,12 +184,17 @@ pub struct RetrievalLayers {
     /// rose from 0.506 to 0.535 (pytest) and 0.399 to 0.451 (pylint), both held out
     /// (docs/eval/bp33/gate.md).
     pub symbol_weight: f64,
-    /// Reasoning-aware listwise reranking with [`Engine::reasoner`] (RET-065, BP-56): off until its
-    /// ablation passes (docs/eval/bp56/).
+    /// Reasoning-aware listwise reranking with [`Engine::reasoner`] (RET-065, BP-56). `Always` by
+    /// default, so it runs on Concept, Change and Issue routes whenever a reasoner is attached, as the
+    /// cross-encoder does when a reranker is: the gate enabled it (issues MRR@10 0.299 to 0.505, crates
+    /// 0.294 to 0.470), adding 1.7 s p50 per search. Nothing attaches a reasoner by default
+    /// (docs/eval/bp56/reasoning.md).
     pub reasoning_rerank: Trigger,
-    /// Query decomposition of Change and Issue queries with [`Engine::reasoner`] (RET-068, BP-56).
+    /// Query decomposition of Change and Issue queries with [`Engine::reasoner`] (RET-068, BP-56): off,
+    /// inconclusive and slightly negative in its trial.
     pub decompose: bool,
-    /// Model-written hypothetical code as an extra query on Change and Issue routes (RET-068, BP-56).
+    /// Model-written hypothetical code as an extra query on Change and Issue routes (RET-068, BP-56):
+    /// off, inconclusive and slightly negative in its trial.
     pub hypothetical: bool,
 }
 
@@ -201,7 +206,7 @@ pub enum Trigger {
     Off,
     /// For multi-hop and "why" queries, and on Change and Issue routes (RET-065).
     Auto,
-    /// On every Concept, Change and Issue query (an ablation arm).
+    /// On every Concept, Change and Issue query: the configuration BP-56 measured, and the default.
     Always,
 }
 
@@ -217,7 +222,7 @@ impl Default for RetrievalLayers {
             memory_notes: false,
             descriptions: false,
             summaries: false,
-            reasoning_rerank: Trigger::Off,
+            reasoning_rerank: Trigger::Always,
             decompose: false,
             hypothetical: false,
         }

@@ -222,6 +222,15 @@ repository-level set, adding 1.0 s p50 and 4.2 s p95 per query from this machine
 dense retrieval and reranking with the latency rule waived while models are hosted, and kept graph
 expansion off (`docs/eval/bp31/`).
 
+**Reasoning rerank** (RET-065, BP-56). When a chat model is attached (`Engine::reasoner`), the top 20
+hits of a Concept, Change or Issue search, each cut to 1,200 characters, go to it after the cross-encoder.
+The prompt is fitted to 12,000 input and 800 output tokens, and the model returns an order (reason suffix
+`· reasoned #n`). BP-56 measured it with deepseek-v4.1-flash: MRR@10 0.299 to 0.505 on SWE-bench Lite issues
+and 0.294 to 0.470 on public crate queries, at up to $0.00015 per query, adding 1.7 s p50.
+`RetrievalLayers::reasoning_rerank` is `Always` by default; set `Auto` (change and issue routes and multi-hop
+questions) or `Off`. Query decomposition and hypothetical code (RET-068) are off: inconclusive and slightly
+negative (`docs/eval/bp56/reasoning.md`).
+
 **Retrieval layers** (`RetrievalLayers`, RET-040). Dense retrieval and graph expansion (RET-043: one hop
 along resolved `Defines`, `Calls`, `Instantiates` and `Tests` edges from the top 10 fused candidates)
 can be switched for ablations; graph expansion is off by default. The gate's records are in

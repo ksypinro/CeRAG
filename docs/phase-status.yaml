@@ -725,7 +725,8 @@ pending:
         A decision record for each technique (docs/eval/bp56/). Enabled: G14 property, fuzz and formal
         checks; `cerag verify select` for parallel candidates; native Anthropic citations
         (`context_pack` `native`); `cerag queue` merge-queue overlays. Rejected: the learned router.
-        Built but not enabled: per-class budget reserves and their tuner. Pending: the reasoning trial.
+        Built but not enabled: per-class budget reserves and their tuner. Reasoning rerank: enabled
+        where a chat model is attached. Decomposition and hypothetical code: kept off.
       - >-
         G14 (VER-102, VER-109): detects Hypothesis, proptest, quickcheck, fast-check, Go fuzzing,
         cargo-fuzz, Atheris, Kani, Dafny, Lean, TLA+ and CrossHair harnesses that cover a change. It
@@ -750,14 +751,17 @@ pending:
         `queue/<base>/pr-N` overlays in ancestry order, with `queue/<base>` naming the tail. Entries
         that leave the queue lose their refs (crates/cerag-catalog/tests/overlay.rs).
       - >-
-        Reasoning rerank, query decomposition and hypothetical code (RET-065, RET-068) are built behind
-        ablation flags, off by default, and run through the gateway. They are tested with a scripted
-        model, and the paid commands were dry-run against a local stand-in server.
+        Reasoning rerank (RET-065): the paid trial (deepseek-v4.1-flash through OpenRouter, public data,
+        $0.0220 of a $0.25 cap) passes the BP-31 gate on SWE-bench Lite issues (MRR@10 0.299 to 0.505)
+        and on public crate queries (0.294 to 0.470; concept +0.237). Enabled: it runs whenever a chat
+        model is attached (default trigger Always). Query decomposition and hypothetical code (RET-068) are inconclusive and
+        slightly negative, and are kept off.
     open_items:
       - >-
-        The approved paid 56.1 trial (OpenRouter, public data, $0.25 cap) has not run, so reasoning
-        rerank, decomposition and hypothetical code have no decision yet. Today's free I2 baseline is
-        MRR@10 0.299, against BP-32's 0.379: later ranking changes moved it.
+        The reasoning rerank adds p50 1.7 s and p95 2.9 s per search wherever a chat model is attached.
+        No deployment attaches one yet; that needs a data-class approval for private code. `Trigger::Auto` (multi-hop detection) is unmeasured.
+        The trial covered one model, 29 Python issues and 60 crate queries. Today's I2 baseline (0.299) is
+        below BP-32's 0.379, because of later ranking changes.
       - >-
         The router and budget policy are evaluated without logged traces (EVAL-060, CTX-052), because none
         exist. The router used the BP-30 labelled set, and the budget tuner has no input. A bridge from

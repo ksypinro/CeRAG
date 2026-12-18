@@ -97,16 +97,30 @@ fn paths(env: &cerag_tools::Envelope) -> Vec<String> {
 const WHY: &str = "why does handle_request call route";
 
 #[test]
-fn the_layers_are_off_by_default_even_with_a_model() {
+fn without_a_model_nothing_runs_and_with_one_only_the_rerank_does() {
     let mut fx = fixture::indexed();
+    let base = fixture::ok(&fx.engine, "search", json!({"query": WHY}));
+    assert!(!base.results.is_empty());
+    assert!(
+        base.notes
+            .iter()
+            .all(|n| !n.contains("reasoning") && !n.contains("decomposition")),
+        "{:?}",
+        base.notes
+    );
+    // A reasoner attached with the default layers: the gate-enabled rerank runs (BP-56); the
+    // decomposition and hypothetical code it kept off do not.
     let model = Scripted::new(true);
     fx.engine.reasoner = Some(model.clone());
-    let env = fixture::ok(&fx.engine, "search", json!({"query": WHY}));
+    let env = fixture::ok(&fx.engine, "search", json!({"query": "request handler route"}));
     assert!(!env.results.is_empty());
-    assert!(
-        model.systems().is_empty(),
-        "no model call while every layer is off"
-    );
+    let systems = model.systems();
+    assert_eq!(systems.len(), 1, "{systems:?}");
+    assert!(systems[0].contains("rank code search results"), "{systems:?}");
+    // Off turns it off.
+    fx.engine.layers.reasoning_rerank = Trigger::Off;
+    fixture::ok(&fx.engine, "search", json!({"query": WHY}));
+    assert_eq!(model.systems().len(), 1, "no call with every layer off");
 }
 
 #[test]
@@ -166,6 +180,7 @@ fn decomposition_and_hypothetical_code_add_paths_on_change_routes() {
     let mut fx = fixture::indexed();
     let model = Scripted::new(true);
     fx.engine.reasoner = Some(model.clone());
+    fx.engine.layers.reasoning_rerank = Trigger::Off;
     fx.engine.layers.decompose = true;
     fx.engine.layers.hypothetical = true;
     let q = "refactor the configuration loader and the request handler so that both share one retry policy";
