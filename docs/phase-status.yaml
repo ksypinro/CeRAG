@@ -719,7 +719,7 @@ pending:
         The compliance framework references are an indicative mapping, not reviewed by an auditor.
         No schedule runs `compliance run` yet; the Helm chart has no CronJob for it.
   - phase: BP-56
-    merged: pending
+    merged: 2026-12-18
     local_evidence:
       - >-
         A decision record for each technique (docs/eval/bp56/). Enabled: G14 property, fuzz and formal
