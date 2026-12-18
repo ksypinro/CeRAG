@@ -71,6 +71,7 @@ def run_loop(client: ModelClient, system: str, prompt: str, executor: Any,
     deadline = time.time() + wall_clock_s
     calls = 0
     answer = ""
+    nudged = False
     while True:
         reply = client.complete(system, messages, tools=tools, max_tokens=max_turn_tokens)
         trace.input_tokens += reply.input_tokens
@@ -80,6 +81,17 @@ def run_loop(client: ModelClient, system: str, prompt: str, executor: Any,
         trace.tool_definition_tokens += math.ceil(len(json.dumps(tools or [])) / CHARS_PER_TOKEN)
         if reply.text:
             answer = reply.text
+        if reply.stop_reason == "max_tokens" and not reply.tool_uses and not reply.text.strip() and not nudged:
+            # The turn ran into its output cap and said nothing: a reasoning model can spend the whole turn
+            # thinking. Ask once for the answer itself (BP-58, the first live failure).
+            nudged = True
+            if trace.bundle is not None:
+                trace.bundle.event("harness", "turn_cut_off", output_tokens=reply.output_tokens)
+            # An empty text block is refused by some providers, so the cut turn is stood in for.
+            messages.append({"role": "assistant", "content": [{"type": "text", "text": "[cut off at the output limit]"}]})
+            messages.append({"role": "user", "content": "Your last reply reached the output limit before it said "
+                             "anything. Give your answer now, briefly, in the required format."})
+            continue
         if not reply.tool_uses or executor is None:
             break
         messages.append({"role": "assistant", "content": reply.content})

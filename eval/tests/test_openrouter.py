@@ -169,3 +169,33 @@ class LocalCloneTests(unittest.TestCase):
                 ws = workspace.snapshot(clone, sha, Path(d) / "ws")
                 self.assertEqual((ws / "a.py").read_text(), "x = 1\n")
                 self.assertIsNone(workspace.local_clone("github.com/psf/other"))
+
+
+class CutOffTests(unittest.TestCase):
+    def test_a_turn_cut_off_with_nothing_said_gets_one_request_for_the_answer(self):
+        from cerag_eval.harness import run_loop
+        from cerag_eval.model import ModelReply
+        from cerag_eval.trace import Trace
+
+        class Thinker:
+            model = "thinker"
+
+            def __init__(self, cuts):
+                self.cuts, self.seen = cuts, []
+
+            def complete(self, system, messages, tools=None, max_tokens=4096):
+                self.seen.append(messages[-1]["content"])
+                if self.cuts:
+                    self.cuts -= 1
+                    return ModelReply([{"type": "text", "text": ""}], "max_tokens", 100, max_tokens)
+                return ModelReply([{"type": "text", "text": '{"locations": ["a.py:1-2"]}'}], "end_turn", 100, 10)
+
+        m = Thinker(cuts=1)
+        t = Trace(task_id="t", profile="B0", harness="shell", seed=0)
+        self.assertIn("a.py:1-2", run_loop(m, "s", "q", None, t, max_tool_calls=3, wall_clock_s=30))
+        self.assertIn("output limit", m.seen[-1])
+        # Only once: a second cut ends the run with no answer.
+        m2 = Thinker(cuts=2)
+        t2 = Trace(task_id="t", profile="B0", harness="shell", seed=0)
+        self.assertEqual(run_loop(m2, "s", "q", None, t2, max_tool_calls=3, wall_clock_s=30), "")
+        self.assertEqual(len(m2.seen), 2)

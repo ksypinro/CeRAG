@@ -95,6 +95,25 @@ class SeededFaults(unittest.TestCase):
         self.assertEqual(i.trace_ids, [TRACE])
         self.assertIn("--mode retrieval", i.replay)
 
+    def test_answer_cut_off_is_the_cause_and_the_retrieval_chain_is_not_blamed(self):
+        # The first live failure (BP-58): the gold file was opened, then the last turn spent its whole output
+        # cap on hidden reasoning and left no answer.
+        s = Seeded().tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)])
+        s._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "tool_use",
+                                 "output_tokens": 80})
+        s._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "max_tokens",
+                                 "output_tokens": 4096})
+        b = s.done()
+        i = self.one(b, "answer cut off")
+        self.assertIn("4096", i.detail)
+        self.assertEqual(i.evidence["cut_turns"], 1)
+        self.assertNotIn("unused evidence", classes(b))
+        # With an answer, a cut turn earlier in the run is not the cause.
+        s2 = Seeded(answer="src/other.py:1-2").tool("search", {"query": "x"}, results=[item("src/other.py")])
+        s2._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "max_tokens",
+                                  "output_tokens": 4096})
+        self.assertNotIn("answer cut off", classes(s2.done()))
+
     def test_ranking_miss(self):
         b = (Seeded().tool("search", {"query": "refund", "limit": 1}, results=[item("src/other.py")], omitted=1)
              .decision("fused", count=2, top=[place("src/other.py"), place(GOLD, 2)])

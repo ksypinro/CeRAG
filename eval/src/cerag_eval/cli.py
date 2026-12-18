@@ -131,7 +131,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         ledger = Ledger(a.ledger)
         guard = BudgetGuard(ledger, prices, step=a.step, step_ceiling_usd=a.step_ceiling, run=str(a.out))
         if a.tokens_per_run:
-            runs = len(tasks) * len(profiles) * a.seeds
+            runs = len(tasks) * len(profiles) * a.seeds * len(harnesses)
             try:
                 estimate = estimate_run_usd(prices, runs, a.tokens_per_run)
                 guard.preflight(estimate)
@@ -168,7 +168,8 @@ def cmd_run(a: argparse.Namespace) -> int:
                 "step": "rehearsal" if rehearsal else a.step,
                 "subscription_harnesses": external}
     try:
-        out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, out_dir=Path(a.out),
+        out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, first_seed=a.first_seed,
+                          out_dir=Path(a.out),
                           judge=judge, workers=a.workers, record=not a.no_record, manifest=manifest))
     except BudgetExceeded as e:
         print(f"stopped: {e}\nresults so far: {Path(a.out) / 'results.jsonl'}", file=sys.stderr)
@@ -368,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--price-in", type=float, help="USD per million input tokens")
     s.add_argument("--price-out", type=float, help="USD per million output tokens")
     s.add_argument("--seeds", type=int, default=1)
+    s.add_argument("--first-seed", type=int, default=0, help="the first seed of this pass; later passes add seeds")
     s.add_argument("--workers", type=int, default=1)
     s.add_argument("--classes", help="comma-separated task classes to run")
     s.add_argument("--limit", type=int)

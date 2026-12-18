@@ -6,6 +6,7 @@ the evidence, and the replay command that reproduces it.
 
 | Class | Detected by |
 |---|---|
+| answer cut off | a failed run whose last model turn stopped at its output cap with no answer (hidden reasoning can use the whole turn) |
 | retrieval miss | a failed run in which no gold file was among any candidates, results or opened files |
 | ranking miss | a gold file was among the candidates and ranked below everything returned |
 | cut by cap | a gold file was ranked inside the requested page and left out by the token cap |
@@ -39,7 +40,7 @@ from .cerag_tools import operation, target_path
 from .grading import citations_in, normalise_path
 from .recorder import Bundle
 
-CLASSES = ("harness fault", "retrieval miss", "ranking miss", "cut by cap", "wrong route", "wrong tool",
+CLASSES = ("harness fault", "answer cut off", "retrieval miss", "ranking miss", "cut by cap", "wrong route", "wrong tool",
            "unused evidence", "wrong answer with evidence", "stale index", "tool error", "loop",
            "budget exhausted", "slow stage")
 
@@ -205,8 +206,18 @@ def find(bundle: Bundle) -> list[Issue]:
                     "tools", [r["trace_id"]] if r.get("trace_id") else [], query=(x.get("args") or {}).get("query"),
                     route=r.get("route"), gold_in_near=sorted(near & gold), request_hash=h)
 
+    # ---------------------------------------------------------------- answer cut off (failed runs)
+    # The model's last turn ran into its output cap and left no answer: the output cap, not retrieval, lost
+    # the run, so the retrieval chain below is not consulted (BP-58: the first live failure was this).
+    model_turns = [e for e in events if e.get("event") == "model_called"]
+    if failed and model_turns and model_turns[-1].get("stop_reason") == "max_tokens" \
+            and not (result.get("answer") or "").strip():
+        add("answer cut off", f"the last model turn stopped at its output cap of {model_turns[-1].get('output_tokens')} "
+            "tokens with no answer", trace_ids=run_trace, turns=len(model_turns),
+            cut_turns=sum(1 for e in model_turns if e.get("stop_reason") == "max_tokens"))
+
     # ---------------------------------------------------------------- the retrieval chain (failed runs)
-    if failed and gold and not any(i.cls == "harness fault" for i in issues):
+    if failed and gold and not any(i.cls in ("harness fault", "answer cut off") for i in issues):
         returned: set[str] = set()
         for x in responses.values():
             if not x.get("is_error"):

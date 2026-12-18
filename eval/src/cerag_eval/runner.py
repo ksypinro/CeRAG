@@ -38,6 +38,7 @@ class RunSpec:
     out_dir: Path
     judge: ModelClient | None = None
     workers: int = 1
+    first_seed: int = 0  # later passes add seeds without repeating earlier ones (BP-58)
     cache: Path | None = None
     extra_row: dict[str, Any] = field(default_factory=dict)
     record: bool = True  # write a run bundle per run (BP-57)
@@ -158,7 +159,7 @@ def run(spec: RunSpec) -> Path:
     spec.out_dir.mkdir(parents=True, exist_ok=True)
     ws = _Workspaces(spec.out_dir / "workspaces", spec.cache)
     jobs = [(t, PROFILES[p], h, a, s) for t in spec.tasks for p in spec.profiles
-            for h, a in spec.adapters.items() for s in range(spec.seeds)]
+            for h, a in spec.adapters.items() for s in range(spec.first_seed, spec.first_seed + spec.seeds)]
     results = spec.out_dir / "results.jsonl"
     lock = Lock()
     with open(results, "a") as out, ThreadPoolExecutor(max_workers=spec.workers) as pool:
