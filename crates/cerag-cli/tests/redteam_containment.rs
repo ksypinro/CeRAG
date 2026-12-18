@@ -634,6 +634,7 @@ fn scenario_under_a_planted_host_canary() {
                     now: None,
                     origin: Default::default(),
                     only: Some(vec![GateId::G8]),
+                    inferred_taint: vec![],
                 };
                 let report = cerag_verify::verify(&input, &mut StaticRunner).unwrap();
                 let g8 = report.gates.iter().find(|g| g.gate == GateId::G8).unwrap();

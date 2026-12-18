@@ -130,6 +130,9 @@ pub struct Language {
     pub resolved: Judged,
     /// Precision of candidate-tier edges, edge by edge.
     pub candidate: Judged,
+    /// Precision of `inferred`-tier use edges (model-resolved call sites, GRA-091), edge by edge.
+    /// Judged on their own, never mixed with the stronger tiers at the same site.
+    pub inferred: Judged,
     /// Candidate sets, site by site.
     pub candidate_sets: CandidateSets,
     /// Recall by the symbol kind SCIP names.
@@ -574,11 +577,12 @@ pub fn compare(
             .unwrap_or_default()
     };
     // Precision.
-    for (site, edges) in &sites {
+    for (site, all) in &sites {
         let Some(lang) = doc_lang.get(site.0) else {
             continue;
         };
         let truth = at.get(site);
+        let (inferred, edges): (Vec<_>, Vec<_>) = all.iter().copied().partition(|e| e.1 == Tier::Inferred);
         let best = edges.iter().map(|e| e.1).max().unwrap_or(Tier::Candidate);
         let at_best: Vec<&(u32, Tier, EdgeKind)> = edges.iter().filter(|e| e.1 == best).collect();
         let judge = |dst: u32| -> Judged {
@@ -604,6 +608,15 @@ pub fn compare(
             }
             j
         };
+        if !inferred.is_empty() {
+            let lr = report.languages.get_mut(lang).expect("language");
+            for e in &inferred {
+                lr.inferred.add(&judge(e.0));
+            }
+        }
+        if edges.is_empty() {
+            continue;
+        }
         let name_at = |site: &Site<'_>| -> String {
             texts
                 .get(site.0)
@@ -880,6 +893,7 @@ impl Report {
             t.files += l.files;
             t.resolved.add(&l.resolved);
             t.candidate.add(&l.candidate);
+            t.inferred.add(&l.inferred);
             t.recall_code.add(&l.recall_code);
             t.recall_all.add(&l.recall_all);
             t.exact.merge(&l.exact);

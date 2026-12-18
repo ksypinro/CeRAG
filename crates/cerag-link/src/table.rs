@@ -722,7 +722,9 @@ fn site(e: EdgeView) -> (u32, u32, u8) {
         | EdgeKind::TestSupport
         | EdgeKind::Configures
         | EdgeKind::DataStore
-        | EdgeKind::Binding => 5,
+        | EdgeKind::Binding
+        | EdgeKind::FlowsTo
+        | EdgeKind::Taints => 5,
     };
     (e.file, e.start, class)
 }

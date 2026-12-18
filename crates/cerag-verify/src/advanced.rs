@@ -52,6 +52,25 @@ pub struct Outcome {
     pub reviewed: bool,
     /// The start of an answer that could not be read, for diagnosis.
     pub review_unreadable: Option<String>,
+    /// Inferred taint flows through the changed files (GRA-094): findings for review, never proof
+    /// of safety. An empty list says nothing about the change.
+    pub inferred_taint: Vec<TaintFlow>,
+}
+
+/// A taint flow inferred from a model-proposed source, sink or sanitiser specification (GRA-094),
+/// as the graph's `TAINTS` edges of tier `inferred` record it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct TaintFlow {
+    /// The source (qualified name).
+    pub source: String,
+    /// The sink (qualified name).
+    pub sink: String,
+    /// File of the flow's evidence.
+    pub path: String,
+    /// Line of the evidence.
+    pub line: u32,
+    /// The specification and the model that proposed it.
+    pub spec: String,
 }
 
 fn finding(rule: &str, level: Level, path: &str, line: Option<usize>, message: impl Into<String>) -> Finding {
@@ -449,6 +468,31 @@ impl Gate for G12 {
             ctx.advanced.human_security_review_required = true;
         }
         ctx.advanced.sensitive = sensitive;
+        // Inferred taint through changed files (GRA-094): a finding for a person to review. The
+        // absence of such flows is never evidence that the change is safe.
+        let changed: std::collections::BTreeSet<&str> = ctx.patch.files.iter().map(|c| c.path()).collect();
+        let flows: Vec<TaintFlow> = ctx
+            .inferred_taint
+            .iter()
+            .filter(|f| changed.contains(f.path.as_str()))
+            .cloned()
+            .collect();
+        for f in &flows {
+            fs.push(finding(
+                "G12-inferred-taint",
+                Level::Warning,
+                &f.path,
+                Some(f.line as usize),
+                format!(
+                    "inferred taint flow {} -> {} ({}): for review, not proof of a vulnerability or of safety",
+                    f.source, f.sink, f.spec
+                ),
+            ));
+        }
+        if !flows.is_empty() {
+            ctx.advanced.human_security_review_required = true;
+        }
+        ctx.advanced.inferred_taint = flows;
         // The review model (VER-070 to VER-074).
         let may_block = ctx.reviewer_score.as_ref().is_some_and(|s| s.may_block);
         let mut summary = "no review model configured; a code owner's review is required".to_string();

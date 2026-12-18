@@ -930,6 +930,7 @@ pub fn run_case_reviewed(
             now: None,
             origin: Default::default(),
             only: None,
+            inferred_taint: vec![],
         };
         let t = std::time::Instant::now();
         let reviewer_model = reviewer.as_ref().map(|(_, m)| m.to_string());

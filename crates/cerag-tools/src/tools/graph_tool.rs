@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
 
-const RELATIONS: [&str; 10] = [
+const RELATIONS: [&str; 14] = [
     "callers",
     "callees",
     "supertypes",
@@ -24,6 +24,10 @@ const RELATIONS: [&str; 10] = [
     "imported_by",
     "services",
     "service_users",
+    "data_flow",
+    "data_sources",
+    "taints",
+    "tainted_by",
 ];
 
 pub(super) fn def() -> super::ToolDef {
@@ -35,8 +39,8 @@ pub(super) fn def() -> super::ToolDef {
         (
             "min_tier",
             enumeration(
-                "candidate adds name matches.",
-                &["resolved", "candidate", "exact"],
+                "candidate adds name matches; inferred adds model and analyser guesses.",
+                &["resolved", "candidate", "exact", "inferred"],
                 "resolved",
             ),
         ),
@@ -93,7 +97,10 @@ const MAX_NODES: usize = 2_000;
 
 pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Envelope, ToolError> {
     let a: Args = parse(raw)?;
-    let service = matches!(a.relation.as_str(), "services" | "service_users");
+    let service = matches!(
+        a.relation.as_str(),
+        "services" | "service_users" | "data_flow" | "data_sources" | "taints" | "tainted_by"
+    );
     let min = if service && a.min_tier.is_none() {
         Tier::Inferred
     } else {
@@ -126,6 +133,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 EdgeKind::Defines,
             ],
         ),
+        "data_flow" => (Direction::Out, vec![EdgeKind::FlowsTo]),
+        "data_sources" => (Direction::In, vec![EdgeKind::FlowsTo]),
+        "taints" => (Direction::Out, vec![EdgeKind::Taints]),
+        "tainted_by" => (Direction::In, vec![EdgeKind::Taints]),
         other => {
             return Err(ToolError::param(
                 "relation",

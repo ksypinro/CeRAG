@@ -44,6 +44,7 @@ fn verify_fixture(repo: &Path, patch: String, gate: GateId) -> cerag_verify::rep
             now: None,
             origin: Default::default(),
             only: Some(vec![GateId::G0, gate]),
+            inferred_taint: vec![],
         },
         &mut HostRunner,
     )
@@ -175,6 +176,7 @@ fn verification_uses_the_base_configuration_fresh_trees_and_blocks_secrets() {
         now: None,
         origin: Default::default(),
         only: None,
+        inferred_taint: vec![],
     };
     let r = cerag_verify::verify(&input, &mut HostRunner).unwrap();
     assert_eq!(r.verdict, Verdict::Fail);
@@ -264,6 +266,7 @@ fn default_gate_report_withholds_secret_paths_in_findings_and_summaries() {
             now: None,
             origin: Default::default(),
             only: None,
+            inferred_taint: vec![],
         },
         &mut StaticRunner,
     )
@@ -334,6 +337,7 @@ fn killed_execution_is_not_reported_as_full_test_coverage() {
         now: None,
         origin: Default::default(),
         only: Some(vec![GateId::G0, GateId::G4, GateId::G13]),
+        inferred_taint: vec![],
     };
     let report = cerag_verify::verify(&input, &mut KilledRunner).unwrap();
     assert_eq!(report.verdict, Verdict::NotVerified);
@@ -397,6 +401,7 @@ fn a_test_identifier_derived_from_a_secret_file_name_is_withheld() {
         now: None,
         origin: Default::default(),
         only: None,
+        inferred_taint: vec![],
     };
     let report = cerag_verify::verify(&input, &mut Reporting(token.into())).unwrap();
     let g8 = report.gates.iter().find(|g| g.gate == GateId::G8).unwrap();

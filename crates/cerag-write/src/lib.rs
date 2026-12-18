@@ -715,6 +715,7 @@ impl Session {
             now: None,
             origin: cerag_verify::gates::Origin::Agent,
             only,
+            inferred_taint: vec![],
         };
         let r = self.verify_input(&input);
         let _ = std::fs::remove_dir_all(&work);

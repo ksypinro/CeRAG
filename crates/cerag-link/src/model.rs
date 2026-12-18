@@ -83,11 +83,15 @@ pub enum EdgeKind {
     DataStore,
     /// A binding or FFI declaration links to its definition.
     Binding,
+    /// Data flows from one symbol to another, as an external analyser reports (GRA-025, GRA-035).
+    FlowsTo,
+    /// Tainted data from a source reaches a sink (GRA-025, GRA-094).
+    Taints,
 }
 
 impl EdgeKind {
     /// Every kind, in order.
-    pub const ALL: [EdgeKind; 17] = [
+    pub const ALL: [EdgeKind; 19] = [
         EdgeKind::Contains,
         EdgeKind::Defines,
         EdgeKind::Imports,
@@ -105,6 +109,8 @@ impl EdgeKind {
         EdgeKind::Configures,
         EdgeKind::DataStore,
         EdgeKind::Binding,
+        EdgeKind::FlowsTo,
+        EdgeKind::Taints,
     ];
 
     /// Upper-case name as in GRA-002.
@@ -127,6 +133,8 @@ impl EdgeKind {
             EdgeKind::Configures => "CONFIGURES",
             EdgeKind::DataStore => "DATA_STORE",
             EdgeKind::Binding => "BINDING",
+            EdgeKind::FlowsTo => "FLOWS_TO",
+            EdgeKind::Taints => "TAINTS",
         }
     }
 
@@ -242,11 +250,17 @@ pub enum Rule {
     ReportedCall,
     /// A repository-authored schema annotation declares the relationship.
     SchemaDeclaration,
+    /// An external data-flow analyser reports the flow in SARIF (GRA-025).
+    AnalyserFlow,
+    /// A model chose this target from the candidate set static analysis produced (GRA-091).
+    ModelResolved,
+    /// A model-proposed source, sink or sanitiser specification implies the flow (GRA-094).
+    InferredTaintSpec,
 }
 
 impl Rule {
     /// Every rule, in order (its position is its stored code).
-    pub const ALL: [Rule; 44] = [
+    pub const ALL: [Rule; 47] = [
         Rule::Structure,
         Rule::Import,
         Rule::LocalScope,
@@ -291,6 +305,9 @@ impl Rule {
         Rule::SchemaEntity,
         Rule::ReportedCall,
         Rule::SchemaDeclaration,
+        Rule::AnalyserFlow,
+        Rule::ModelResolved,
+        Rule::InferredTaintSpec,
     ];
 
     /// What the rule means, for people.
@@ -328,6 +345,13 @@ impl Rule {
             Rule::Observed => "an independent observer recorded the call",
             Rule::ReportedCall => "a test-controlled Python report claims this call",
             Rule::SchemaDeclaration => "a repository-authored schema annotation declares this relationship",
+            Rule::AnalyserFlow => "an external data-flow analyser reports this flow (SARIF import)",
+            Rule::ModelResolved => {
+                "a model chose this target from the static candidate set (inferred; measured per language)"
+            }
+            Rule::InferredTaintSpec => {
+                "a model-proposed taint specification implies this flow (a finding for review, never proof)"
+            }
             Rule::Coverage => "a coverage report claims execution of these lines",
             Rule::SchemaIdentity => "both endpoints identify the same schema operation",
             Rule::RouteString => "an HTTP method and literal route match",
@@ -354,6 +378,9 @@ impl Rule {
         match self {
             Rule::Observed => Some("cerag-python-profile/1"),
             Rule::ReportedCall => Some("cerag-python-report/1"),
+            Rule::AnalyserFlow => Some("cerag-sarif-flows/1"),
+            Rule::ModelResolved => Some("cerag-callsite-model/1"),
+            Rule::InferredTaintSpec => Some("cerag-taint-spec/1"),
             Rule::SchemaDeclaration => Some("cerag-schema-declaration/1"),
             Rule::Coverage => Some("cerag-line-coverage/2"),
             Rule::SchemaIdentity => Some("cerag-service-schema/2"),

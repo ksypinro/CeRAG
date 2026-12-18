@@ -1,0 +1,40 @@
+{
+  "by_language": {
+    "rust": {
+      "abstained": 301,
+      "chosen": 744,
+      "sites": 1045
+    }
+  },
+  "commit": "0de87bb698db71e4827fe3b28e90b1f24d04f952",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "precision": [
+    {
+      "abstained": 301,
+      "candidate_set_contains_truth": 0.9825119236883942,
+      "chosen": 744,
+      "commit": "0de87bb698db71e4827fe3b28e90b1f24d04f952",
+      "correct": 362,
+      "enabled": false,
+      "ground_truth": "rust-analyzer 1.99.0 (b940084d 2026-09-28)",
+      "judged": 466,
+      "language": "rust",
+      "min_judged": 50,
+      "model": "deepseek/deepseek-v4.1-flash",
+      "outside": 56,
+      "precision": 0.776824034334764,
+      "related": 0,
+      "sites": 1045,
+      "threshold": 0.9,
+      "unjudged": 236,
+      "wrong_target": 48
+    }
+  ],
+  "stats": {
+    "abstained": 301,
+    "chosen": 744,
+    "failed": 0,
+    "refused": 0,
+    "sites": 1045
+  }
+}
