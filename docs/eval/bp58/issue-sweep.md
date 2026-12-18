@@ -58,8 +58,13 @@ the 27 tasks whose model-visible input changed ([confirm-tasks.jsonl](confirm-ta
 
 ## Ledger corrections
 
+The guard prices every input token at the uncached rate, so it overstates each run; after each pass the
+ledger was set to what OpenRouter billed, with an adjustment entry naming the reason.
+
 | Step | Recorded | Billed or repriced | Correction |
 |---|---|---|---|
 | `bp58-smoke` | $0.018270 | $0.021228 (OpenRouter's report) | +$0.002955 |
 | `bp56` | $0.02202 | $0.03157 (each call repriced at $0.48 output) | +$0.00955 |
-| `bp58-main` | $0.922 | $0.698 (OpenRouter's report) | none yet: the guard's cautious figure stays while it polices the step ceilings |
+| `bp58-main`, seed 0 | $0.922 | $0.698 (OpenRouter's report) | −$0.224 |
+| `bp58-confirmation` | $0.380 | $0.264 | −$0.116 |
+| `bp58-main`, seed 1 | $0.911 | $0.678 | −$0.233 |
