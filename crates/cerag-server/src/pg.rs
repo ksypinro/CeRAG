@@ -299,6 +299,17 @@ CREATE TABLE package (
 CREATE INDEX package_repo ON package (repo, source);
 ",
     ),
+    (
+        6,
+        "
+CREATE TABLE repo_path_rules (
+    repo      TEXT PRIMARY KEY,
+    rules     JSONB NOT NULL,
+    source    TEXT NOT NULL,
+    synced_at BIGINT NOT NULL
+);
+",
+    ),
 ];
 
 fn package_row(r: &postgres::Row) -> cerag_catalog::packages::PackageRecord {
@@ -737,6 +748,7 @@ impl PgCatalog {
                 "package",
                 "repo_access",
                 "repo_reader",
+                "repo_path_rules",
                 "breakglass_grant",
                 "audit_log",
             ] {
@@ -1608,6 +1620,8 @@ impl cerag_authz::AuthzStore for PgCatalog {
             let n = tx
                 .execute("DELETE FROM repo_access WHERE repo = $1", &[&repo])
                 .map_err(be)?;
+            tx.execute("DELETE FROM repo_path_rules WHERE repo = $1", &[&repo])
+                .map_err(be)?;
             tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
             tx.commit().map_err(be)?;
             Ok(n > 0)
@@ -1737,6 +1751,66 @@ impl cerag_authz::AuthzStore for PgCatalog {
             let mut tx = c.transaction().map_err(be)?;
             let n = tx
                 .execute("DELETE FROM breakglass_grant WHERE id = $1", &[&id])
+                .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)?;
+            Ok(n > 0)
+        })
+        .map_err(se)
+    }
+    fn put_path_rules(
+        &self,
+        rules: &cerag_authz::PathRules,
+    ) -> std::result::Result<(), cerag_authz::StoreError> {
+        let rules = rules
+            .clone()
+            .validated()
+            .map_err(|e| cerag_authz::StoreError(e.0))?;
+        let json = serde_json::to_string(&rules.rules).map_err(se)?;
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            tx.execute(
+                "INSERT INTO repo_path_rules (repo, rules, source, synced_at) VALUES ($1, $2::text::jsonb, $3, $4)
+                 ON CONFLICT (repo) DO UPDATE SET rules = $2::text::jsonb, source = $3, synced_at = $4",
+                &[&rules.repo, &json, &rules.source, &(rules.synced_at as i64)],
+            )
+            .map_err(be)?;
+            tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
+            tx.commit().map_err(be)
+        })
+        .map_err(se)
+    }
+
+    fn path_rules(&self) -> std::result::Result<Vec<cerag_authz::PathRules>, cerag_authz::StoreError> {
+        self.with(|c| {
+            let rows = c
+                .query(
+                    "SELECT repo, rules::text, source, synced_at FROM repo_path_rules ORDER BY repo",
+                    &[],
+                )
+                .map_err(be)?;
+            rows.iter()
+                .map(|r| {
+                    let rules: String = r.get(1);
+                    let synced: i64 = r.get(3);
+                    Ok(cerag_authz::PathRules {
+                        repo: r.get(0),
+                        rules: serde_json::from_str(&rules)
+                            .map_err(|e| CatalogError::Backend(e.to_string()))?,
+                        source: r.get(2),
+                        synced_at: synced.max(0) as u64,
+                    })
+                })
+                .collect()
+        })
+        .map_err(se)
+    }
+
+    fn remove_path_rules(&self, repo: &str) -> std::result::Result<bool, cerag_authz::StoreError> {
+        self.with(|c| {
+            let mut tx = c.transaction().map_err(be)?;
+            let n = tx
+                .execute("DELETE FROM repo_path_rules WHERE repo = $1", &[&repo])
                 .map_err(be)?;
             tx.execute("SELECT nextval('access_epoch')", &[]).map_err(be)?;
             tx.commit().map_err(be)?;

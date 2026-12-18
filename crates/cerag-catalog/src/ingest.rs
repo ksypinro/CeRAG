@@ -690,7 +690,24 @@ pub fn ingest_lexical_first<S: SegmentStore>(
     catalog: &dyn crate::store::CatalogStore,
     opts: &IngestOptions,
 ) -> Result<IngestReport> {
-    ingest_stage(repo, store, catalog, opts, true, |rec, expect| {
+    ingest_stage(repo, store, catalog, opts, true, None, |rec, expect| {
+        catalog.publish(rec, &opts.ref_name, expect)
+    })
+}
+
+/// Ingests one revision keeping only the paths `keep` accepts: the index of one path-level audience
+/// (SEC-025, BP-55). Every layer (files, lexical shards, facts, graph) is built from those paths alone,
+/// so nothing outside them can be searched, linked, counted or summarised from this generation.
+/// Control files outside them (`.gitattributes`, `.ceragignore` below a hidden directory) are not read
+/// either.
+pub fn ingest_audience<S: SegmentStore>(
+    repo: &Repo,
+    store: &S,
+    catalog: &dyn crate::store::CatalogStore,
+    opts: &IngestOptions,
+    keep: &dyn Fn(&str) -> bool,
+) -> Result<IngestReport> {
+    ingest_stage(repo, store, catalog, opts, false, Some(keep), |rec, expect| {
         catalog.publish(rec, &opts.ref_name, expect)
     })
 }
@@ -705,7 +722,7 @@ fn ingest_core<S: SegmentStore>(
         Option<i64>,
     ) -> std::result::Result<crate::catalog::RefState, crate::catalog::CatalogError>,
 ) -> Result<IngestReport> {
-    ingest_stage(repo, store, catalog, opts, false, publish)
+    ingest_stage(repo, store, catalog, opts, false, None, publish)
 }
 
 fn ingest_stage<S: SegmentStore>(
@@ -714,6 +731,7 @@ fn ingest_stage<S: SegmentStore>(
     catalog: &dyn crate::store::CatalogStore,
     opts: &IngestOptions,
     lexical_only: bool,
+    keep: Option<&dyn Fn(&str) -> bool>,
     publish: impl FnOnce(
         &GenerationRecord,
         Option<i64>,
@@ -722,7 +740,10 @@ fn ingest_stage<S: SegmentStore>(
     let span = cerag_telemetry::spans::internal("index", "publish");
     let _enter = span.enter();
     let commit = repo.resolve(&opts.rev)?;
-    let entries = repo.ls_tree(&commit)?;
+    let mut entries = repo.ls_tree(&commit)?;
+    if let Some(keep) = keep {
+        entries.retain(|e| keep(&e.path));
+    }
     let mut warnings = Vec::new();
     let (inputs, config_oid) = repo_inputs(repo, &entries, &mut warnings);
     let Processed {

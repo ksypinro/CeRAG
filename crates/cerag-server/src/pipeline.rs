@@ -484,6 +484,87 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         self
     }
 
+    /// Builds the audience indexes of a repository with path rules at `commit` (SEC-025), and drops
+    /// those no caller can have any more. Nothing to do without a permission store.
+    fn build_audiences(&self, mirror: &cerag_git::Repo, name: &str, commit: &str) -> Result<(), String> {
+        let Some(authz) = &self.authz else {
+            return Ok(());
+        };
+        let r = crate::paths::build(
+            mirror,
+            self.store.as_ref(),
+            self.catalog.as_ref(),
+            authz.as_ref(),
+            name,
+            commit,
+            self.opts.isolation.clone(),
+        )?;
+        if !r.built.is_empty() || !r.removed.is_empty() {
+            tracing::info!(repo = %name, audiences = r.built.len(), removed = r.removed.len(),
+                "path-level audience indexes updated");
+        }
+        Ok(())
+    }
+
+    /// Mirrors a repository's path-level rules (SEC-025) and rebuilds its audience indexes at the
+    /// indexed `HEAD` at once: a rules change applies to the next call. `None` removes the rules.
+    pub fn sync_path_rules(
+        &self,
+        name: &RepoName,
+        rules: Option<&cerag_authz::PathRules>,
+    ) -> Result<crate::paths::AudienceReport, String> {
+        let authz = self
+            .authz
+            .as_ref()
+            .ok_or("path rules need the permission store (with_permissions)")?;
+        let catalog_name = name.catalog_name();
+        match rules {
+            Some(r) => {
+                if r.repo != catalog_name {
+                    return Err(format!("the rules are for {}, not {catalog_name}", r.repo));
+                }
+                authz.put_path_rules(r).map_err(|e| e.0)?;
+            }
+            None => {
+                authz.remove_path_rules(&catalog_name).map_err(|e| e.0)?;
+            }
+        }
+        // Metadata only: how many rules and where they came from, no paths and no logins.
+        cerag_authz::audit::record(
+            self.audit.as_ref(),
+            cerag_authz::AuditEvent {
+                actor: "system:pipeline".into(),
+                action: "acl.path_rules".into(),
+                target: Some(catalog_name.clone()),
+                outcome: "ok".into(),
+                detail: serde_json::json!({
+                    "rules": rules.map_or(0, |r| r.rules.len()),
+                    "source": rules.map(|r| r.source.clone()),
+                }),
+                ..Default::default()
+            },
+        );
+        let Some(head) = self
+            .catalog
+            .resolve(&catalog_name, "HEAD")
+            .map_err(|e| e.to_string())?
+            .and_then(|s| self.catalog.generation(&s.generation).ok().flatten())
+        else {
+            // Not indexed yet: the audiences are built with the first HEAD.
+            return Ok(crate::paths::AudienceReport::default());
+        };
+        let mirror = cerag_git::Repo::open(self.mirror_path(name)).map_err(|e| e.to_string())?;
+        crate::paths::build(
+            &mirror,
+            self.store.as_ref(),
+            self.catalog.as_ref(),
+            authz.as_ref(),
+            &catalog_name,
+            &head.commit,
+            self.opts.isolation.clone(),
+        )
+    }
+
     /// Records permission changes and deletions in `log` (SEC-070).
     pub fn with_audit(mut self, log: Arc<dyn cerag_authz::AuditLog>) -> Self {
         self.audit = log;
@@ -1133,6 +1214,7 @@ impl<S: SegmentStore + 'static> Pipeline<S> {
         if ref_name == "HEAD" {
             self.run_canaries(&name, &report.generation);
             self.sync_packages(&mirror, &report.generation);
+            self.build_audiences(&mirror, &name, commit)?;
         }
         Ok(Outcome::Done)
     }

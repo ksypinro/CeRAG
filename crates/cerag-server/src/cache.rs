@@ -92,13 +92,23 @@ impl<S: SegmentStore> CachedStore<S> {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p).map_err(ioe)?;
         }
-        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        // Unique per write: threads of one process may cache the same object at once (BP-55 found two
+        // sharing a name, so one rename failed after the other had moved the file).
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let tmp = path.with_extension(format!(
+            "tmp{}-{}",
+            std::process::id(),
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut out = Vec::with_capacity(bytes.len() + 32);
         out.extend_from_slice(blake3::hash(bytes).as_bytes());
         out.extend_from_slice(bytes);
         let replaced = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         std::fs::write(&tmp, &out).map_err(ioe)?;
-        std::fs::rename(&tmp, &path).map_err(ioe)?;
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(ioe(e));
+        }
         self.bytes.fetch_add(out.len() as u64, Ordering::Relaxed);
         self.bytes.fetch_sub(
             replaced.min(self.bytes.load(Ordering::Relaxed)),
@@ -131,6 +141,10 @@ impl<S: SegmentStore> CachedStore<S> {
         let mut v = Vec::new();
         for d in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
+                // A temporary file is another write in flight, not a cache entry.
+                if f.file_name().to_string_lossy().contains(".tmp") {
+                    continue;
+                }
                 if let Ok(m) = f.metadata()
                     && m.is_file()
                 {
@@ -178,7 +192,10 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
         cerag_telemetry::recorder::count("cache.segments", &[("result", "miss")], 1);
         let got = self.origin.get_raw(key)?;
         if let Some(b) = &got {
-            self.write_cached(key, b)?;
+            // The object is in hand: failing to cache it (a full disk, say) must not fail the read.
+            if self.write_cached(key, b).is_err() {
+                cerag_telemetry::recorder::count("cache.segments", &[("result", "write_failed")], 1);
+            }
             self.evict();
         }
         Ok(got)
@@ -227,6 +244,37 @@ impl<S: SegmentStore> SegmentStore for CachedStore<S> {
 mod tests {
     use super::*;
     use cerag_cas::MemoryStore;
+
+    #[test]
+    fn threads_reading_the_same_uncached_objects_at_once_all_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = MemoryStore::default();
+        let keys: Vec<SegmentKey> = (0..32u32)
+            .map(|i| {
+                let k = SegmentKey::of_content("t", &i.to_le_bytes());
+                let mut noise = vec![0u8; 4_000];
+                blake3::Hasher::new()
+                    .update(&i.to_le_bytes())
+                    .finalize_xof()
+                    .fill(&mut noise);
+                origin.put(&k, &noise).unwrap();
+                k
+            })
+            .collect();
+        // A limit below the working set, so eviction runs while others write.
+        let c = CachedStore::new(origin, dir.path(), 40_000).unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        for k in &keys {
+                            assert!(c.get_raw(k).unwrap().is_some());
+                        }
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn reads_are_cached_verified_and_bounded() {

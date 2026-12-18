@@ -94,6 +94,63 @@ index is opened. The repository comes from the tool's `repo` argument, or from t
 **Repository selection.** Most tools take no `repo` argument, which keeps the core profile within
 its budget. On a server that serves several repositories, a client picks one per connection.
 
+## Path-level permissions (SEC-025)
+
+Some hosts restrict paths inside a repository (a `secret/` directory only some readers may see).
+CERAG enforces such rules by giving each **audience** its own index, holding only the paths that
+audience may read. Nothing is filtered after retrieval, so a denied file cannot shape a ranking, a
+count or a graph edge.
+
+**Rules.** A rule set per repository, in JSON:
+
+```json
+{"repo": "github.com/acme/mono", "rules": [
+  {"path": "secret/", "readers": ["lead", "boss"]},
+  {"path": "team/**", "readers": ["dev", "lead"]},
+  {"path": "team/open/", "readers": ["*"]},
+  {"path": "config/prod.py", "readers": ["octo"]}
+]}
+```
+
+- **Paths.** A rule names a directory (`dir/` or `dir/**`) or one file. Wildcards elsewhere, `..`,
+  empty segments and backslashes are refused.
+- **Readers.** Readers are host logins; `*` means every reader of the repository.
+- **Precedence.** The most specific (longest) matching rule governs a path, so `team/open/` opens
+  what `team/**` restricts. Paths no rule matches follow the repository's own permission.
+
+**Audiences.** A caller's audience is the set of rules it is allowed under.
+- **Who shares an index.** Callers with the same set share one index (`audience/<key>`, the key a
+  BLAKE3 hash of the rules version and the set).
+- **Full readers.** A caller allowed under every rule reads the ordinary `HEAD` index.
+- **Services and operators.** A service is served the audience of no named reader. An operator under
+  a break-glass grant reads everything.
+
+**Building.** After each `HEAD` index, the pipeline builds every audience's index at the same
+commit, then removes audience refs that no reader can have any more.
+
+**Serving.** For a caller with an audience, the engine serves only that index. It fails closed:
+- **Not built yet.** Until the index exists the answer is "not built yet; try again shortly", never
+  the whole index.
+- **Other refs.** A request for another ref, or for the live working tree, is refused.
+- **Tools that read beyond the index** apply the same rule:
+  - `history` withholds commits that changed any denied path, and blames on allowed paths are
+    redacted;
+  - `validate` treats a denied path as missing;
+  - generated knowledge and memory notes are off;
+  - build excerpts and failing test names are withheld;
+  - review comments on denied paths are dropped.
+
+**Commands.**
+
+| Task | Command |
+|---|---|
+| Set a repository's rules and rebuild its audiences | `cerag server paths set NAME --config FILE --rules FILE` |
+| Show the rules | `cerag server paths show [NAME] --config FILE` |
+| Remove the rules and their audience indexes | `cerag server paths remove NAME --config FILE --yes` |
+
+Setting or removing rules bumps the permission epoch, so every caller's scope is recomputed at once.
+The change is audited as `acl.path_rules`, with counts and never paths.
+
 ## Tenancy (SEC-023)
 
 Each tenant has:
@@ -189,6 +246,44 @@ cerag server break-glass grant --config FILE --operator ISSUER#SUBJECT --reason 
 - **Auditing.** Every call made under it is audited as `breakglass.use` and raises an alert.
 - **Otherwise.** Operators read nothing.
 
+## Compliance evidence (SEC-074)
+
+`cerag server compliance run --config FILE --out DIR` gathers evidence for an audit period (30 days
+by default). Run it on a schedule.
+
+**Control tests** run against the live deployment:
+
+| Check | Control | Passes when |
+|---|---|---|
+| `audit.chain` | C-37 | The audit log's hash chain verifies from genesis |
+| `acl.fresh` | C-31 | Every repository's permissions were mirrored within 24 hours (`--max-acl-age-hours`) |
+| `breakglass.expiry` | C-38 | No break-glass grant in force has more than 24 hours left (`--max-grant-hours`) |
+| `paths.audiences` | C-61 | Every audience of every repository with path rules has an index at the indexed `HEAD` |
+| `controls.tests` | C-62 | Given `--controls docs/security/controls.yaml --test-log FILE` (the output of `cargo test`), every control's test passed |
+
+**The access review** covers:
+- each repository: its visibility, its readers, when its permissions were mirrored, its path rules
+  and the break-glass grants covering it;
+- each reader and how many repositories they read;
+- the grants in force;
+- the period's audit activity by action and outcome.
+
+**The bundle.** The output directory holds:
+- `evidence.json`, with everything;
+- `access-review.csv`;
+- `summary.md`, with the exceptions listed;
+- `manifest.json`, with the BLAKE3 hash of each file, the bundle's digest and the previous bundle's
+  digest (`--prev DIR`), so bundles form a chain.
+
+The digest is written to the audit log as `compliance.run`. Its hash chain then anchors the bundle.
+
+**Checking a bundle.** `cerag server compliance verify DIR --config FILE` checks every file against
+the manifest and finds the digest in the log. A bundle edited afterwards fails both checks. `run`
+exits with status 2 when a check fails, after writing the bundle, so a scheduler can alert.
+
+**Frameworks.** Each check names SOC 2 criteria and ISO/IEC 27001:2022 Annex A controls. This is an
+indicative mapping, to help an auditor find the evidence; it is not a claim of certification.
+
 ## Least privilege (SEC-011)
 
 The read App needs these permissions:
@@ -215,6 +310,9 @@ agent phases will route their integrations through this check.
 | Unreadable repositories look like missing ones in every tool; local mode reads everything; pseudonyms in output | `crates/cerag-tools/tests/scope.rs` |
 | Events, reconciliation, visibility changes, team and organisation membership, forks; deletion; live checks failing closed; pseudonymised artefacts | `crates/cerag-server/tests/permissions.rs` |
 | Token validation: algorithms, keys, issuer, audience, times, types, tampering; discovery from the issuer's own metadata | `crates/cerag-authz/src/token.rs` |
+| **Path-level parity (SEC-025):** 8 callers (users with every combination of rules, a reader of no rule, no login, a service) × 400 tool calls over a repository with nested, overlapping, file and `*` rules, and a commit that mixes allowed and denied paths. Every forbidden marker absent, every allowed file opened, every `validate` verdict matching the rules, the mixed commit shown only to readers of both paths; fail closed before the audience indexes exist; another ref refused; a rule change applies after the rebuild. 0 leaks. Disabling the `history` or `validate` gate makes it fail | `crates/cerag-server/tests/path_parity.rs` `every_tool_answers_only_from_the_paths_each_caller_may_read` |
+| Path rules through the pipeline: audiences follow `HEAD`, go with the rules, are audited | `permissions.rs` `path_rules_build_audience_indexes_that_follow_head_and_go_with_the_rules`; rule parsing and precedence in `crates/cerag-authz/src/paths.rs` |
+| **Compliance evidence (SEC-074):** each check fails on its exception (stale permissions, a week-long grant, a missing or outdated audience, a failed control test, an altered audit record) and passes once fixed; the access review lists readers, rules, grants and activity; an edited file or manifest fails verification; the digest is anchored in the audit log; bundles chain | `crates/cerag-server/tests/compliance.rs` `a_compliance_run_finds_exceptions_and_its_bundle_is_tamper_evident` |
 | On Postgres over TLS: permissions and grants; the audit chain under concurrent writers, with updates, deletes and truncation refused; tenants in separate schemas; purge; retention | `crates/cerag-server/tests/pg_conformance.rs` |
 
 All of this ran against the fake GitHub (GitLab's REST shape through canned answers), not a real

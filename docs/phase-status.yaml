@@ -619,7 +619,7 @@ pending:
       - >-
         Rotate the OpenRouter key: it was shown in a terminal during the BP-53 run.
   - phase: BP-54
-    merged: pending
+    merged: 2026-12-18
     local_evidence:
       - >-
         New edge kinds FLOWS_TO and TAINTS and three rules (analyser_flow, model_resolved,
@@ -661,3 +661,60 @@ pending:
       - >-
         Communities are compared with the directory tree but not judged by people; check them on a
         repository whose module boundaries are known.
+  - phase: BP-55
+    merged: pending
+    local_evidence:
+      - >-
+        Path-level permissions (SEC-025): rules per repository (directories, files, `*`; the longest
+        match governs) give each caller an audience, and each audience its own index of only the
+        paths it may read, built after every HEAD index. The engine serves a gated caller only that
+        index and fails closed until it exists; history, validate, generated knowledge, memory notes,
+        builds and review comments apply the same rule. Parity suite: 8 callers, 400 tool calls,
+        4 audiences, 0 leaks; disabling the history or validate gate makes it fail
+        (crates/cerag-server/tests/path_parity.rs). `cerag server paths set|show|remove`.
+      - >-
+        Class XL path tiering (NFR-020): units hold path ranges; hot units come from configured
+        prefixes and the hot set, and cold paths are searched on demand through `search_under`. At
+        10,000,000 files (1,221 shards, 8 nodes of 384 MiB), 20 queries per second for 20 s: none
+        partial, p95 20 to 41 ms by kind, first query into a cold module 47 to 77 ms, peak memory
+        1.2 GiB. Without tiering the same load answered partially at the 10 s deadline. The run found
+        a race in the segment disk cache (two writers sharing a temporary file), now fixed with a
+        regression test.
+      - >-
+        Native Windows daemon (NFR-071): a loopback TCP transport with a per-start 256-bit token in an
+        owner-only endpoint file, a new process group with no console, the idle priority class,
+        memory, CPU and battery from tasklist and Win32_Battery, and updates that move the running
+        binary aside. The transport is tested end to end from the real binary on macOS
+        (CERAG_DAEMON_TRANSPORT=tcp).
+      - >-
+        Compliance evidence (SEC-074): `cerag server compliance run` tests the audit chain,
+        permission freshness, break-glass expiry, audience indexes and the control register's
+        tests. It writes an access review and a bundle whose manifest hashes every file, chains to the
+        previous bundle and is anchored in the audit log; `verify` detects any edit. Controls C-61 and
+        C-62 added.
+    open_items:
+      - >-
+        The Windows code is not compiled or run on Windows: no Windows target or machine was
+        available, and downloading one was declined. Build it on Windows and run the daemon tests
+        there with the TCP transport.
+      - >-
+        Class XL is measured at 10 million files but only 30 million lines (three-line synthetic
+        files), against 1 billion. It ran on one 8 GB machine with all nodes in one process and
+        objects on local disk. Real XL text, object storage and hosted nodes remain to be measured.
+        The federation, and so its tiering, is still configured in code, not from the server
+        configuration.
+      - >-
+        Path rules come from `cerag server paths set`; no host connector reads them yet (GitHub has no
+        path-level read permission; GitLab and others differ). Audience indexes carry the lexical
+        and facts layers only: no derived, inference or precise layers, so those answers are off for
+        gated callers.
+      - >-
+        Two residual signals for gated callers: co-change support counts still include withheld
+        commits, and an artefact search can match on the text of a review comment on a denied path
+        (the comment itself is dropped).
+      - >-
+        The Postgres implementation of path rules (migration 6) has not run against Postgres here;
+        the conformance suite skips without one.
+      - >-
+        The compliance framework references are an indicative mapping, not reviewed by an auditor.
+        No schedule runs `compliance run` yet; the Helm chart has no CronJob for it.

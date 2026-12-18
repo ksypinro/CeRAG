@@ -2,12 +2,11 @@
 
 use crate::paths::Layout;
 use crate::protocol::{Hello, Reply, Request, read_frame, write_frame};
+use crate::transport::Stream;
 use cerag_api::{Operations, Response, internal_error};
 use cerag_tools::{CallContext, Profile, tools};
 use serde_json::Value;
 use std::io::BufReader;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -18,14 +17,14 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// A connection to the daemon.
 #[derive(Debug)]
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<Stream>,
+    writer: Stream,
 }
 
 impl Client {
     /// Connects to the daemon of `layout`.
     pub fn connect(layout: &Layout) -> std::io::Result<Self> {
-        let s = UnixStream::connect(layout.socket())?;
+        let s = crate::transport::connect(layout)?;
         s.set_read_timeout(Some(Duration::from_secs(300)))?;
         Ok(Self {
             writer: s.try_clone()?,
@@ -124,16 +123,34 @@ pub fn start(layout: &Layout, program: &Path) -> Result<(), String> {
         .append(true)
         .open(&log)
         .map_err(|e| format!("{}: {e}", log.display()))?;
-    Command::new(program)
-        .args(["daemon", "run"])
+    let mut cmd = Command::new(program);
+    cmd.args(["daemon", "run"])
         .env("CERAG_HOME", &layout.home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(out)
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("{}: {e}", program.display()))?;
+        .stderr(out);
+    detach(&mut cmd);
+    cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
     Ok(())
+}
+
+/// Detaches the daemon from the client: its own process group on Unix, so the client's terminal
+/// signals do not reach it; on Windows a new process group with no console window.
+fn detach(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = cmd;
 }
 
 /// [`Operations`] served by the daemon: the thin client behind `cerag mcp` (BP-12).

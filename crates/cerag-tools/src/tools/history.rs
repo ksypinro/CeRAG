@@ -363,6 +363,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 .collect()
         }
     };
+    let items = match r.view.gate() {
+        Some(gate) => held_to(engine, repo, gate, &r.view, items, &mut notes),
+        None => items,
+    };
     if matches!(a.mode.as_str(), "diff" | "cochange") && (a.since.is_some() || a.until.is_some()) {
         notes.push("`since` and `until` apply to log and blame only".into());
     }
@@ -455,4 +459,59 @@ fn change_item(
         project: None,
         licence: None,
     }
+}
+
+/// History for a caller held to path-level rules (SEC-025): commits that changed any path they may not
+/// read are left out (log, diff), or shown as withheld (blame lines keep their range, nothing else), and
+/// co-changed files they may not read are left out.
+fn held_to(
+    engine: &Engine,
+    repo: &cerag_git::Repo,
+    gate: &cerag_authz::Audience,
+    view: &crate::view::View<'_>,
+    items: Vec<Item>,
+    notes: &mut Vec<String>,
+) -> Vec<Item> {
+    let before = items.len();
+    let mut redacted = false;
+    let out: Vec<Item> = items
+        .into_iter()
+        .filter_map(|mut it| {
+            let keep = match &mut it.data {
+                Data::Commit { id, path, .. } => {
+                    engine.commit_visible(repo, gate, id) && (path.is_empty() || view.allows(path))
+                }
+                Data::SymbolChange { commit, path, .. } => {
+                    engine.commit_visible(repo, gate, commit) && view.allows(path)
+                }
+                Data::CoChange { path, .. } => view.allows(path),
+                Data::Blame {
+                    commit,
+                    author,
+                    date,
+                    subject,
+                    path,
+                    ..
+                } => {
+                    if !engine.commit_visible(repo, gate, commit) || !view.allows(path) {
+                        *commit = "withheld".into();
+                        author.clear();
+                        date.clear();
+                        subject.clear();
+                        redacted = true;
+                        let cited = it.citation.split('@').next().unwrap_or_default().to_string();
+                        *path = cited.split(':').next().unwrap_or_default().to_string();
+                        it.citation = cited;
+                    }
+                    true
+                }
+                _ => true,
+            };
+            keep.then_some(it)
+        })
+        .collect();
+    if out.len() < before || redacted {
+        notes.push("commits that also changed paths you may not read are withheld".into());
+    }
+    out
 }

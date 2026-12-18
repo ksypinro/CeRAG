@@ -95,7 +95,13 @@ fn status(layout: &Layout, json: bool) -> ExitCode {
         "daemon      {} pid {} · up {} s · {} calls{compat}",
         s.hello.version, s.hello.pid, s.uptime_secs, s.calls
     );
-    println!("socket      {}", layout.socket().display());
+    match cerag_daemon::transport::kind() {
+        cerag_daemon::transport::Kind::Unix => println!("socket      {}", layout.socket().display()),
+        cerag_daemon::transport::Kind::Tcp => println!(
+            "endpoint    loopback TCP; address and token in {}",
+            layout.endpoint().display()
+        ),
+    }
     println!(
         "memory      daemon {} · indexer {} · cap {}",
         mb(s.rss_bytes),

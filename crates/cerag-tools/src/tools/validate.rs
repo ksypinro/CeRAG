@@ -363,14 +363,24 @@ impl<'a, 'v> Checker<'a, 'v> {
             );
         };
         let tree = self.tree(&repo_name, &git, &commit);
-        let entry = tree
-            .get(&c.path)
-            .or_else(|| unvisible(&c.path).and_then(|p| tree.get(&p)))
-            .cloned();
+        // Path-level rules (SEC-025): a path the caller may not read is checked as if it did not exist,
+        // at any commit, and a directory exists only through paths they may read.
+        let gate = self.ctx.paths.get(&repo_name).cloned();
+        let readable = |p: &str| gate.as_ref().is_none_or(|g| g.allows(p));
+        let entry = if readable(&c.path) {
+            tree.get(&c.path).cloned()
+        } else {
+            None
+        }
+        .or_else(|| {
+            unvisible(&c.path)
+                .filter(|p| readable(p))
+                .and_then(|p| tree.get(&p).cloned())
+        });
         let Some((oid, file)) = entry else {
             // A whole directory is cited without a range.
             let dir = format!("{}/", c.path);
-            if c.start_line.is_none() && tree.keys().any(|k| k.starts_with(&dir)) {
+            if c.start_line.is_none() && tree.keys().any(|k| k.starts_with(&dir) && readable(k)) {
                 let current =
                     self.scope_commit.as_deref() == Some(commit.as_str()) && repo_name == self.scope_repo;
                 return Resolved {

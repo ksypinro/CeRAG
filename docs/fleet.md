@@ -48,6 +48,27 @@ shard of the repository it names. Without a caller, a node with permissions conf
 nothing. Calls between nodes carry an HMAC-SHA256 over the time and body, under a shared key of at
 least 32 bytes; calls more than 60 seconds old are refused.
 
+## Path tiering for class XL (NFR-020, BP-55)
+
+A class XL repository (up to 10 million files) has over a thousand units. A query that asked them all
+would load every shard into memory and miss its objectives, so XL repositories are tiered by path
+(`crates/cerag-server/src/fleet/tier.rs`).
+- **Tier map.** Each unit's first and last path, read once per generation from its shard
+  (`TierMap::build`). Units are path ranges, so a directory maps to a contiguous run of units.
+- **Hot units** are those holding configured hot prefixes (`TierOptions::hot_paths`, for example the
+  services a team works on), then those holding the files queries returned most recently (the hot
+  set, decaying with a one-hour half-life). They are capped at `hot_units` (128 by default).
+  Without configuration or heat, the first `hot_units` units are hot.
+- **Searches** without a path scope go to the hot units only. The answer counts the units left out
+  (`FleetResult::cold`), so a caller knows the search was not exhaustive.
+- **Cold paths.** `Federation::search_under(q, Some("dir/"))` searches the units that cover `dir/`,
+  hot or cold. They load on demand through the cold tier, and each shard filters to the prefix.
+- **Threshold.** Repositories with fewer than `min_units` units (256 by default, about 2 million
+  files) are not tiered: every unit is searched.
+
+`Federation::tiering` is set in code, as the federation itself is; the federation is not yet
+built from the server configuration.
+
 ## The package catalogue and federation (INC-040 to INC-042, INC-044, GRA-074)
 
 The catalogue maps (ecosystem, name, version) to the repository and commit that produced it. It is
@@ -215,6 +236,9 @@ region = "eu-west-1"
 |---|---|
 | **NFR-003:** one node sustains 200 mixed queries per second (twice a 100-per-second peak) over a synthetic fleet of 1,000 repositories for 20 s. All 4,000 were answered, none partial. p95 by kind: ranked in one repository 10.7 ms, ranked over 10 repositories 10.8 ms, symbol in one repository 17.5 ms, symbol over all 1,000 repositories 39 ms (objectives 300, 500 and 100 ms). Release build, open-loop load measured from each query's scheduled time | `crates/cerag-server/tests/fleet.rs` `load_one_node_twice_the_peak_over_1000_repositories` (ignored; run in release) |
 | **Class L monorepo:** 1,000,000 files in 123 path-range shards over 8 nodes, 20 queries per second; p95 23 to 28 ms for every kind of query | `load_a_class_l_monorepo_across_nodes` (ignored; run in release) |
+| **Class XL monorepo (BP-55):** 10,000,000 files in 1,221 path-range shards (0.77 GiB of objects on local disk), 8 nodes holding at most 384 MiB of decoded shards each. Tiering keeps 63 units hot (five configured modules). Open-loop load at 20 queries per second for 20 s: none partial. p95 by kind: ranked 22.5 ms; symbol 32.1 ms; ranked in a cold module 20.3 ms; symbol in a cold module 41.2 ms (objectives 300 and 100 ms). The first query into each of five untouched cold modules took 47 to 77 ms (objective 5 s). Build 41 s; peak resident memory 1.2 GiB. **Without tiering**, the same load answered partially at the 10 s deadline, and first cold queries took 5.3 to 7.2 s | `load_a_class_xl_monorepo_with_path_tiering` (ignored; run in release; `CERAG_XL_TIERING=off` for the comparison) |
+| **Path tiering:** hot units by configured prefix; a cold path is reached on demand and only its units are searched; the tier map read from the shards equals the builder's | `path_tiering_searches_hot_units_and_reaches_cold_paths_on_demand`, unit tests in `fleet/tier.rs` |
+| **Disk cache under concurrency:** threads reading the same uncached objects at once all succeed. The XL load found two writers sharing one temporary file name; each write now has its own, and a failed cache write no longer fails a read from the origin | `cache.rs` `threads_reading_the_same_uncached_objects_at_once_all_succeed` |
 | **NFR-093:** a cold first query on a class S repository (10,000 files) is within 2 s at p95: 302 ms. Measured over 12 cold namespaces, debug build, object storage simulated at 40 ms to first byte and 10 ms per MiB. Warm p95 1.7 ms; each namespace was read from object storage once, and its disk answers after memory is cleared | `a_cold_first_query_on_a_class_s_repository_is_within_two_seconds` |
 | **INC-044, INC-045:** fleet-wide reverse lookup covers the caller's readable repositories only. It holds for named repositories too, without a caller (nothing), with symbol narrowing, and when skewed consumers are reported | `reverse_lookup_covers_permitted_repositories_only` |
 | **INC-043:** every node checks access itself; a forged plan or a mislabelled unit is refused as not found | `each_node_checks_access_itself` |
@@ -229,6 +253,12 @@ region = "eu-west-1"
 Measured locally (one Apple-silicon development machine, all nodes in one process) on synthetic
 repositories of three-line files. Hosted capacity, real repositories and real object storage are the
 real measure.
+
+**The class XL run reaches the file count, not the line count.** Its 10 million three-line files make
+30 million lines, against class XL's billion. Shard size grows with text, so a real XL repository
+has larger shards and more decoded bytes per unit. The measurement shows that tiering bounds what a
+query touches; it does not show that a billion lines fit the same memory. The machine has 8 GB of
+memory and the objects sat on local disk, not object storage.
 
 **What the first load run taught.** Fanning out one call per shard made a fleet-wide symbol query
 build its fuzzy automaton 1,000 times, and with it the run fell to 180 queries per second, with every

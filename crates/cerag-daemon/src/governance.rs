@@ -11,13 +11,14 @@
 //!   decoded caches and the indexer restarts after its current update.
 
 use std::path::Path;
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// The default memory cap: 1.5 GB (NFR-004).
 pub const DEFAULT_MEMORY_MB: u64 = 1536;
 
-/// Nice value of the indexer.
+/// Nice value of the indexer (Unix; on Windows it starts in the idle priority class).
 pub const INDEXER_NICE: i32 = 10;
 
 /// Minimum time between overlay updates on battery power.
@@ -33,6 +34,7 @@ pub fn memory_cap() -> u64 {
         << 20
 }
 
+#[cfg(not(windows))]
 fn quiet(cmd: &mut Command) -> bool {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -43,6 +45,7 @@ fn quiet(cmd: &mut Command) -> bool {
 
 /// Lowers this process to background priority. Call before starting threads (on Linux, nice is per
 /// thread and inherited). Returns a description of what took effect.
+#[cfg(not(windows))]
 pub fn background() -> String {
     let mut applied = Vec::new();
     // `setpriority` with a positive value only lowers priority, which needs no privilege.
@@ -73,6 +76,7 @@ pub fn background() -> String {
 
 /// Whether the machine runs on battery: `Some(false)` on mains or without a battery, `None` when
 /// unknown.
+#[cfg(not(windows))]
 pub fn on_battery() -> Option<bool> {
     if cfg!(target_os = "macos") {
         let out = Command::new("/usr/bin/pmset")
@@ -114,6 +118,7 @@ pub fn linux_on_battery(dir: &Path) -> Option<bool> {
 }
 
 /// Resident memory of a process, in bytes.
+#[cfg(not(windows))]
 pub fn rss_bytes(pid: u32) -> Option<u64> {
     if cfg!(target_os = "linux") {
         let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
@@ -130,6 +135,7 @@ pub fn rss_bytes(pid: u32) -> Option<u64> {
 }
 
 /// CPU time a process has used (user plus system).
+#[cfg(not(windows))]
 pub fn cpu_time(pid: u32) -> Option<Duration> {
     if cfg!(target_os = "linux") {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -168,6 +174,86 @@ pub fn parse_ps_time(s: &str) -> Option<Duration> {
         days as f64 * 86400.0 + h * 3600.0 + m * 60.0 + sec,
     ))
 }
+
+/// Native Windows (NFR-071, BP-55), through the system's own tools as on macOS (`ps`, `pmset`), so the
+/// daemon keeps the workspace's ban on unsafe code. Not compiled or run on Windows in this repository's
+/// checks (see the BP-55 open items).
+#[cfg(windows)]
+mod windows {
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    /// The priority class [`crate::server`] starts the indexer in (`IDLE_PRIORITY_CLASS`): it runs
+    /// when nothing else wants the CPU.
+    pub const INDEXER_CREATION_FLAGS: u32 = 0x0000_0040;
+
+    /// The indexer took its priority when the daemon started it ([`INDEXER_CREATION_FLAGS`]).
+    pub fn background() -> String {
+        "idle priority class (set when the daemon started the indexer)".into()
+    }
+
+    fn tasklist(pid: u32, verbose: bool) -> Option<Vec<String>> {
+        let filter = format!("PID eq {pid}");
+        let mut args = vec!["/FI", filter.as_str(), "/FO", "CSV", "/NH"];
+        if verbose {
+            args.push("/V");
+        }
+        let out = Command::new("tasklist")
+            .args(&args)
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let line = String::from_utf8_lossy(&out.stdout).lines().next()?.to_string();
+        let fields: Vec<String> = line
+            .trim()
+            .trim_matches('"')
+            .split("\",\"")
+            .map(str::to_string)
+            .collect();
+        (fields.len() >= 5).then_some(fields)
+    }
+
+    /// The process's working set: `tasklist`'s "Mem Usage" (`12,345 K`).
+    pub fn rss_bytes(pid: u32) -> Option<u64> {
+        let f = tasklist(pid, false)?;
+        let kb: u64 = f[4]
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()?;
+        Some(kb * 1024)
+    }
+
+    /// User plus kernel time: `tasklist /V`'s "CPU Time" (`H:MM:SS`).
+    pub fn cpu_time(pid: u32) -> Option<Duration> {
+        let f = tasklist(pid, true)?;
+        f.iter()
+            .rev()
+            .find_map(|v| super::parse_ps_time(v).filter(|_| v.matches(':').count() == 2))
+    }
+
+    /// On battery when `Win32_Battery` reports discharging (status 1); `Some(false)` without a battery.
+    pub fn on_battery() -> Option<bool> {
+        let out = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-CimInstance Win32_Battery | Select-Object -First 1).BatteryStatus",
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).trim() == "1")
+    }
+}
+
+#[cfg(windows)]
+pub use windows::{INDEXER_CREATION_FLAGS, background, cpu_time, on_battery, rss_bytes};
 
 #[cfg(test)]
 mod tests {

@@ -128,12 +128,19 @@ pub trait AuthzStore: Send + Sync {
     fn grants(&self, now: u64) -> Result<Vec<Grant>, StoreError>;
     /// Ends a grant early.
     fn revoke_grant(&self, id: &str) -> Result<bool, StoreError>;
+    /// Replaces a repository's path-level rules (SEC-025). Bumps the epoch.
+    fn put_path_rules(&self, rules: &crate::paths::PathRules) -> Result<(), StoreError>;
+    /// Every repository's path-level rules.
+    fn path_rules(&self) -> Result<Vec<crate::paths::PathRules>, StoreError>;
+    /// Removes a repository's path-level rules. Bumps the epoch.
+    fn remove_path_rules(&self, repo: &str) -> Result<bool, StoreError>;
 }
 
 #[derive(Debug, Default)]
 struct Mem {
     access: BTreeMap<String, RepoAccess>,
     grants: BTreeMap<String, Grant>,
+    paths: BTreeMap<String, crate::paths::PathRules>,
     epoch: u64,
 }
 
@@ -162,6 +169,7 @@ impl AuthzStore for MemoryStore {
     fn remove_access(&self, repo: &str) -> Result<bool, StoreError> {
         let mut m = self.lock();
         let had = m.access.remove(repo).is_some();
+        m.paths.remove(repo);
         m.epoch += 1;
         Ok(had)
     }
@@ -207,6 +215,22 @@ impl AuthzStore for MemoryStore {
     fn revoke_grant(&self, id: &str) -> Result<bool, StoreError> {
         let mut m = self.lock();
         let had = m.grants.remove(id).is_some();
+        m.epoch += 1;
+        Ok(had)
+    }
+    fn put_path_rules(&self, rules: &crate::paths::PathRules) -> Result<(), StoreError> {
+        let rules = rules.clone().validated().map_err(|e| StoreError(e.0))?;
+        let mut m = self.lock();
+        m.paths.insert(rules.repo.clone(), rules);
+        m.epoch += 1;
+        Ok(())
+    }
+    fn path_rules(&self) -> Result<Vec<crate::paths::PathRules>, StoreError> {
+        Ok(self.lock().paths.values().cloned().collect())
+    }
+    fn remove_path_rules(&self, repo: &str) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let had = m.paths.remove(repo).is_some();
         m.epoch += 1;
         Ok(had)
     }
@@ -313,6 +337,38 @@ pub mod conformance {
         assert!(s.grants(2_000).unwrap().is_empty(), "expired");
         assert!(s.revoke_grant("g1").unwrap());
         assert!(s.grants(1_000).unwrap().is_empty());
+
+        // Path-level rules (SEC-025): validated, replaced whole, removed with the repository.
+        let e1 = s.epoch().unwrap();
+        let rules = crate::paths::PathRules {
+            repo: "github.com/acme/private".into(),
+            rules: vec![crate::paths::PathRule {
+                path: "secret/**".into(),
+                readers: ["Octo".to_string()].into(),
+            }],
+            source: "rules.json".into(),
+            synced_at: 5,
+        };
+        s.put_path_rules(&rules).unwrap();
+        assert!(s.epoch().unwrap() > e1, "a rules change bumps the epoch");
+        let stored = s.path_rules().unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].rules[0].path, "secret/");
+        assert!(stored[0].rules[0].readers.contains("octo"));
+        let bad = crate::paths::PathRules {
+            rules: vec![crate::paths::PathRule {
+                path: "a/*.py".into(),
+                readers: ["octo".to_string()].into(),
+            }],
+            ..rules.clone()
+        };
+        assert!(s.put_path_rules(&bad).is_err(), "invalid rules are refused");
+        assert_eq!(s.path_rules().unwrap(), stored, "and change nothing");
+        assert!(s.remove_access("github.com/acme/private").unwrap());
+        assert!(s.path_rules().unwrap().is_empty(), "rules go with the repository");
+        s.put_path_rules(&rules).unwrap();
+        assert!(s.remove_path_rules("github.com/acme/private").unwrap());
+        assert!(!s.remove_path_rules("github.com/acme/private").unwrap());
     }
 
     #[cfg(test)]

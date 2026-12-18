@@ -1261,3 +1261,412 @@ fn load_a_class_l_monorepo_across_nodes() {
     report(&mut l);
     assert_eq!(l.errors + l.partial, 0);
 }
+
+/// Builds a class XL generation of `files` files without holding them in memory: files are made in
+/// path order (`src/mNN/fNNNNNNN.py`, 97 modules) and each shard is built, stored and dropped on its
+/// own, eight at a time. Returns the record and each shard's first and last path.
+fn synthetic_xl(
+    store: &(dyn SegmentStore + Sync),
+    catalog: &dyn CatalogStore,
+    repo: &str,
+    files: usize,
+) -> (GenerationRecord, Vec<(String, String)>) {
+    const MODULES: usize = 97;
+    let per = |m: usize| (files + MODULES - 1 - m) / MODULES;
+    let mut starts = vec![0usize; MODULES + 1];
+    for m in 0..MODULES {
+        starts[m + 1] = starts[m] + per(m);
+    }
+    // The file at position `pos` in path order.
+    let at = |pos: usize| -> usize {
+        let m = starts.partition_point(|&s| s <= pos) - 1;
+        m + (pos - starts[m]) * MODULES
+    };
+    let seed = blake3::hash(repo.as_bytes());
+    let pick = |i: usize| WORDS[(seed.as_bytes()[i % 32] as usize + i) % WORDS.len()];
+    let size = cerag_lexical::index::SHARD_DOCS;
+    let shards = files.div_ceil(size);
+    // (shard, key, (first path, last path)) per built shard.
+    type Built = (usize, String, (String, String));
+    let out: Mutex<Vec<Built>> = Mutex::new(Vec::new());
+    let next = AtomicU64::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                loop {
+                    let sh = next.fetch_add(1, Ordering::Relaxed) as usize;
+                    if sh >= shards {
+                        break;
+                    }
+                    let mut b = cerag_lexical::ShardBuilder::default();
+                    let mut first = String::new();
+                    let mut last = String::new();
+                    for pos in sh * size..((sh + 1) * size).min(files) {
+                        let i = at(pos);
+                        let (a, w) = (pick(i), pick(i * 7 + 3));
+                        let name = format!("{a}_{w}_{i}");
+                        let text = format!(
+                            "def {name}({a}):\n    \"\"\"Computes the {w} for an {a}.\"\"\"\n    return compute_total({a}) + {i}\n"
+                        );
+                        let mut doc = cerag_lexical::lex_doc(&text, None);
+                        doc.symbols.push(cerag_lexical::SymbolEntry {
+                            name: name.clone(),
+                            qualified: format!("m{}.{name}", i % MODULES),
+                            kind: cerag_facts::SymbolKind::Function,
+                            visibility: None,
+                            line: 1,
+                            start: 0,
+                            end: text.len() as u32,
+                            end_line: 3,
+                            signature: format!("def {name}({a})"),
+                            summary: None,
+                        });
+                        let path = format!("src/m{:02}/f{i:07}.py", i % MODULES);
+                        if first.is_empty() {
+                            first = path.clone();
+                        }
+                        last = path.clone();
+                        b.add(
+                            cerag_lexical::DocMeta {
+                                path,
+                                blob: blake3::hash(text.as_bytes()).to_hex()[..40].to_string(),
+                                classes: 0,
+                                language: Some("python".into()),
+                                tier: 1,
+                                lines: 3,
+                            },
+                            doc,
+                        );
+                    }
+                    let shard = b.build();
+                    let object = cerag_cas::encode(&shard).unwrap();
+                    let key = SegmentKey::of_content(
+                        cerag_catalog::ingest::SHARD_DOMAIN,
+                        &cerag_cas::payload(&shard).unwrap(),
+                    );
+                    store.put_raw(&key, &object).unwrap();
+                    out.lock().unwrap().push((sh, key.to_hex(), (first, last)));
+                }
+            });
+        }
+    });
+    store.flush().unwrap();
+    let mut built = out.into_inner().unwrap();
+    built.sort_by_key(|b| b.0);
+    let keys: Vec<String> = built.iter().map(|b| b.1.clone()).collect();
+    let ranges: Vec<(String, String)> = built.into_iter().map(|b| b.2).collect();
+    let rec = GenerationRecord::new(NewGeneration {
+        repo: repo.into(),
+        commit: seed.to_hex()[..40].to_string(),
+        parent: None,
+        kind: GenerationKind::Base,
+        root_manifest: SegmentKey::of_content("synthetic root", repo.as_bytes()),
+        layers: BTreeMap::from([("lexical".to_string(), LayerState::Ready)]),
+        extractor_set: "synthetic".into(),
+        config_hash: "c".into(),
+        model_versions: BTreeMap::new(),
+        stats: Stats {
+            files: files as u64,
+            ..Default::default()
+        },
+        created_at_unix: 1_800_000_000,
+    })
+    .with_indexes(BTreeMap::from([("lexical".to_string(), keys)]));
+    catalog.publish(&rec, "HEAD", None).unwrap();
+    (rec, ranges)
+}
+
+#[test]
+fn path_tiering_searches_hot_units_and_reaches_cold_paths_on_demand() {
+    use cerag_server::fleet::tier::{TierMap, TierOptions, Tiering};
+    let store = Arc::new(MemoryStore::default());
+    let catalog = Arc::new(Catalog::in_memory().unwrap());
+    let repo = "github.com/acme/xl";
+    let (rec, ranges) = synthetic_xl(store.as_ref(), catalog.as_ref(), repo, 40_000);
+    // The map built from the shards themselves equals the one the builder recorded.
+    let map = TierMap::build(store.as_ref(), &rec).unwrap();
+    assert_eq!(map.ranges, ranges);
+    let mut f = fleet(catalog, store, 2, 1, None);
+    let mut opts = TierOptions {
+        min_units: 4,
+        hot_units: 2,
+        ..Default::default()
+    };
+    opts.hot_paths.insert(repo.into(), vec!["src/m00/".into()]);
+    let tiering = Arc::new(Tiering::new(opts));
+    tiering.insert(map);
+    f.federation.tiering = Some(tiering);
+    let q = |query: &str, mode| FleetQuery {
+        caller: None,
+        scope: FleetScope::Repos(vec![repo.to_string()]),
+        query: query.into(),
+        mode,
+        k: 10,
+        deadline: Some(Duration::from_secs(30)),
+    };
+    // f0000097 is in module 0 (hot); f0000050 in module 50 (cold).
+    let hot = f
+        .federation
+        .search(&q("order_invoice_97", QueryMode::Symbol))
+        .unwrap();
+    let units_total = units(&rec).len();
+    assert_eq!(hot.shards + hot.cold, units_total);
+    assert!(hot.cold > 0 && hot.shards <= 2, "{hot:?}");
+    let name = |i: usize| {
+        let seed = blake3::hash(repo.as_bytes());
+        let pick = |i: usize| WORDS[(seed.as_bytes()[i % 32] as usize + i) % WORDS.len()];
+        format!("{}_{}_{i}", pick(i), pick(i * 7 + 3))
+    };
+    let hot = f.federation.search(&q(&name(97), QueryMode::Symbol)).unwrap();
+    assert!(
+        hot.hits.iter().any(|h| h.path == "src/m00/f0000097.py"),
+        "{hot:?}"
+    );
+    let cold = f.federation.search(&q(&name(50), QueryMode::Symbol)).unwrap();
+    assert!(cold.hits.iter().all(|h| h.path != "src/m50/f0000050.py"));
+    assert!(cold.cold > 0, "the answer says units were left out");
+    let reached = f
+        .federation
+        .search_under(&q(&name(50), QueryMode::Symbol), Some("src/m50/"))
+        .unwrap();
+    assert!(
+        reached.hits.iter().any(|h| h.path == "src/m50/f0000050.py"),
+        "{reached:?}"
+    );
+    assert!(reached.hits.iter().all(|h| h.path.starts_with("src/m50/")));
+    assert!(reached.shards < units_total);
+}
+
+/// Class XL (BP-55, NFR-020): 10,000,000 files, 1,221 path-range shards, on disk, over 8 nodes whose
+/// memory holds a fraction of them. Path tiering keeps five modules hot (by configuration); queries
+/// into the other 92 modules are scoped to their paths and load their units on demand. Run in release:
+/// `cargo test --release -p cerag-server --test fleet load_a_class_xl -- --ignored --nocapture`.
+/// `CERAG_XL_FILES` overrides the file count; `CERAG_XL_DIR` where the objects go (default: temp).
+#[test]
+#[ignore]
+fn load_a_class_xl_monorepo_with_path_tiering() {
+    use cerag_server::fleet::tier::{TierMap, TierOptions, Tiering};
+    let files: usize = std::env::var("CERAG_XL_FILES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10_000_000);
+    let base = std::env::var_os("CERAG_XL_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(base).unwrap();
+    let origin = Arc::new(cerag_cas::LocalStore::open(dir.path().join("objects")).unwrap());
+    let catalog = Arc::new(Catalog::in_memory().unwrap());
+    let repo = "github.com/acme/xl";
+    let t = Instant::now();
+    let (rec, ranges) = synthetic_xl(origin.as_ref(), catalog.as_ref(), repo, files);
+    let bytes: u64 = std::fs::read_dir(dir.path().join("objects"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| du(&e.path()))
+        .sum();
+    eprintln!(
+        "{files} files in {} shards built in {:?}; {:.2} GiB of objects on disk",
+        ranges.len(),
+        t.elapsed(),
+        bytes as f64 / (1u64 << 30) as f64
+    );
+    // Eight nodes with 384 MiB of decoded shards each: about 3 GiB for the fleet, far below the
+    // repository's size, so the fleet cannot hold every unit.
+    let nodes = 8;
+    let cold_dir = tempfile::tempdir_in(dir.path()).unwrap();
+    let mut services: HashMap<String, Arc<dyn ShardService>> = HashMap::new();
+    let mut handles = Vec::new();
+    for i in 0..nodes {
+        let name = format!("q-{i}");
+        let node = Arc::new(QueryNode::new(&name));
+        let mut opts = ColdOptions::new(cold_dir.path().join(&name));
+        opts.memory_bytes = 384 << 20;
+        let cold = Arc::new(ColdTier::new(TENANT, origin.clone(), None, opts));
+        node.add_tenant(
+            TENANT,
+            NodeTenant {
+                catalog: catalog.clone(),
+                cold: cold.clone(),
+                resolver: None,
+                hot: Arc::new(HotSet::default()),
+            },
+        );
+        services.insert(name, node.clone());
+        handles.push(cold);
+    }
+    let map = ShardMap::new(services.keys().cloned().collect(), 1);
+    let mut fed = Federation::new(TENANT, catalog.clone(), map, services);
+    let hot_modules = ["src/m00/", "src/m01/", "src/m02/", "src/m03/", "src/m04/"];
+    let mut opts = TierOptions {
+        hot_units: 80,
+        ..Default::default()
+    };
+    opts.hot_paths
+        .insert(repo.into(), hot_modules.iter().map(|s| s.to_string()).collect());
+    let tiering = Arc::new(Tiering::new(opts));
+    tiering.insert(TierMap {
+        generation: rec.id.clone(),
+        ranges: ranges.clone(),
+    });
+    // `CERAG_XL_TIERING=off` measures the same load without tiering, for comparison.
+    if std::env::var("CERAG_XL_TIERING").as_deref() != Ok("off") {
+        fed.tiering = Some(tiering.clone());
+    }
+    let hot_units = tiering.plan(&rec, units(&rec), None).searched.len();
+    eprintln!("hot units {hot_units} of {}", ranges.len());
+
+    let seed = blake3::hash(repo.as_bytes());
+    let pick = |i: usize| WORDS[(seed.as_bytes()[i % 32] as usize + i) % WORDS.len()];
+    let q = |query: String, mode| FleetQuery {
+        caller: None,
+        scope: FleetScope::Repos(vec![repo.to_string()]),
+        query,
+        mode,
+        k: 10,
+        deadline: Some(Duration::from_secs(10)),
+    };
+    // Cold first queries: one per cold module never touched, from object storage (local disk here).
+    let mut first_cold = Vec::new();
+    for m in [40usize, 61, 77, 88, 93] {
+        let i = m + 97 * 1_000;
+        let t = Instant::now();
+        let r = fed
+            .search_under(
+                &q(format!("{}_{}_{i}", pick(i), pick(i * 7 + 3)), QueryMode::Symbol),
+                Some(&format!("src/m{m:02}/")),
+            )
+            .unwrap();
+        first_cold.push(t.elapsed());
+        assert!(
+            r.hits.iter().any(|h| h.path == format!("src/m{m:02}/f{i:07}.py")),
+            "{m}: {r:?}"
+        );
+    }
+    eprintln!("first query into a cold module (units loaded on demand): {first_cold:?}");
+    // Warm the hot tier, then measure an open-loop mix at 20 queries per second for 20 s.
+    let run = |rate: f64, secs: f64| -> BTreeMap<&'static str, Vec<Duration>> {
+        let total = (rate * secs) as u64;
+        let next = AtomicU64::new(0);
+        let out: Mutex<BTreeMap<&'static str, Vec<Duration>>> = Mutex::new(BTreeMap::new());
+        let bad = AtomicU64::new(0);
+        let start = Instant::now();
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    loop {
+                        let n = next.fetch_add(1, Ordering::Relaxed);
+                        if n >= total {
+                            break;
+                        }
+                        let due = start + Duration::from_secs_f64(n as f64 / rate);
+                        if let Some(w) = due.checked_duration_since(Instant::now()) {
+                            std::thread::sleep(w);
+                        }
+                        let h = blake3::hash(&n.to_le_bytes());
+                        let b = h.as_bytes();
+                        let num = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
+                        // A file in a hot module, or in one of three warm-ish cold modules.
+                        let hot_i = (num % (files / 97)) * 97 + num % 5;
+                        let cold_m = [40usize, 61, 77][num % 3];
+                        let cold_i = (num % (files / 97 - 1)) * 97 + cold_m;
+                        let (kind, query, mode, under) = match n % 100 {
+                            0..60 => (
+                                "ranked, hot",
+                                format!(
+                                    "{} {}",
+                                    WORDS[b[4] as usize % WORDS.len()],
+                                    WORDS[b[5] as usize % WORDS.len()]
+                                ),
+                                QueryMode::Ranked,
+                                None,
+                            ),
+                            60..90 => (
+                                "symbol, hot",
+                                format!("{}_{}_{hot_i}", pick(hot_i), pick(hot_i * 7 + 3)),
+                                QueryMode::Symbol,
+                                None,
+                            ),
+                            90..99 => (
+                                "ranked, cold path",
+                                format!(
+                                    "{} {}",
+                                    WORDS[b[6] as usize % WORDS.len()],
+                                    WORDS[b[7] as usize % WORDS.len()]
+                                ),
+                                QueryMode::Ranked,
+                                Some(format!("src/m{cold_m:02}/")),
+                            ),
+                            _ => (
+                                "symbol, cold path",
+                                format!("{}_{}_{cold_i}", pick(cold_i), pick(cold_i * 7 + 3)),
+                                QueryMode::Symbol,
+                                Some(format!("src/m{cold_m:02}/")),
+                            ),
+                        };
+                        let r = fed.search_under(&q(query, mode), under.as_deref());
+                        let took = due.elapsed();
+                        match r {
+                            Ok(r) if !r.partial => out.lock().unwrap().entry(kind).or_default().push(took),
+                            other => {
+                                if bad.fetch_add(1, Ordering::Relaxed) < 5 {
+                                    let why = match other {
+                                        Ok(r) => format!(
+                                            "partial: timed out {:?}, failed {:?}",
+                                            r.timed_out, r.failed
+                                        ),
+                                        Err(e) => format!("error: {e}"),
+                                    };
+                                    eprintln!("  {kind} at {took:?}: {why}");
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        eprintln!("partial or failed answers: {}", bad.load(Ordering::Relaxed));
+        assert_eq!(bad.load(Ordering::Relaxed), 0, "partial or failed answers");
+        out.into_inner().unwrap()
+    };
+    run(20.0, 5.0);
+    let mut by = run(20.0, 20.0);
+    for (kind, v) in by.iter_mut() {
+        v.sort();
+        let q = |p: f64| {
+            v[((v.len() as f64 * p).ceil() as usize)
+                .saturating_sub(1)
+                .min(v.len() - 1)]
+        };
+        eprintln!(
+            "  {kind:>17}: {} queries, p50 {:?}, p95 {:?}",
+            v.len(),
+            q(0.5),
+            q(0.95)
+        );
+    }
+    let memory: u64 = handles.iter().map(|c| c.memory_bytes()).sum();
+    let disk: u64 = handles.iter().map(|c| c.disk_bytes()).sum();
+    eprintln!(
+        "decoded shards in memory {:.2} GiB; cold-tier disk caches {:.2} GiB",
+        memory as f64 / (1u64 << 30) as f64,
+        disk as f64 / (1u64 << 30) as f64
+    );
+    assert!(
+        first_cold.iter().all(|d| *d < Duration::from_secs(5)),
+        "NFR-001 cold first query"
+    );
+}
+
+fn du(p: &Path) -> u64 {
+    match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| du(&e.path()))
+            .sum(),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }
+}

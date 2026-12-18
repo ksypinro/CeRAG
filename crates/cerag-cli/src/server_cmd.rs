@@ -17,7 +17,14 @@ const USAGE: &str = "usage: cerag server run --config FILE
        cerag server delete tenant --config FILE --audit-export FILE --yes
        cerag server break-glass grant --config FILE --operator ISSUER#SUBJECT --reason TEXT
                                       --approved-by NAME [--ttl SECS] [--repo NAME]...
-       cerag server break-glass list|revoke ID --config FILE";
+       cerag server break-glass list|revoke ID --config FILE
+       cerag server paths set NAME --config FILE --rules FILE
+       cerag server paths show [NAME] --config FILE
+       cerag server paths remove NAME --config FILE --yes
+       cerag server compliance run --config FILE --out DIR [--controls FILE] [--test-log FILE]
+                                   [--prev DIR] [--days N] [--max-acl-age-hours N]
+                                   [--max-grant-hours N]
+       cerag server compliance verify DIR --config FILE";
 
 fn options<'a>(args: &[&'a str]) -> Result<(ServerConfig, Option<&'a str>), String> {
     let (mut config, mut to) = (None, None);
@@ -382,9 +389,105 @@ pub fn audit(op: &str, args: &[&str]) -> ExitCode {
 /// `cerag server delete repo NAME | tenant`: deletes everything derived from a repository or a whole
 /// tenant and prints the deletion report (SEC-064). Both need `--yes`; a tenant also needs its audit
 /// log exported first (`--audit-export FILE`), because the log goes with the tenant's schema.
+/// A pipeline over the tenant's catalogue, store and mirrors, for administrative work that must act
+/// as the pipeline does (deletion, path rules).
+fn admin_pipeline(
+    cfg: &ServerConfig,
+) -> Result<cerag_server::pipeline::Pipeline<cerag_server::config::TenantStore>, String> {
+    use std::sync::Arc;
+    let catalog = Arc::new(catalog(cfg)?);
+    let store = cfg.store(catalog.tenant_id())?;
+    let mirrors = cfg
+        .pipeline
+        .as_ref()
+        .map(|p| p.mirrors.clone())
+        .unwrap_or_else(|| std::env::temp_dir().join("cerag-no-mirrors"));
+    Ok(cerag_server::pipeline::Pipeline::new(
+        Arc::new(cerag_server::bus::MemoryBus::new()),
+        Vec::new(),
+        catalog.clone(),
+        Arc::new(store),
+        Arc::new(cerag_server::pipeline::LogNotifier),
+        cerag_server::pipeline::PipelineOptions::new(mirrors),
+    )
+    .map_err(|e| e.to_string())?
+    .with_permissions(catalog.clone())
+    .with_audit(catalog))
+}
+
+/// `cerag server paths set|show|remove`: path-level rules inside a repository (SEC-025). Setting or
+/// removing rules rebuilds the repository's audience indexes at its indexed HEAD before returning.
+pub fn paths(op: &str, args: &[&str]) -> ExitCode {
+    use cerag_authz::AuthzStore;
+    let run = || -> Result<String, String> {
+        let f = Flags::parse(args, &["--rules"])?;
+        let repo_name = |f: &Flags| -> Result<cerag_connectors::RepoName, String> {
+            let [name] = f.positional.as_slice() else {
+                return Err(USAGE.into());
+            };
+            cerag_connectors::RepoName::parse(name).ok_or_else(|| format!("`{name}` is not host/owner/name"))
+        };
+        match op {
+            "show" => {
+                let catalog = catalog(&f.cfg)?;
+                let all = catalog.path_rules().map_err(|e| e.0)?;
+                let shown: Vec<_> = all
+                    .into_iter()
+                    .filter(|r| f.positional.is_empty() || f.positional.contains(&r.repo))
+                    .collect();
+                serde_json::to_string_pretty(&shown).map_err(|e| e.to_string())
+            }
+            "set" => {
+                let repo = repo_name(&f)?;
+                let file = f.one("rules").ok_or("--rules FILE is required")?;
+                let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+                let mut rules = cerag_authz::PathRules::parse(&text).map_err(|e| e.0)?;
+                rules.source = file.to_string();
+                rules.synced_at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let r = admin_pipeline(&f.cfg)?.sync_path_rules(&repo, Some(&rules))?;
+                Ok(format!(
+                    "{} rules for {}; {} audience indexes built ({} removed); files per audience {:?} of {}",
+                    rules.rules.len(),
+                    rules.repo,
+                    r.built.len(),
+                    r.removed.len(),
+                    r.built.iter().map(|a| a.files).collect::<Vec<_>>(),
+                    r.whole_files
+                ))
+            }
+            "remove" => {
+                if !f.yes {
+                    return Err(
+                        "removing path rules opens every path to every reader of the repository; pass --yes"
+                            .into(),
+                    );
+                }
+                let repo = repo_name(&f)?;
+                let r = admin_pipeline(&f.cfg)?.sync_path_rules(&repo, None)?;
+                Ok(format!(
+                    "rules removed; {} audience indexes removed",
+                    r.removed.len()
+                ))
+            }
+            _ => Err(USAGE.into()),
+        }
+    };
+    match run() {
+        Ok(out) => {
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("cerag: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 pub fn delete(what: &str, args: &[&str]) -> ExitCode {
     use cerag_authz::AuditLog;
-    use std::sync::Arc;
     let run = || -> Result<cerag_server::governance::DeletionReport, String> {
         let f = Flags::parse(args, &["--audit-export"])?;
         if !f.yes {
@@ -398,25 +501,7 @@ pub fn delete(what: &str, args: &[&str]) -> ExitCode {
                 };
                 let repo = cerag_connectors::RepoName::parse(name)
                     .ok_or_else(|| format!("`{name}` is not host/owner/name"))?;
-                let catalog = Arc::new(catalog(cfg)?);
-                let store = cfg.store(catalog.tenant_id())?;
-                let mirrors = cfg
-                    .pipeline
-                    .as_ref()
-                    .map(|p| p.mirrors.clone())
-                    .unwrap_or_else(|| std::env::temp_dir().join("cerag-no-mirrors"));
-                let pipeline = cerag_server::pipeline::Pipeline::new(
-                    Arc::new(cerag_server::bus::MemoryBus::new()),
-                    Vec::new(),
-                    catalog.clone(),
-                    Arc::new(store),
-                    Arc::new(cerag_server::pipeline::LogNotifier),
-                    cerag_server::pipeline::PipelineOptions::new(mirrors),
-                )
-                .map_err(|e| e.to_string())?
-                .with_permissions(catalog.clone())
-                .with_audit(catalog.clone());
-                pipeline.forget(&repo, &admin())
+                admin_pipeline(cfg)?.forget(&repo, &admin())
             }
             "tenant" => {
                 let out = f
@@ -553,6 +638,103 @@ pub fn break_glass(op: &str, args: &[&str]) -> ExitCode {
         Ok(m) => {
             println!("{m}");
             ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// `cerag server compliance run|verify` (SEC-074): runs the control tests against the deployment,
+/// writes the evidence bundle with the access review and anchors its digest in the audit log; or checks
+/// a bundle against its manifest and the log. `run` exits non-zero when a check fails, after writing the
+/// bundle, so a scheduler can alert on it.
+pub fn compliance(op: &str, args: &[&str]) -> ExitCode {
+    use cerag_server::compliance;
+    let run = || -> Result<(String, bool), String> {
+        let f = Flags::parse(
+            args,
+            &[
+                "--out",
+                "--controls",
+                "--test-log",
+                "--prev",
+                "--days",
+                "--max-acl-age-hours",
+                "--max-grant-hours",
+            ],
+        )?;
+        let catalog = catalog(&f.cfg)?;
+        match op {
+            "run" => {
+                let out = f.one("out").ok_or("--out DIR is required")?;
+                let read = |flag: &str| -> Result<Option<String>, String> {
+                    f.one(flag)
+                        .map(|p| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")))
+                        .transpose()
+                };
+                let hours = |flag: &str, default: u64| -> Result<u64, String> {
+                    f.one(flag)
+                        .map(|v| v.parse::<u64>().map_err(|e| format!("--{flag}: {e}")))
+                        .transpose()
+                        .map(|v| v.map_or(default, |h| h * 3600))
+                };
+                let mut opts = compliance::Options::new(cerag_authz::audit::now_ms());
+                opts.register = read("controls")?;
+                opts.test_log = read("test-log")?;
+                opts.max_acl_age_s = hours("max-acl-age-hours", opts.max_acl_age_s)?;
+                opts.max_grant_s = hours("max-grant-hours", opts.max_grant_s)?;
+                if let Some(d) = f.one("days") {
+                    opts.period_ms = d.parse::<u64>().map_err(|e| format!("--days: {e}"))? * 86_400_000;
+                }
+                let prev = f
+                    .one("prev")
+                    .map(|d| compliance::verify_bundle(Path::new(d)).map(|m| m.digest))
+                    .transpose()
+                    .map_err(|e| format!("--prev: {e}"))?;
+                let e = compliance::gather(catalog.tenant_id(), &catalog, &catalog, &catalog, &opts)?;
+                let m = compliance::write_bundle(Path::new(out), &e, prev)?;
+                compliance::record_run(&catalog, &admin(), &m)?;
+                let mut lines = vec![format!(
+                    "compliance evidence written to {out}: digest {} (recorded in the audit log)",
+                    m.digest
+                )];
+                for c in &e.checks {
+                    lines.push(format!("  {:<18} {:?}: {}", c.id, c.outcome, c.detail));
+                    for x in &c.findings {
+                        lines.push(format!("      {x}"));
+                    }
+                }
+                lines.push(format!(
+                    "access review: {} repositories, {} readers, {} break-glass grants in force",
+                    e.access.repos.len(),
+                    e.access.readers.len(),
+                    e.access.grants.len()
+                ));
+                Ok((lines.join("\n"), e.passed()))
+            }
+            "verify" => {
+                let dir = f.positional.first().ok_or_else(|| USAGE.to_string())?;
+                let m = compliance::verify_bundle(Path::new(dir))?;
+                if !compliance::anchored(&catalog, &m)? {
+                    return Err(format!(
+                        "{dir} matches its manifest, but the audit log has no record of digest {}",
+                        m.digest
+                    ));
+                }
+                Ok((
+                    format!(
+                        "{dir}: every file matches the manifest, and digest {} is recorded in the audit log",
+                        m.digest
+                    ),
+                    true,
+                ))
+            }
+            _ => Err(USAGE.into()),
+        }
+    };
+    match run() {
+        Ok((m, ok)) => {
+            println!("{m}");
+            if ok { ExitCode::SUCCESS } else { ExitCode::from(2) }
         }
         Err(e) => fail(e),
     }

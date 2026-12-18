@@ -32,7 +32,9 @@ pub use artefact::{Artefact, ArtefactKind, ArtefactQuery};
 pub use catalog::{Catalog, CatalogError, RefMove, RefState};
 pub use gc::{GcPolicy, GcReport, collect};
 pub use generation::{GenerationKind, GenerationRecord, LayerState, NewGeneration, Stats};
-pub use ingest::{BlobScan, IngestOptions, IngestReport, ingest, ingest_into, ingest_lexical_first};
+pub use ingest::{
+    BlobScan, IngestOptions, IngestReport, ingest, ingest_audience, ingest_into, ingest_lexical_first,
+};
 pub use manifest::{Change, FileMode, FileRecord, ManifestError};
 pub use overlay::{
     CommitOverlayOptions, OverlayIndex, OverlayOptions, OverlayReport, commit_overlay, overlay_ref,

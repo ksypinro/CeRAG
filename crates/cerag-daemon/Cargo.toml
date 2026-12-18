@@ -18,9 +18,12 @@ cerag-telemetry.workspace = true
 cerag-tools.workspace = true
 minisign-verify.workspace = true
 notify.workspace = true
-rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+getrandom.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [dev-dependencies]
 minisign.workspace = true
