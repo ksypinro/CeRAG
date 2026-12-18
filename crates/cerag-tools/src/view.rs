@@ -290,6 +290,9 @@ pub struct Indexed<'a> {
     pub repo: Arc<Repo>,
     /// The answering generation.
     pub generation: GenerationRecord,
+    /// The caller's path-level audience (SEC-025): the generation is that audience's index, and
+    /// anything read around it (Git history, citations, diff seeds) is held to the same paths.
+    pub gate: Option<cerag_authz::Audience>,
 }
 
 /// What a tool reads.
@@ -315,6 +318,23 @@ fn class_names(bits: u32) -> Vec<String> {
 }
 
 impl<'a> View<'a> {
+    /// Whether the caller may read `path` (always, without path-level rules). Tools that read outside
+    /// the generation (Git history, other commits) check each path with this.
+    pub fn allows(&self, path: &str) -> bool {
+        match self {
+            View::Indexed(i) => i.gate.as_ref().is_none_or(|g| g.allows(path)),
+            View::Live { .. } => true,
+        }
+    }
+
+    /// The caller's path-level audience, when the repository has path rules the caller is held to.
+    pub fn gate(&self) -> Option<&cerag_authz::Audience> {
+        match self {
+            View::Indexed(i) => i.gate.as_ref(),
+            View::Live { .. } => None,
+        }
+    }
+
     /// The repository, when there is one.
     pub fn repo(&self) -> Option<&Repo> {
         match self {

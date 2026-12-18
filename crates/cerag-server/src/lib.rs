@@ -26,6 +26,7 @@
 pub mod background;
 pub mod bus;
 pub mod cache;
+pub mod compliance;
 pub mod config;
 pub mod crypt;
 pub mod fleet;
@@ -34,6 +35,7 @@ pub mod governance;
 pub mod hybrid;
 pub mod jetstream;
 pub mod ops;
+pub mod paths;
 pub mod pg;
 pub mod pgvector;
 pub mod pipeline;

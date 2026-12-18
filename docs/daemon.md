@@ -3,8 +3,8 @@
 One `cerag` binary, one daemon per user, one shared index for every agent on the machine
 ([ADR 0016](adr/0016-local-daemon.md)).
 
-Code: `crates/cerag-daemon` (`server`, `client`, `indexer`, `governance`, `update`, `protocol`,
-`paths`), `crates/cerag-cli/src/daemon_cmd.rs`, `crates/cerag-cli/src/doctor_cmd.rs`.
+Code: `crates/cerag-daemon` (`server`, `client`, `transport`, `indexer`, `governance`, `update`,
+`protocol`, `paths`), `crates/cerag-cli/src/daemon_cmd.rs`, `crates/cerag-cli/src/doctor_cmd.rs`.
 
 ## Process model
 
@@ -37,11 +37,39 @@ shell   ── cerag search ───────┘                        │
 | `$CERAG_HOME/index/` | Segment store and catalogue |
 | `$CERAG_HOME/keys/cursor.key` | Cursor signing key, mode 0600 |
 | `$CERAG_HOME/run/daemon.sock`, `daemon.lock` | Socket (0600) and single-instance lock, in a 0700 directory |
+| `$CERAG_HOME/run/daemon.endpoint` | With the TCP transport (native Windows): address and token, owner-only |
 | `$CERAG_HOME/logs/daemon.log` | Daemon and indexer log (no repository content) |
 
 `$CERAG_HOME` defaults to `~/.cerag`. When the socket path would exceed the platform limit, the run
 directory moves to a private `cerag-<uid>-<hash>` directory under the system temporary directory, with
 the same owner and mode checks.
+
+## Native Windows (NFR-071, BP-55)
+
+On macOS and Linux, and on Windows under WSL 2, the daemon listens on a Unix socket. Native Windows
+builds use loopback TCP with a token (`crates/cerag-daemon/src/transport.rs`):
+- **Listening.** The daemon listens on `127.0.0.1` on a port the system picks.
+- **The endpoint file.** It writes the address and a fresh 256-bit token to
+  `$CERAG_HOME/run/daemon.endpoint`, replacing the file atomically.
+- **Admission.** A client sends the token as its first line within 2 seconds. The daemon compares it
+  in constant time, and closes a connection with a wrong or missing token without a reply. A
+  connection from anywhere other than loopback is closed.
+- **The access boundary** is the endpoint file. `$CERAG_HOME` defaults to `%LOCALAPPDATA%\cerag`,
+  whose access control list admits only the user, SYSTEM and administrators. Another local user can
+  reach the port but cannot read the token.
+
+`CERAG_DAEMON_TRANSPORT=tcp` selects the same transport on macOS and Linux, which is how it is tested.
+
+**Other platform differences:**
+- **Detaching.** The daemon starts in a new process group with no console window.
+- **Priority.** The indexer starts in the idle priority class.
+- **Memory, CPU and battery** come from `tasklist` and `Win32_Battery`, as `ps` and `pmset` provide
+  them on macOS. The daemon keeps the workspace's ban on unsafe code.
+- **Updates.** `cerag update` renames the running binary to `cerag.old` before moving the new one in,
+  because Windows cannot replace a running executable.
+
+**Not compiled or run on Windows.** No Windows toolchain or machine was available, so only the shared
+transport has been tested, on macOS.
 
 ## Protocol
 
@@ -92,6 +120,7 @@ The replacement is an atomic rename, and the old binary is kept.
 | Two agents' `cerag mcp` share one daemon; it outlives them; a save becomes searchable without `cerag watch` | `crates/cerag-cli/tests/daemon.rs` `agents_share_one_daemon_and_unsaved_work_becomes_searchable` |
 | Daemon results equal in-process results (search, outline, open, symbol) | `daemon_results_equal_in_process_results` |
 | Idle CPU under 1% (daemon plus indexer, 10 s window) | `an_idle_daemon_uses_under_one_percent_cpu` |
+| The TCP transport (native Windows) from the real binary: owner-only endpoint file, no socket, answers equal to in-process ones, connections with no token or a wrong one closed unanswered, endpoint removed on stop | `the_tcp_transport_serves_agents_and_refuses_connections_without_the_token`; token admission in `crates/cerag-daemon/src/transport.rs` |
 | Indexer at nice ≥ 10, daemon at normal priority; restart over the memory cap | `the_indexer_runs_at_background_priority_and_restarts_over_the_memory_cap` |
 | One daemon per home; run directory 0700, socket 0600; clean stop | `one_daemon_per_home_with_a_private_socket` |
 | `doctor` reports and gives fixes; exit code 1 on a failure | `doctor_reports_health_and_says_how_to_fix_problems` |

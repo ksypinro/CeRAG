@@ -60,6 +60,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         a.common.ref_name.as_deref(),
         a.common.require_fresh,
     )?;
+    let gated = r.view.gate().is_some();
     let commit = a
         .commit
         .map(|commit| {
@@ -119,8 +120,10 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
                 status: build.job.status.name().into(),
                 failing_step,
                 suspected_injection,
-                failure_excerpt: failure.map(|e| e.text.value),
-                failing_tests: build.failing_tests,
+                // CI ran over every path: its output and test names are withheld from a caller held
+                // to path rules (SEC-025); status and the failing step remain.
+                failure_excerpt: failure.map(|e| e.text.value).filter(|_| !gated),
+                failing_tests: if gated { Vec::new() } else { build.failing_tests },
                 failure_count: build.failure_count,
             },
             score: None,

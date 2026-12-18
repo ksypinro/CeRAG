@@ -13,13 +13,12 @@
 use crate::governance;
 use crate::paths::{Layout, ensure_private_dir};
 use crate::protocol::{Hello, Reply, Request, Status, Watched, read_frame, write_frame};
+use crate::transport::{Listener, Stream};
 use cerag_api::Api;
 use cerag_tools::cursor::CursorKey;
 use cerag_tools::{CallContext, Engine, Profile, RepoTarget};
 use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -96,13 +95,10 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
     if lock.try_lock().is_err() {
         return Err("a daemon is already running for this CERAG home".into());
     }
-    let socket = layout.socket();
-    // Under the lock, any existing socket is left over from a daemon that did not exit cleanly.
-    let _ = std::fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).map_err(|e| format!("{}: {e}", socket.display()))?;
-    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| format!("{}: {e}", socket.display()))?;
-    log(&format!("listening on {}", socket.display()));
+    // Under the lock, any existing socket or endpoint is left over from a daemon that did not exit
+    // cleanly: binding replaces it.
+    let listener = Listener::bind(&layout)?;
+    log(&format!("listening on {}", listener.describe(&layout)));
     // The flight recorder keeps recent history in memory and writes it out after an internal error.
     cerag_telemetry::recorder::global().set_error_dump_dir(Some(layout.debug_dir()));
 
@@ -130,7 +126,9 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
         let s = state.clone();
         spawn_named("housekeeping", move || housekeeping(&s));
     }
-    for conn in listener.incoming() {
+    let gate = listener.gate();
+    loop {
+        let conn = listener.accept_raw();
         if state.stopping.load(Ordering::SeqCst) {
             // `stop` is exiting the process; never return first and cut it short.
             loop {
@@ -139,9 +137,12 @@ pub fn run(opts: DaemonOptions) -> Result<(), String> {
         }
         let Ok(stream) = conn else { continue };
         let s = state.clone();
-        spawn_named("connection", move || serve_connection(&s, stream));
+        spawn_named("connection", move || {
+            if let Some(stream) = gate.admit(stream) {
+                serve_connection(&s, stream);
+            }
+        });
     }
-    Ok(())
 }
 
 /// Spawns a named thread (names show in `ps -T` and `/proc/<pid>/task/*/comm`).
@@ -155,13 +156,19 @@ fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) {
 fn supervise(state: &State, program: &Path) {
     let mut backoff = Duration::from_secs(1);
     while !state.stopping.load(Ordering::SeqCst) {
-        let child = Command::new(program)
-            .args(["daemon", "__indexer"])
+        let mut cmd = Command::new(program);
+        cmd.args(["daemon", "__indexer"])
             .env("CERAG_HOME", &state.opts.layout.home)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn();
+            .stderr(Stdio::inherit());
+        // On Unix the indexer lowers its own priority; on Windows it starts in the idle class.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(crate::governance::INDEXER_CREATION_FLAGS);
+        }
+        let child = cmd.spawn();
         let mut child = match child {
             Ok(c) => c,
             Err(e) => {
@@ -285,13 +292,13 @@ fn housekeeping(state: &State) {
 /// any moment; removing the socket afterwards could then be skipped, leaving a stale socket after a
 /// stop that clients already saw succeed.
 fn stop(state: &State) -> ! {
-    let _ = std::fs::remove_file(state.opts.layout.socket());
+    Listener::cleanup(&state.opts.layout);
     state.stopping.store(true, Ordering::SeqCst);
     state.indexer.lock().unwrap_or_else(|e| e.into_inner()).stdin = None;
     std::process::exit(0)
 }
 
-fn serve_connection(state: &State, stream: UnixStream) {
+fn serve_connection(state: &State, stream: Stream) {
     let n = state.connections.fetch_add(1, Ordering::SeqCst);
     let Ok(mut writer) = stream.try_clone() else {
         state.connections.fetch_sub(1, Ordering::SeqCst);

@@ -161,7 +161,6 @@ pub fn verify(
 /// Installs a verified binary at `dest`: writes it beside `dest`, checks it reports the signed version,
 /// keeps the old binary as `<dest>.old`, and renames the new one into place.
 pub fn install(binary: &[u8], verified: &Verified, dest: &Path) -> Result<PathBuf, UpdateError> {
-    use std::os::unix::fs::PermissionsExt;
     let err = |e: std::io::Error| UpdateError::Install(e.to_string());
     let dir = dest
         .parent()
@@ -173,7 +172,11 @@ pub fn install(binary: &[u8], verified: &Verified, dest: &Path) -> Result<PathBu
         .into_owned();
     let staged = dir.join(format!(".{name}.new"));
     std::fs::write(&staged, binary).map_err(err)?;
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(err)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(err)?;
+    }
     let out = Command::new(&staged).arg("--version").output();
     let expected = format!("cerag {}", verified.version);
     match out {
@@ -192,6 +195,13 @@ pub fn install(binary: &[u8], verified: &Verified, dest: &Path) -> Result<PathBu
     }
     let old = dir.join(format!("{name}.old"));
     if dest.exists() {
+        // Windows cannot replace a running executable, but it can rename one: move it aside first.
+        #[cfg(windows)]
+        {
+            let _ = std::fs::remove_file(&old);
+            std::fs::rename(dest, &old).map_err(err)?;
+        }
+        #[cfg(not(windows))]
         std::fs::copy(dest, &old).map_err(err)?;
     }
     std::fs::rename(&staged, dest).map_err(err)?;

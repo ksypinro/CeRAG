@@ -840,6 +840,8 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     let derived = engine
         .derived
         .get(&r.scope.repo)
+        // Generated text summarises the whole repository: never for a caller held to path rules.
+        .filter(|_| r.view.gate().is_none())
         .filter(|_| matches!(plan.class, QueryClass::Concept | QueryClass::Change))
         .filter(|_| !overridden || matches!(a.mode.as_str(), "hybrid" | "semantic"));
     let fields: Vec<&'static str> = derived

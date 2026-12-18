@@ -76,6 +76,10 @@ pub struct FleetResult {
     pub ms: u64,
     /// The trace its explanation record is kept under (NFR-043).
     pub trace_id: Option<String>,
+    /// Cold units left out by path tiering (BP-55): their paths were not in the query's scope. Pass
+    /// `under` to search them.
+    #[serde(default)]
+    pub cold: usize,
 }
 
 /// A federated reverse lookup.
@@ -154,6 +158,8 @@ pub struct Federation {
     pub deadline: Duration,
     /// Parallel calls per query.
     pub parallel: usize,
+    /// Path tiering for class XL repositories (BP-55); every unit is searched without it.
+    pub tiering: Option<Arc<super::tier::Tiering>>,
 }
 
 impl std::fmt::Debug for Federation {
@@ -206,6 +212,7 @@ impl Federation {
             quotas: None,
             deadline: Duration::from_secs(2),
             parallel: 32,
+            tiering: None,
         }
     }
 
@@ -385,15 +392,34 @@ impl Federation {
             shards,
             ms: started.elapsed().as_millis() as u64,
             trace_id: None,
+            cold: 0,
         }
     }
 
     /// A federated search (INC-043).
     pub fn search(&self, q: &FleetQuery) -> Result<FleetResult, FleetError> {
+        self.search_under(q, None)
+    }
+
+    /// A federated search over paths under `under` only (a directory prefix). With path tiering, this
+    /// is how cold paths are searched: their units are loaded on demand (BP-55).
+    pub fn search_under(&self, q: &FleetQuery, under: Option<&str>) -> Result<FleetResult, FleetError> {
         self.check_quota(q.caller.as_ref())?;
         let repos = self.repos(q.caller.as_ref(), &q.scope)?;
         let gens = heads(self.catalog.as_ref(), &repos).map_err(ce)?;
-        let units: Vec<Unit> = gens.iter().flat_map(units).collect();
+        let mut units: Vec<Unit> = Vec::new();
+        let mut cold = 0;
+        for g in &gens {
+            let all = super::shard::units(g);
+            match &self.tiering {
+                Some(t) => {
+                    let plan = t.plan(g, all, under);
+                    cold += plan.cold.len();
+                    units.extend(plan.searched);
+                }
+                None => units.extend(all),
+            }
+        }
         let mut r = self.search_units(
             q.caller.as_ref(),
             units,
@@ -401,10 +427,17 @@ impl Federation {
                 query: &q.query,
                 mode: q.mode,
                 k: q.k,
-                under: None,
+                under: under.map(String::from),
                 deadline: q.deadline.unwrap_or(self.deadline),
             },
         );
+        r.cold = cold;
+        // What queries return is what is hot.
+        if let Some(t) = &self.tiering {
+            for h in r.hits.iter().take(10) {
+                t.touch(&h.repo, &h.path);
+            }
+        }
         if r.partial {
             cerag_telemetry::recorder::count("fleet.partial", &[], 1);
         }

@@ -26,3 +26,4 @@ pub mod pressure;
 pub mod quota;
 pub mod residency;
 pub mod shard;
+pub mod tier;

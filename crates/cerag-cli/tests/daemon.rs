@@ -459,3 +459,73 @@ fn update_refuses_unverifiable_binaries() {
         "nothing was installed"
     );
 }
+
+/// The loopback TCP transport native Windows uses (BP-55), exercised here through
+/// `CERAG_DAEMON_TRANSPORT=tcp`: agents reach the daemon with the token from the owner-only endpoint
+/// file, a connection without it gets nothing, and stopping removes the endpoint.
+#[test]
+fn the_tcp_transport_serves_agents_and_refuses_connections_without_the_token() {
+    let f = setup();
+    let tcp = |args: &[&str]| -> (i32, String, String) {
+        let out = command(&f.home)
+            .env("CERAG_DAEMON_TRANSPORT", "tcp")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let repo = f.src.to_str().unwrap();
+    let (code, _, err) = tcp(&["index", repo]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = tcp(&["daemon", "start"]);
+    assert_eq!(code, 0, "{err}");
+    let run = f.home.join("run");
+    let endpoint = run.join("daemon.endpoint");
+    assert!(
+        !run.join("daemon.sock").exists(),
+        "no Unix socket with the TCP transport"
+    );
+    assert_eq!(std::fs::metadata(&endpoint).unwrap().mode() & 0o777, 0o600);
+    let text = std::fs::read_to_string(&endpoint).unwrap();
+    let (addr, token) = text.trim().split_once(' ').unwrap();
+    assert!(addr.starts_with("127.0.0.1:") && token.len() == 64, "{text}");
+    let (_, out, _) = tcp(&["daemon", "status"]);
+    assert!(out.contains("loopback TCP"), "{out}");
+    // A read command goes through the daemon and answers as in process.
+    let (c1, via, err) = tcp(&["symbol", "HttpServer", "--json", "--repo", repo]);
+    assert_eq!(c1, 0, "{err}");
+    let calls: u64 = {
+        let (_, s, _) = tcp(&["daemon", "status", "--json"]);
+        serde_json::from_str::<serde_json::Value>(&s).unwrap()["calls"]
+            .as_u64()
+            .unwrap()
+    };
+    assert!(calls >= 1, "the call went through the daemon");
+    let (_, local, _) = tcp(&["symbol", "HttpServer", "--json", "--repo", repo, "--no-daemon"]);
+    let strip = |t: &str| {
+        let mut v: serde_json::Value = serde_json::from_str(t).unwrap();
+        v["notes"] = serde_json::Value::Null;
+        v
+    };
+    assert_eq!(strip(&via), strip(&local));
+    // Without the token, or with a wrong one, the daemon closes the connection unanswered.
+    for first in [
+        "",
+        "0000000000000000000000000000000000000000000000000000000000000000\n",
+    ] {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(first.as_bytes()).unwrap();
+        s.write_all(b"{\"hello\":null}\n").unwrap();
+        let mut buf = String::new();
+        let n = BufReader::new(&s).read_line(&mut buf).unwrap_or(0);
+        assert_eq!(n, 0, "refused: got {buf:?}");
+    }
+    let (code, out, _) = tcp(&["daemon", "stop"]);
+    assert!(code == 0 && out.contains("stopped"), "{out}");
+    assert!(!endpoint.exists(), "the endpoint goes with the daemon");
+}

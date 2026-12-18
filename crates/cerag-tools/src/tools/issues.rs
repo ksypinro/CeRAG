@@ -171,7 +171,12 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         if !art.changed_files.is_empty() {
             notes.push(format!("{} changed files", art.changed_files.len()));
         }
-        for e in &art.entries {
+        // Review comments on a path the caller may not read are left out (SEC-025).
+        for e in art
+            .entries
+            .iter()
+            .filter(|e| e.path.as_deref().is_none_or(|p| r.view.allows(p)))
+        {
             items.push(item(&art, e, e.text.clone(), false, None));
         }
     } else {

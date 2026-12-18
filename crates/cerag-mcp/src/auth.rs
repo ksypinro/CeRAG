@@ -276,6 +276,7 @@ impl HttpAuth {
     pub fn context(caller: &Caller) -> cerag_tools::CallContext {
         cerag_tools::CallContext {
             scope: caller.decision.scope.clone(),
+            paths: caller.decision.paths.clone(),
             repo: caller.repo.clone(),
             ..Default::default()
         }

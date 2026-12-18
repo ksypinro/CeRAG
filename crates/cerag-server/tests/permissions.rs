@@ -461,3 +461,88 @@ fn artefact_authors_can_be_stored_as_pseudonyms() {
     assert!(a.entries.iter().all(|x| x.author.starts_with("user-")));
     assert!(!serde_json::to_string(&a).unwrap().contains("\"octo\""));
 }
+
+#[test]
+fn path_rules_build_audience_indexes_that_follow_head_and_go_with_the_rules() {
+    let e = env();
+    e.reconcile_all();
+    let app = "github.com/acme/app";
+    let audiences = |e: &Env| -> Vec<String> {
+        e.catalog
+            .refs(app)
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
+            .filter(|n| n.starts_with("audience/"))
+            .collect()
+    };
+    let rules = cerag_authz::PathRules {
+        repo: app.into(),
+        rules: vec![cerag_authz::PathRule {
+            path: "secret/".into(),
+            readers: ["octo".to_string()].into(),
+        }],
+        source: "rules.json".into(),
+        synced_at: 1,
+    };
+    // Reconciliation indexed HEAD: the audience index is built at once.
+    let first = e
+        .pipeline
+        .sync_path_rules(&name("acme/app"), Some(&rules))
+        .unwrap();
+    assert_eq!(first.built.len(), 1, "{first:?}");
+    let push = |n: &str, path: &str| {
+        let work = e.dir.path().join("work-acme-app");
+        let before = fakehost::git(&work, &["rev-parse", "HEAD"]);
+        write(&work, path, &format!("def f_{n}():\n    return {n}\n"));
+        fakehost::git(&work, &["add", "-A"]);
+        fakehost::git(&work, &["commit", "-q", "-m", n]);
+        fakehost::git(&work, &["push", "-q", "origin", "main"]);
+        let after = fakehost::git(&work, &["rev-parse", "HEAD"]);
+        e.deliver(
+            "push",
+            &format!("p-{n}"),
+            &push_payload("acme", "app", "main", &before, &after),
+        );
+        e.drain();
+        after
+    };
+    let head = push("1", "secret/key.py");
+    let refs = audiences(&e);
+    // Everyone but octo (dev through the team; nobody listed) shares one audience; octo reads all.
+    assert_eq!(refs.len(), 1, "{refs:?}");
+    let state = e.catalog.resolve(app, &refs[0]).unwrap().unwrap();
+    let g = e.catalog.generation(&state.generation).unwrap().unwrap();
+    assert_eq!(g.commit, head, "built at the indexed HEAD");
+    let whole = e
+        .catalog
+        .generation(&e.catalog.resolve(app, "HEAD").unwrap().unwrap().generation)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        g.stats.files + 1,
+        whole.stats.files,
+        "the audience lacks secret/key.py"
+    );
+    // The next push moves the audience index with HEAD.
+    let head = push("2", "src/b.py");
+    let state = e.catalog.resolve(app, &refs[0]).unwrap().unwrap();
+    assert_eq!(
+        e.catalog.generation(&state.generation).unwrap().unwrap().commit,
+        head
+    );
+    // Removing the rules removes the audience indexes, and the change is audited (metadata only).
+    let r = e.pipeline.sync_path_rules(&name("acme/app"), None).unwrap();
+    assert_eq!(r.removed, refs);
+    assert!(audiences(&e).is_empty());
+    let audit = cerag_authz::AuditLog::read(e.audit.as_ref(), 0, usize::MAX).unwrap();
+    let rec: Vec<_> = audit
+        .iter()
+        .filter(|r| r.event.action == "acl.path_rules")
+        .collect();
+    assert_eq!(rec.len(), 2);
+    assert!(
+        !serde_json::to_string(&rec).unwrap().contains("secret/"),
+        "no paths in the audit log"
+    );
+}

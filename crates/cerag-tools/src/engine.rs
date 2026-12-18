@@ -85,6 +85,9 @@ pub struct CallContext {
     pub trace_id: Option<String>,
     /// The repositories the caller may read (SEC-022). `All` in local mode.
     pub scope: ReadScope,
+    /// Path-level audiences inside readable repositories (SEC-025): a repository listed here is
+    /// served from its audience's index, never from the whole repository's.
+    pub paths: cerag_authz::PathScope,
     /// The repository the connection selected (`/mcp?repo=…`), used when a call names none. Most
     /// tools take no `repo` argument, to keep the core profile small.
     pub repo: Option<String>,
@@ -145,6 +148,8 @@ pub struct Engine {
     shards: crate::view::ShardCache,
     graphs: crate::view::GraphCache,
     cochange: Mutex<Vec<(String, Arc<cerag_history::CoChange>)>>,
+    /// Whether an audience may see a commit, by (audience key, commit) (SEC-025).
+    visible_commits: Mutex<std::collections::HashMap<(String, String), bool>>,
     diffs: Mutex<Vec<(String, Arc<Vec<crate::envelope::Item>>)>>,
 }
 
@@ -270,6 +275,7 @@ impl Engine {
             shards: Default::default(),
             graphs: Default::default(),
             cochange: Mutex::new(Vec::new()),
+            visible_commits: Mutex::new(std::collections::HashMap::new()),
             diffs: Mutex::new(Vec::new()),
         };
         // `CERAG_DERIVED=descriptions[,summaries]` turns on generated retrieval fields (BP-53) and loads
@@ -350,6 +356,37 @@ impl Engine {
                     )
                 }),
         }
+    }
+
+    /// Whether a caller held to `gate` may see `commit` at all (SEC-025): only when every path it changed
+    /// (renames' old paths included) is readable. Merge commits list no paths and are withheld, as is
+    /// any commit Git cannot describe: its message could name or quote what the caller may not read.
+    pub fn commit_visible(&self, repo: &Repo, gate: &cerag_authz::Audience, commit: &str) -> bool {
+        let key = (gate.key.clone(), commit.to_string());
+        if let Some(v) = self
+            .visible_commits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
+            return *v;
+        }
+        let v = match repo.changes(commit, None, 1) {
+            Ok(c) => c.first().is_some_and(|c| {
+                c.id == commit
+                    && c.parents.len() <= 1
+                    && c.files
+                        .iter()
+                        .all(|f| gate.allows(&f.path) && f.old_path.as_deref().is_none_or(|p| gate.allows(p)))
+            }),
+            Err(_) => false,
+        };
+        let mut m = self.visible_commits.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 200_000 {
+            m.clear();
+        }
+        m.insert(key, v);
+        v
     }
 
     /// Co-change mined from the newest [`COCHANGE_COMMITS`] commits up to `commit`. Kept for the two
@@ -436,6 +473,24 @@ impl Engine {
         require_fresh: bool,
     ) -> Result<Resolved<'_>, ToolError> {
         let target = self.target(ctx, repo)?;
+        // Path-level permissions (SEC-025): the caller's audience index at HEAD, or nothing. Never a
+        // live scan, an overlay or another ref: those are built from every path.
+        let gate = ctx.paths.get(&target.name).cloned();
+        if gate.is_some() {
+            if ref_name.is_some_and(|r| !r.is_empty() && r != "HEAD") {
+                return Err(ToolError::param(
+                    "ref",
+                    "only HEAD is served in this repository; omit `ref`",
+                    &["HEAD"],
+                ));
+            }
+            if self.live_only {
+                return Err(ToolError::new(
+                    ErrorCode::Unavailable,
+                    "this repository is not indexed for the paths you may read",
+                ));
+            }
+        }
         let git = self.git(&target.root);
         let head = self.head(&target.root, git.as_deref());
         if self.live_only {
@@ -447,6 +502,15 @@ impl Engine {
                 .resolve(&target.name, r)
                 .map_err(ToolError::internal)
         };
+        if let Some(a) = &gate {
+            let Some(state) = resolve(&a.ref_name())? else {
+                return Err(ToolError::new(
+                    ErrorCode::Unavailable,
+                    "the index of the paths you may read in this repository is not built yet; try again shortly",
+                ));
+            };
+            return self.indexed(target, git, head, state, Some(a.clone()), require_fresh);
+        }
         let state = match ref_name {
             Some(r) if !r.is_empty() => Some(resolve(r)?.ok_or_else(|| {
                 ToolError::param(
@@ -463,6 +527,19 @@ impl Engine {
         let Some(state) = state else {
             return self.live(target, git, head);
         };
+        self.indexed(target, git, head, state, None, require_fresh)
+    }
+
+    /// Serves the generation at `state`, held to `gate` when the caller has path-level rules.
+    fn indexed(
+        &self,
+        target: &RepoTarget,
+        git: Option<Arc<Repo>>,
+        head: Option<String>,
+        state: cerag_catalog::RefState,
+        gate: Option<cerag_authz::Audience>,
+        require_fresh: bool,
+    ) -> Result<Resolved<'_>, ToolError> {
         let g = self
             .index
             .catalog
@@ -487,6 +564,11 @@ impl Engine {
                 "warning: the index is stale, behind HEAD by {} commits; run `cerag index` or `cerag watch`",
                 lag_commits.unwrap_or(0)
             )),
+        }
+        if gate.is_some() {
+            notes.push(
+                "answered from the index of the paths you may read in this repository; history, issues and CI data are held to them too".into(),
+            );
         }
         let overlay = g.kind == GenerationKind::Overlay;
         if overlay {
@@ -530,6 +612,7 @@ impl Engine {
                 graphs: &self.graphs,
                 repo: git,
                 generation: g,
+                gate,
             })),
             scope,
             notes,

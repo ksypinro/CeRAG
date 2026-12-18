@@ -112,6 +112,10 @@ Commands:
                  Delete everything derived from a repository or a tenant, with a report
   server break-glass grant|list|revoke --config FILE ...
                  Time-limited, audited operator access to repository content
+  server paths set|show|remove [NAME] --config FILE ...
+                 Path-level permissions inside a repository, served from per-audience indexes
+  server compliance run|verify --config FILE ...
+                 Control tests and an access review, written as an evidence bundle
   server keys status|rotate|reencrypt --config FILE
   server keys rewrap --config FILE --to KMS_KEY_REF
                  Show, rotate and retire a tenant's data keys; re-wrap them under a new KEK
@@ -353,6 +357,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["server", "fleet", rest @ ..] => fleet_cmd::fleet(rest),
         ["server", "delete", what, rest @ ..] => server_cmd::delete(what, rest),
         ["server", "break-glass", op, rest @ ..] => server_cmd::break_glass(op, rest),
+        ["server", "paths", op, rest @ ..] => server_cmd::paths(op, rest),
+        ["server", "compliance", op, rest @ ..] => server_cmd::compliance(op, rest),
         ["mcp", "--http", rest @ ..] => tools_cmd::mcp_http(rest),
         ["explain", "file", rest @ ..] => explain_cmd::explain(rest),
         ["explain", op @ ("edge" | "rank" | "absent"), rest @ ..] => tools_cmd::explain(op, rest),

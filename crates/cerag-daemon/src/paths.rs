@@ -11,14 +11,22 @@
 //! agent. When `run/daemon.sock` would exceed the platform's socket path limit, a private directory
 //! under the system temporary directory is used instead, checked for ownership and mode.
 
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// `$CERAG_HOME`, default `~/.cerag`.
+/// `$CERAG_HOME`; by default `~/.cerag`, and on Windows `%LOCALAPPDATA%\cerag` (a directory only its
+/// user, SYSTEM and administrators can open).
 pub fn home() -> PathBuf {
-    std::env::var_os("CERAG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cerag")))
+    if let Some(h) = std::env::var_os("CERAG_HOME") {
+        return PathBuf::from(h);
+    }
+    if cfg!(windows)
+        && let Some(d) = std::env::var_os("LOCALAPPDATA")
+    {
+        return Path::new(&d).join("cerag");
+    }
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|h| Path::new(&h).join(".cerag"))
         .unwrap_or_else(|| PathBuf::from(".cerag"))
 }
 
@@ -76,16 +84,21 @@ impl Layout {
             return preferred;
         }
         let h = blake3::hash(self.home.as_os_str().as_encoded_bytes()).to_hex();
-        std::env::temp_dir().join(format!(
-            "cerag-{}-{}",
-            rustix::process::getuid().as_raw(),
-            &h[..12]
-        ))
+        #[cfg(unix)]
+        let user = rustix::process::getuid().as_raw().to_string();
+        #[cfg(not(unix))]
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        std::env::temp_dir().join(format!("cerag-{user}-{}", &h[..12]))
     }
 
     /// The daemon socket.
     pub fn socket(&self) -> PathBuf {
         self.run_dir().join("daemon.sock")
+    }
+
+    /// The TCP transport's address and token (owner-only; see [`crate::transport`]).
+    pub fn endpoint(&self) -> PathBuf {
+        self.run_dir().join("daemon.endpoint")
     }
 
     /// The single-instance lock.
@@ -95,8 +108,11 @@ impl Layout {
 }
 
 /// Creates the run directory with mode 0700, or checks an existing one: it must be a directory owned by
-/// this user that no one else can read or write.
+/// this user that no one else can read or write. On Windows the directory inherits the access control
+/// list of the user's profile directory, which admits only that user, SYSTEM and administrators.
+#[cfg(unix)]
 pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match std::fs::symlink_metadata(dir) {
         Err(_) => {
             std::fs::DirBuilder::new()
@@ -123,6 +139,16 @@ pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// See the Unix version: here the profile's access control list is the boundary.
+#[cfg(not(unix))]
+pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(dir) {
+        Err(_) => std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display())),
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(()),
+        Ok(_) => Err(format!("{} is not a directory", dir.display())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,8 +165,10 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_dir_is_created_owner_only_and_tightened() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let t = tempfile::tempdir().unwrap();
         let d = t.path().join("run");
         ensure_private_dir(&d).unwrap();

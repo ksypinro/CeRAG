@@ -87,7 +87,7 @@ Ranked by risk (likelihood × impact). Likelihood and impact are 1 (low) to 3 (h
 |---|---|---|---|---|---|---|
 | 1 | AC-01 | Instructions hidden in a comment, README or issue make an agent run commands that read credentials and send them out | B2, B3, B4 | 3 | 3 | C-01, C-02, C-10, C-11, C-12, C-20 |
 | 2 | AC-02 | A malicious test or build script exfiltrates secrets or credentials during verification or an agent run | B4 | 3 | 3 | C-10, C-11, C-12, C-13 |
-| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38, C-39 |
+| 3 | AC-03 | A shared index returns code from a repository the user cannot read | B6 | 2 | 3 | C-30, C-31, C-32, C-36, C-37, C-38, C-39, C-61, C-62 |
 | 4 | AC-04 | A poisoned `AGENTS.md` or rules file in a pull request rewrites the agent's instructions | B2 | 3 | 2 | C-03, C-04 |
 | 5 | AC-05 | An agent adds a hallucinated or typosquatted package that an attacker registered | B4, B5 | 3 | 3 | C-14, C-41, C-58, C-60 |
 | 6 | AC-06 | An agent weakens or deletes tests to make a change pass, and the change is merged | B5 | 3 | 2 | C-40, C-42, C-59 |

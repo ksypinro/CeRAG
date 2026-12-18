@@ -13,6 +13,7 @@
 
 use crate::acl::AuthzStore;
 use crate::identity::{Identity, Kind};
+use crate::paths::Audience;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,6 +67,10 @@ pub trait LiveCheck: Send + Sync {
     fn can_read(&self, repo: &str, logins: &BTreeMap<String, String>) -> Result<bool, String>;
 }
 
+/// The path-level audience of each readable repository that has path rules (SEC-025), by catalogue
+/// name. A repository absent from it is read whole.
+pub type PathScope = Arc<BTreeMap<String, Audience>>;
+
 /// A resolved scope, and the break-glass grant it rests on, if any (to be audited).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decision {
@@ -73,12 +78,15 @@ pub struct Decision {
     pub scope: ReadScope,
     /// The grant that opened it: operator access to content (SEC-027).
     pub break_glass: Option<String>,
+    /// Path-level audiences inside readable repositories (SEC-025).
+    pub paths: PathScope,
 }
 
 struct Entry {
     at: Instant,
     epoch: u64,
     repos: Arc<BTreeSet<String>>,
+    paths: PathScope,
 }
 
 /// Computes read scopes from mirrored permissions.
@@ -152,6 +160,7 @@ impl Resolver {
                 Decision {
                     scope: ReadScope::none(),
                     break_glass: None,
+                    paths: PathScope::default(),
                 }
             }
         }
@@ -159,10 +168,16 @@ impl Resolver {
 
     fn try_decide(&self, id: &Identity) -> Result<Decision, String> {
         match id.kind {
-            Kind::Service => Ok(Decision {
-                scope: ReadScope::only(id.service_repos.iter().cloned()),
-                break_glass: None,
-            }),
+            Kind::Service => {
+                // A service has no login on the host: it reads only rules open to every reader.
+                let repos: BTreeSet<String> = id.service_repos.iter().cloned().collect();
+                let paths = self.audiences(&repos, &BTreeMap::new())?;
+                Ok(Decision {
+                    scope: ReadScope::only(repos),
+                    break_glass: None,
+                    paths,
+                })
+            }
             Kind::Operator => {
                 let key = id.key();
                 let grants = self.store.grants((self.now)()).map_err(|e| e.0)?;
@@ -170,6 +185,7 @@ impl Resolver {
                     return Ok(Decision {
                         scope: ReadScope::none(),
                         break_glass: None,
+                        paths: PathScope::default(),
                     });
                 };
                 let scope = if g.repos.is_empty() {
@@ -177,23 +193,50 @@ impl Resolver {
                 } else {
                     ReadScope::only(g.repos.iter().cloned())
                 };
+                // Break-glass reads whole repositories: every use is audited and alerted.
                 Ok(Decision {
                     scope,
                     break_glass: Some(g.id),
+                    paths: PathScope::default(),
                 })
             }
             Kind::User => {
-                let repos = self.mirrored_for(id)?;
+                let (repos, paths) = self.mirrored_for(id)?;
                 let repos = self.apply_live(id, repos);
                 Ok(Decision {
                     scope: ReadScope::Only(repos),
                     break_glass: None,
+                    paths,
                 })
             }
         }
     }
 
-    fn mirrored_for(&self, id: &Identity) -> Result<Arc<BTreeSet<String>>, String> {
+    /// The audience in each of `repos` that has path rules, for a caller with these host logins.
+    fn audiences(
+        &self,
+        repos: &BTreeSet<String>,
+        logins: &BTreeMap<String, String>,
+    ) -> Result<PathScope, String> {
+        let mut out = BTreeMap::new();
+        for rules in self.store.path_rules().map_err(|e| e.0)? {
+            if !repos.contains(&rules.repo) {
+                continue;
+            }
+            // The login on the repository's own host; a repository not mirrored has no readers anyway.
+            let host = match self.store.access(&rules.repo).map_err(|e| e.0)? {
+                Some(a) => a.host,
+                None => rules.repo.split('/').next().unwrap_or_default().to_string(),
+            };
+            let rules = Arc::new(rules);
+            if let Some(a) = rules.audience(logins.get(&host).map(String::as_str)) {
+                out.insert(rules.repo.clone(), a);
+            }
+        }
+        Ok(Arc::new(out))
+    }
+
+    fn mirrored_for(&self, id: &Identity) -> Result<(Arc<BTreeSet<String>>, PathScope), String> {
         let epoch = self.store.epoch().map_err(|e| e.0)?;
         let key = id.key();
         {
@@ -202,10 +245,11 @@ impl Resolver {
                 && e.epoch == epoch
                 && e.at.elapsed() < self.ttl
             {
-                return Ok(e.repos.clone());
+                return Ok((e.repos.clone(), e.paths.clone()));
             }
         }
         let repos = Arc::new(self.store.readable(&id.logins).map_err(|e| e.0)?);
+        let paths = self.audiences(&repos, &id.logins)?;
         let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if c.len() > 100_000 {
             c.clear();
@@ -216,9 +260,10 @@ impl Resolver {
                 at: Instant::now(),
                 epoch,
                 repos: repos.clone(),
+                paths: paths.clone(),
             },
         );
-        Ok(repos)
+        Ok((repos, paths))
     }
 
     fn apply_live(&self, id: &Identity, repos: Arc<BTreeSet<String>>) -> Arc<BTreeSet<String>> {
@@ -368,6 +413,43 @@ mod tests {
             "fail closed"
         );
         assert!(r.decide(&user("octo")).scope.allows("github.com/acme/plain"));
+    }
+
+    #[test]
+    fn path_rules_give_each_caller_an_audience_and_changes_apply_at_once() {
+        let store = Arc::new(MemoryStore::default());
+        put(&store, "github.com/acme/mono", &["octo", "lead"]);
+        put(&store, "github.com/acme/plain", &["octo"]);
+        let r = Resolver::new(store.clone(), Duration::from_secs(3600));
+        assert!(
+            r.decide(&user("octo")).paths.is_empty(),
+            "no rules: whole repositories"
+        );
+        store
+            .put_path_rules(&crate::paths::PathRules {
+                repo: "github.com/acme/mono".into(),
+                rules: vec![crate::paths::PathRule {
+                    path: "secret/".into(),
+                    readers: ["lead".to_string()].into(),
+                }],
+                source: "test".into(),
+                synced_at: 0,
+            })
+            .unwrap();
+        let octo = r.decide(&user("octo"));
+        let a = &octo.paths["github.com/acme/mono"];
+        assert!(!a.allows("secret/k.py") && a.allows("src/k.py"));
+        assert!(!octo.paths.contains_key("github.com/acme/plain"));
+        assert!(
+            r.decide(&user("lead")).paths.is_empty(),
+            "lead reads every rule: the repository's own index"
+        );
+        let mut svc = user("ci");
+        svc.kind = Kind::Service;
+        svc.service_repos = vec!["github.com/acme/mono".into()];
+        assert!(!r.decide(&svc).paths["github.com/acme/mono"].allows("secret/k.py"));
+        assert!(store.remove_path_rules("github.com/acme/mono").unwrap());
+        assert!(r.decide(&user("octo")).paths.is_empty(), "epoch moved");
     }
 
     #[test]

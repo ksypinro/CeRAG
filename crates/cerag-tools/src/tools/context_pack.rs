@@ -637,7 +637,8 @@ fn run_with(
     }
     // Memory notes (CTX-073): reviewed notes whose evidence is unchanged, as labelled data, when the
     // layer is on. They are never instructions.
-    if engine.layers.memory_notes {
+    // Notes are written over the whole repository: never for a caller held to path rules (SEC-025).
+    if engine.layers.memory_notes && r.view.gate().is_none() {
         for n in crate::notes::Notes::for_repo(&engine.notes_home, &r.scope.repo).active(engine, ctx) {
             results.push(Item {
                 citation: format!("note:{}", n.id),
