@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CeRAG architecture explorer</title>
+<meta name="claude:search" content="An interactive explorer of the CeRAG software architecture that combines nine design chapters into one page. A live system map animates how indexing, webhook ingest, agent requests, managed changes and fleet queries move through the components, and every design diagram plays its flow step by step. Select a component to see its code flow, diagrams, pseudocode, crates and source files. Also called an architecture guide or system design walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+--bg:light-dark(#ffffff,#191115);
+--ink:light-dark(#2b1a21,#f3ece9);
+--mute:light-dark(#6a5560,#bcaab2);
+--mint:light-dark(#e9fae3,#1c241e);
+--sage:light-dark(#dee8d5,#29322a);
+--sand:light-dark(#d5c7bc,#4a3e37);
+--mauve:#ac92a6;
+--rose:#bd8b9c;
+--plum:light-dark(#684551,#2e1d25);
+--acc:light-dark(#684551,#e8b9c9);
+--line:light-dark(#e2d8d0,#3d3036);
+--wire:light-dark(#b3a099,#76626b);
+--nfill:light-dark(#ffffff,#251a20);
+--dfill:light-dark(#f4eee8,#382b2c);
+--hot:light-dark(#f8e7ee,#55303f);
+--band:var(--bg)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+a{color:var(--acc);text-underline-offset:2px}
+code{font:.86em var(--mono);overflow-wrap:anywhere;background:color-mix(in oklab,var(--sand) 38%,transparent);padding:.06em .32em;border-radius:4px}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px);background:var(--band)}
+.in{max-width:1240px;margin:0 auto}
+
+header.top{display:flex;align-items:center;gap:18px;padding:8px max(5vw,16px);background:var(--plum);color:#fff;border-bottom:1px solid rgba(255,255,255,.1)}
+header.top b{flex:none;white-space:nowrap;font-size:17px}
+header nav{display:flex;gap:2px;scrollbar-width:none}
+header nav a{color:#f1e4ea;text-decoration:none;padding:10px;border-radius:8px;font-size:14.5px;white-space:nowrap}
+header nav a:hover,header nav a:focus-visible{background:rgba(255,255,255,.13)}
+@media(min-width:900px){header.top{position:sticky;top:0;z-index:20}}
+
+.hero{--band:var(--plum);color:#fbf5f8;padding-top:clamp(24px,3vw,44px)}
+.hero h1{font-size:clamp(32px,4.4vw,52px);line-height:1.05;margin:0 0 12px;font-weight:700;max-width:22ch}
+.hero .lead{max-width:70ch;color:#eadbe2;margin:0}
+.facts{display:flex;flex-wrap:wrap;gap:10px 30px;margin:20px 0 0;padding:0;list-style:none;color:#dfe9d8;font-size:15px}
+.facts b{display:block;font-size:26px;line-height:1.1;color:#fff}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;margin-top:26px;align-items:start}
+@media(max-width:1020px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+.map{overflow-x:auto;border-radius:16px;background:rgba(0,0,0,.12)}
+.map svg{display:block;width:100%;min-width:780px;height:auto}
+.hint{margin:10px 0 0;color:#e6d6dd;font-size:15px}
+.player{background:rgba(255,255,255,.07);border-radius:16px;padding:16px}
+.player h2{font-size:18px;margin:0 0 10px}
+.flows{display:flex;flex-wrap:wrap;gap:6px}
+.flows button{min-height:40px;padding:6px 13px;border-radius:99px;border:1px solid rgba(255,255,255,.32);background:transparent;color:#fff;cursor:pointer;font-size:14.5px}
+.flows button[aria-pressed=true]{background:#e9fae3;color:#2b1a21;border-color:#e9fae3;font-weight:600}
+.ctl{display:flex;gap:6px;margin:12px 0 8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:0 13px;border-radius:10px;border:1px solid currentColor;background:transparent;cursor:pointer;font-weight:600;font-size:14px}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.hero .btn{color:#fff;border-color:rgba(255,255,255,.45)}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps li{position:relative;padding:8px 10px 8px 40px;border-radius:9px;cursor:pointer;color:#dccbd3;font-size:14.5px;line-height:1.42}
+ol.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:9px;top:8px;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:12px;display:grid;place-items:center}
+ol.steps li.past{color:#fff}
+ol.steps li.cur{background:#e9fae3;color:#2b1a21}
+ol.steps li.cur::before{background:#684551}
+ol.steps code{background:rgba(255,255,255,.14)}
+ol.steps li.cur code{background:#d5c7bc}
+
+.m .grp rect{fill:rgba(255,255,255,.045);stroke:rgba(255,255,255,.16)}
+.m .grp text{fill:#e9fae3;font:600 13px var(--sans)}
+.m .e path{fill:none;stroke:rgba(255,255,255,.2);stroke-width:1.3;marker-end:url(#mh)}
+.m .e.done path{stroke:#dcaebe;stroke-width:1.8;marker-end:url(#mhd)}
+.m .e.rel path{stroke:#e9fae3;stroke-width:2;marker-end:url(#mho)}
+.m .e.on path{stroke:#fff;stroke-width:2.6;marker-end:url(#mho)}
+.m .n{cursor:pointer}
+.m .n rect{stroke:transparent;stroke-width:2.5}
+.m .n text{fill:#2b1a21;font:600 12.5px var(--sans);pointer-events:none}
+.m .n:hover rect,.m .n:focus-visible rect{stroke:#fff}
+.m .n:focus-visible{outline:none}
+.m .n.hit rect{stroke:#fff;stroke-width:3.5}
+.m.busy .n:not(.hit) rect{opacity:.78}
+.m .pk{fill:#fff;stroke:#bd8b9c;stroke-width:3.5}
+
+.ch{--band:var(--bg)}
+.ch.alt{--band:var(--mint)}
+.ch h2{font-size:clamp(30px,3.6vw,46px);line-height:1.05;margin:0 0 6px}
+.ch .sub{color:var(--mute);margin:0 0 8px}
+.sec{margin-top:40px;padding-top:28px;border-top:1px solid var(--line)}
+.sh{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.sec h3{font-size:clamp(22px,2.4vw,28px);line-height:1.15;margin:0 0 8px}
+.sec h4{font-size:19px;line-height:1.25;margin:26px 0 6px}
+.sec h5{font-size:16.5px;line-height:1.3;margin:0}
+.sec p,.ch>.in>p{max-width:72ch}
+.chip{display:inline-flex;align-items:center;min-height:40px;padding:4px 14px;border-radius:99px;border:1px solid var(--acc);background:transparent;color:var(--acc);cursor:pointer;font-weight:600;font-size:14px}
+.chip:hover{background:var(--acc);color:var(--band)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:12px 0}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--sand)}
+td.r,th.r{text-align:right}
+
+figure.dg{margin:18px 0 26px}
+.fh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin-bottom:6px}
+.fh>div:first-child{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kind{font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--sage);color:var(--ink)}
+.kind.seq{background:var(--sand)}.kind.st{background:color-mix(in oklab,var(--mauve) 45%,var(--band))}.kind.er{background:color-mix(in oklab,var(--rose) 40%,var(--band))}
+.fc{display:flex;gap:6px}
+.fc .btn{min-height:40px;min-width:40px;padding:0 11px;border-color:var(--wire);color:var(--ink);font-size:13.5px}
+.cv{overflow-x:auto;padding:4px 0}
+.cv svg{display:block;margin:0 auto;height:auto}
+figcaption{min-height:3em;font-size:15px;color:var(--mute);border-left:3px solid var(--rose);padding:3px 12px;margin-top:4px}
+figcaption b{color:var(--ink)}
+
+.dg .n rect,.dg .n path{fill:var(--nfill);stroke:var(--mauve);stroke-width:1.3}
+.dg .n.d path{fill:var(--dfill);stroke:var(--wire)}
+.dg .n.e rect{fill:var(--sage);stroke:var(--wire)}
+.dg .n text{fill:var(--ink);font:500 12.5px var(--sans)}
+.dg .n{cursor:pointer}
+.dg .n.hit rect,.dg .n.hit path{fill:var(--hot);stroke:var(--rose);stroke-width:2.2}
+.dg .n.sel rect,.dg .n.sel path{stroke:var(--acc);stroke-width:2.6}
+.dg .e path{fill:none;stroke:var(--wire);stroke-width:1.4;marker-end:url(#ah)}
+.dg .e.bi path{marker-start:url(#ah)}
+.dg .e.back path{stroke-dasharray:5 4}
+.dg .e.done path{stroke:var(--mauve);marker-end:url(#ahd)}
+.dg .e.on path,.dg .e.rel path{stroke:var(--acc);stroke-width:2.4;marker-end:url(#aho)}
+.dg .el rect{fill:var(--band);opacity:.92}
+.dg .el text{fill:var(--mute);font:500 11.5px var(--sans)}
+.dg .e.on .el text,.dg .e.rel .el text{fill:var(--acc);font-weight:600}
+.dg .grp rect{fill:color-mix(in oklab,var(--sage) 45%,transparent);stroke:var(--line)}
+.dg .grp text{fill:var(--mute);font:600 13px var(--sans)}
+.dg .pk{fill:var(--acc);stroke:var(--band);stroke-width:2.5}
+.dg .pt rect{fill:var(--plum)}
+.dg .pt text{fill:#fbf3f6;font:600 12.5px var(--sans)}
+.dg .pt{cursor:pointer}
+.dg .pt.sel rect{fill:var(--rose)}
+.dg .ll{stroke:var(--wire);stroke-dasharray:3 5}
+.dg .msg path{fill:none;stroke:var(--wire);stroke-width:1.4;marker-end:url(#ah)}
+.dg .msg.r path{stroke-dasharray:6 4}
+.dg .msg text{fill:var(--ink);font:500 12px var(--sans)}
+.dg .msg.done path{stroke:var(--mauve);marker-end:url(#ahd)}
+.dg .msg.done text{fill:var(--mute)}
+.dg .msg.on path,.dg .msg.rel path{stroke:var(--acc);stroke-width:2.4;marker-end:url(#aho)}
+.dg .msg.on text,.dg .msg.rel text{fill:var(--acc);font-weight:600}
+.dg .fr rect.box{fill:none;stroke:var(--wire);stroke-dasharray:2 3}
+.dg .fr rect.tab{fill:color-mix(in oklab,var(--sand) 55%,var(--band))}
+.dg .fr text{fill:var(--mute);font:500 11.5px var(--sans)}
+.dg .fr text b,.dg .fr .k{font-weight:700;fill:var(--ink)}
+.dg .fr line{stroke:var(--wire);stroke-dasharray:4 4}
+.hero-ref{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin:16px 0 22px;padding:18px 20px;border-radius:14px;background:var(--plum);color:#fbf3f6}
+.hero-ref p{margin:0;max-width:60ch}
+
+.code{position:relative;margin:14px 0}
+.code pre{margin:0;background:var(--plum);color:#efe2e8;padding:16px 18px;padding-right:86px;border-radius:12px;font:13.5px/1.62 var(--mono)}
+.code pre code{background:none;padding:0;font:inherit;overflow-wrap:normal}
+.code .kw{color:#cfe8c4;font-weight:500}.code .fn{color:#f2c5d4}
+.copy{position:absolute;top:8px;right:8px;min-height:40px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;cursor:pointer;font-size:13px;font-weight:600}
+.src{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0;font-size:14px}
+.src>span{color:var(--mute);margin-right:4px}
+.src a{font:12.5px var(--mono);padding:5px 9px;border-radius:7px;background:color-mix(in oklab,var(--sage) 75%,transparent);text-decoration:none;color:var(--ink)}
+.src a:hover{background:var(--sand)}
+
+.dw{position:fixed;inset:0;z-index:60;display:none}
+.dw.open{display:block}
+.veil{position:absolute;inset:0;background:rgba(36,18,26,.5)}
+.panel{--band:var(--bg);position:absolute;top:0;right:0;bottom:0;width:min(900px,100%);background:var(--bg);overflow-y:auto;overscroll-behavior:contain;box-shadow:-24px 0 48px rgba(0,0,0,.25)}
+.ph{position:sticky;top:0;z-index:2;background:var(--plum);color:#fff;padding:16px 20px 18px;display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+.ph h2{font-size:clamp(24px,3vw,34px);line-height:1.08;margin:4px 0 0}
+.ph .g{font-size:14px;color:#e2cfd8}
+.ph .btn{color:#fff;border-color:rgba(255,255,255,.4)}
+.pb{padding:18px 20px 40px}
+.pb .lead{font-size:17px;max-width:68ch}
+.pb h3{font-size:22px;line-height:1.2;margin:30px 0 6px;padding-top:20px;border-top:1px solid var(--line)}
+.conn{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
+.conn div>span{display:block;font-size:14px;color:var(--mute);margin-bottom:6px}
+.conn .chip{margin:0 6px 6px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.tabs button{min-height:40px;padding:5px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:14px;text-align:left}
+.tabs button[aria-selected=true]{background:var(--plum);color:#fff;border-color:var(--plum)}
+.bars{display:grid;gap:8px;margin:12px 0}
+.bar{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr);gap:12px;align-items:center;font-size:14.5px}
+.bar i{display:block;height:12px;border-radius:6px;background:var(--rose)}
+.bar span{color:var(--mute)}
+.flist{font-size:14.5px}
+.flist td:first-child{white-space:nowrap}
+.more{margin-top:6px}
+
+.cr-groups{display:grid;gap:18px;margin-top:20px}
+.cr-row h4{margin:0 0 8px;font-size:15px;color:var(--mute);font-weight:600}
+.cr-row div{display:flex;flex-wrap:wrap;gap:8px}
+.cr{position:relative;display:grid;text-align:left;gap:2px;width:178px;min-height:64px;padding:9px 12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer;overflow:hidden}
+.cr b{font-size:14.5px}
+.cr span{font-size:12.5px;color:var(--mute)}
+.cr i{position:absolute;left:0;bottom:0;height:5px;background:var(--mauve)}
+.cr.sel{border-color:var(--plum);background:var(--plum);color:#fff}.cr.sel span{color:#eadbe2}
+.cr.dep{border-color:#6f8f62;background:var(--sage)}
+.cr.rdep{border-color:var(--rose);background:var(--hot)}
+.crk{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--mute);margin-top:14px}
+.crk span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.crp{margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
+.crp h3{font-size:26px;margin:0 0 4px}
+.crp .depl{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.crp .depl>span{color:var(--mute);font-size:14px;margin-right:4px}
+.crp .depl button{min-height:36px;padding:3px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;cursor:pointer;font:12.5px var(--mono)}
+
+.checked{--band:var(--plum);color:#fbf5f8}
+.checked h2{font-size:clamp(30px,3.6vw,44px);line-height:1.05;margin:0 0 8px}
+.checked a{color:#f3c9d7}
+.checked code{background:rgba(255,255,255,.14)}
+.kfig{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px;margin:22px 0}
+.kfig div{border-top:3px solid #e9fae3;padding-top:10px}
+.kfig b{display:block;font-size:34px;line-height:1.1}
+.kfig span{color:#e6d6dd;font-size:15px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;margin-top:10px}
+.notes h3{font-size:20px;margin:0 0 6px}
+.notes ol,.notes ul{margin:0;padding-left:20px}
+.notes li{margin:0 0 10px;max-width:62ch}
+footer{padding:22px max(5vw,16px);background:var(--plum);color:#dccbd3;font-size:14px;border-top:1px solid rgba(255,255,255,.12)}
+footer code{background:rgba(255,255,255,.14)}
+
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.cr{width:calc(50% - 4px)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--wire)"/></marker>
+<marker id="aho" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker>
+<marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mauve)"/></marker>
+<marker id="mh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,.35)"/></marker>
+<marker id="mho" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#fff"/></marker>
+<marker id="mhd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#dcaebe"/></marker>
+</defs></svg>
+
+<header class="top" id="top"><b>CeRAG architecture</b><nav class="scroll" id="nav" aria-label="Sections"></nav></header>
+
+<section class="band hero" id="map">
+<div class="in">
+<h1>How CeRAG turns a repository into cited evidence</h1>
+<p class="lead" id="lead">CeRAG indexes Git repositories into commit-pinned, searchable evidence, serves it to coding agents through one tool contract, and carries bounded source changes from plan through independent verification to a human review decision.</p>
+<ul class="facts" id="facts"></ul>
+<div class="hgrid">
+<div>
+<div class="map scroll"><svg class="m" id="msvg" viewBox="0 0 1120 650" role="img" aria-label="Logical component map of CeRAG: entry points, coordination services, index and query libraries, change and verification, and state stores, with the calls between them."></svg></div>
+<p class="hint">Select any component to see its code flow, diagrams, crates and source files.</p>
+</div>
+<aside class="player" aria-label="Runtime flows">
+<h2>Play a runtime flow</h2>
+<div class="flows" id="flows"></div>
+<div class="ctl">
+<button class="btn" id="hplay" type="button"></button>
+<button class="btn" id="hprev" type="button" aria-label="Previous step"><svg viewBox="0 0 16 16"><path d="M11 2L4 8l7 6z"/></svg></button>
+<button class="btn" id="hnext" type="button" aria-label="Next step"><svg viewBox="0 0 16 16"><path d="M5 2l7 6-7 6z"/></svg></button>
+</div>
+<ol class="steps" id="hsteps"></ol>
+</aside>
+</div>
+</div>
+</section>
+
+<main id="doc"></main>
+
+<section class="band ch" id="c9">
+<div class="in">
+<h2>9. Crates and implementation files</h2>
+<p class="sub">Pick a crate to see what it depends on, what depends on it, and every implementation file mapped to its design section.</p>
+<div class="crk"><span style="--c:var(--plum)">Selected</span><span style="--c:var(--sage)">Selected crate depends on it</span><span style="--c:var(--hot)">Depends on the selected crate</span><span style="--c:var(--mauve)">Bar: share of the largest crate's lines</span></div>
+<div class="cr-groups" id="crg"></div>
+<div class="crp" id="crp"></div>
+<div id="cov"></div>
+</div>
+</section>
+
+<section class="band checked" id="checked">
+<div class="in">
+<h2>Checked against the code</h2>
+<p id="ckl"></p>
+<div class="kfig" id="kfig"></div>
+<div class="notes">
+<div><h3>Corrected in the chapters</h3><ol id="fixes"></ol></div>
+<div><h3>Claims confirmed in the source</h3><ul id="oks"></ul></div>
+</div>
+</div>
+</section>
+
+<footer id="foot"></footer>
+
+<div class="dw" id="dw" role="dialog" aria-modal="true" aria-labelledby="dwt">
+<div class="veil" data-close></div>
+<div class="panel" id="panel">
+<div class="ph"><div><div class="g" id="dwg"></div><h2 id="dwt"></h2></div><button class="btn" type="button" data-close>Close</button></div>
+<div class="pb" id="dwb"></div>
+</div>
+</div>
+
+<script>
+{
+const D=/*__DATA__*/null;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>');
+const f=n=>Math.round(n*10)/10;
+const num=n=>n.toLocaleString('en-US');
+const gh=(p,l)=>D.repoUrl?`${D.repoUrl}/blob/${D.sha}/${p}${l?'#L'+l:''}`:`../../${p}${l?'#L'+l:''}`;
+const ICON={play:'<svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg>',pause:'<svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>',prev:'<svg viewBox="0 0 16 16"><path d="M11 2L4 8l7 6z"/></svg>',next:'<svg viewBox="0 0 16 16"><path d="M5 2l7 6-7 6z"/></svg>'};
+let UID=0;
+
+function wrap(t,max){const out=[];let cur='';for(const w of String(t).split(/\s+/)){if(!cur)cur=w;else if((cur+' '+w).length<=max)cur+=' '+w;else{out.push(cur);cur=w}}if(cur)out.push(cur);return out.length?out:['']}
+function tx(lines,x,y,lh,anchor='middle'){const y0=y-(lines.length-1)*lh/2;return `<text x="${f(x)}" y="${f(y0)}" text-anchor="${anchor}" dominant-baseline="central">${lines.map((l,i)=>`<tspan x="${f(x)}"${i?` dy="${lh}"`:''}>${esc(l)}</tspan>`).join('')}</text>`}
+
+// ---------------------------------------------------------------- geometry
+const bez=(s,t)=>{const[p,a,b,q]=s,u=1-t;return{x:u*u*u*p.x+3*u*u*t*a.x+3*u*t*t*b.x+t*t*t*q.x,y:u*u*u*p.y+3*u*u*t*a.y+3*u*t*t*b.y+t*t*t*q.y}};
+function curve(p,q,LR){const k=LR?(q.x-p.x)/2:(q.y-p.y)/2;return LR?[{...p},{x:p.x+k,y:p.y},{x:q.x-k,y:q.y},{...q}]:[{...p},{x:p.x,y:p.y+k},{x:q.x,y:q.y-k},{...q}]}
+const segPath=segs=>segs.map((s,i)=>(i?'':`M${f(s[0].x)} ${f(s[0].y)}`)+`C${f(s[1].x)} ${f(s[1].y)} ${f(s[2].x)} ${f(s[2].y)} ${f(s[3].x)} ${f(s[3].y)}`).join('');
+function link(a,b){const dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx)>(a.w+b.w)/2-6){const s=Math.sign(dx);return[curve({x:a.x+s*a.w/2,y:a.y},{x:b.x-s*b.w/2,y:b.y},true)]}const s=Math.sign(dy)||1;return[curve({x:a.x,y:a.y+s*a.h/2},{x:b.x,y:b.y-s*b.h/2},false)]}
+
+const CW=6.75,LH=15.5,ECW=6.15,ELH=13.5;
+function sizeFlow(d,LR){
+  const deg=new Map();d.edges.forEach(e=>{deg.set(e.a,(deg.get(e.a)||0)+1);deg.set(e.b,(deg.get(e.b)||0)+1)});
+  d.edges.forEach(e=>{if(e.bi&&deg.get(e.a)===1&&deg.get(e.b)>1)[e.a,e.b]=[e.b,e.a]});
+  const ins=new Map(),outs=new Map();d.edges.forEach(e=>{outs.set(e.a,(outs.get(e.a)||0)+1);ins.set(e.b,(ins.get(e.b)||0)+1)});
+  d.nodes.forEach(n=>{const dm=n.shape==='d';n.lines=wrap(n.label,dm?20:22);const L=Math.max(...n.lines.map(s=>s.length));n.w=Math.round(Math.max(dm?130:96,L*CW+(dm?50:28)));n.h=Math.round(n.lines.length*LH+(dm?24:20));
+    const k=Math.max(ins.get(n.id)||0,outs.get(n.id)||0);if(LR)n.h=Math.max(n.h,k*16+12);else n.w=Math.max(n.w,k*30)});
+  d.edges.forEach(e=>{e.ll=e.label?wrap(e.label,18):[];e.lw=e.ll.length?Math.max(...e.ll.map(s=>s.length))*ECW+14:0;e.lh=e.ll.length*ELH+8});
+}
+
+function layered(nodes,edges,LR){
+  let dm=0;
+  const out=new Map(nodes.map(n=>[n.id,[]])),indeg=new Map(nodes.map(n=>[n.id,0]));
+  edges.forEach(e=>{e.back=false;out.get(e.a).push(e);if(e.a!==e.b)indeg.set(e.b,indeg.get(e.b)+1)});
+  const st=new Map(),post=[];
+  const dfs=u=>{st.set(u,1);for(const e of out.get(u)){if(e.a===e.b||st.get(e.b)===1){e.back=true;continue}if(!st.get(e.b))dfs(e.b)}st.set(u,2);post.push(u)};
+  nodes.forEach(n=>{if(!indeg.get(n.id)&&!st.get(n.id))dfs(n.id)});
+  nodes.forEach(n=>{if(!st.get(n.id))dfs(n.id)});
+  const R=new Map(nodes.map(n=>[n.id,0]));
+  [...post].reverse().forEach(u=>out.get(u).forEach(e=>{if(!e.back)R.set(e.b,Math.max(R.get(e.b),R.get(u)+1))}));
+  post.forEach(u=>{const s=out.get(u).filter(e=>!e.back);if(s.length&&!edges.some(e=>!e.back&&e.b===u))R.set(u,Math.min(...s.map(e=>R.get(e.b)))-1)});
+  const ranks=[...new Set(R.values())].sort((a,b)=>a-b),ri=new Map(ranks.map((r,i)=>[r,i]));R.forEach((r,k)=>R.set(k,ri.get(r)));
+  const maxR=Math.max(0,...R.values());
+  const layers=Array.from({length:maxR+1},()=>[]),V=new Map();
+  nodes.forEach(n=>{const v={id:n.id,r:R.get(n.id),w:n.w,h:n.h,P:[],S:[]};V.set(n.id,v);layers[v.r].push(v)});
+  edges.forEach(e=>{e.chain=[];if(e.back)return;let prev=V.get(e.a);
+    for(let r=R.get(e.a)+1;r<R.get(e.b);r++){const v={id:'~'+dm++,r,w:LR?30:14,h:LR?14:30,P:[prev],S:[]};prev.S.push(v);layers[r].push(v);e.chain.push(v);prev=v}
+    const t=V.get(e.b);prev.S.push(t);t.P.push(prev)});
+  layers.forEach(L=>L.forEach((v,i)=>v.o=i));
+  for(let it=0;it<12;it++){const down=it%2===0,seq=down?layers.slice(1):layers.slice(0,-1).reverse();
+    seq.forEach(L=>{L.forEach(v=>{const nb=down?v.P:v.S;v.bc=nb.length?nb.reduce((s,m)=>s+m.o,0)/nb.length:v.o});L.sort((a,b)=>a.bc-b.bc||a.o-b.o);L.forEach((v,i)=>v.o=i)})}
+  const S=v=>LR?v.h:v.w,G=LR?20:28;
+  const pack=(L,des)=>{const c=des.slice(),n=L.length;
+    for(let i=1;i<n;i++){const m=c[i-1]+(S(L[i-1])+S(L[i]))/2+G;if(c[i]<m)c[i]=m}
+    for(let i=n-2;i>=0;i--){const m=c[i+1]-(S(L[i])+S(L[i+1]))/2-G;if(c[i]>m)c[i]=m}
+    return c};
+  layers.forEach(L=>{let c=0;L.forEach(v=>{v.c=c+S(v)/2;c+=S(v)+G});const mid=c/2;L.forEach(v=>v.c-=mid)});
+  for(let it=0;it<18;it++){const mode=it%3,seq=it%2?layers.slice().reverse():layers;
+    seq.forEach(L=>{const des=L.map(v=>{const nb=mode===0?v.P:mode===1?v.S:v.P.concat(v.S);return nb.length?nb.reduce((s,m)=>s+m.c,0)/nb.length:v.c});const c=pack(L,des);L.forEach((v,i)=>v.c=c[i])})}
+  const thick=layers.map(L=>Math.max(...L.map(v=>LR?v.w:v.h)));
+  const gap=layers.map(()=>LR?54:40);
+  edges.forEach(e=>{if(e.back||!e.ll.length)return;const ra=R.get(e.a),rb=R.get(e.b);e.k=Math.floor((rb-ra-1)/2);const gi=ra+e.k;gap[gi]=Math.max(gap[gi],LR?e.lw+30:e.lh+30)});
+  let p=0;const lp=layers.map((L,i)=>{const c=p+thick[i]/2;p+=thick[i]+gap[i];return c});
+  const all=[];layers.forEach((L,i)=>L.forEach(v=>{if(LR){v.x=lp[i];v.y=v.c}else{v.x=v.c;v.y=lp[i]}all.push(v)}));
+  nodes.forEach(n=>{const v=V.get(n.id);n.x=v.x;n.y=v.y});
+  const ports=new Map(),port=v=>{if(!ports.has(v.id))ports.set(v.id,{v,out:[],in:[]});return ports.get(v.id)};
+  edges.forEach(e=>{if(e.back)return;const a=V.get(e.a),b=V.get(e.b);
+    e.pts=[LR?{x:a.x+a.w/2,y:a.y}:{x:a.x,y:a.y+a.h/2},...e.chain.map(v=>({x:v.x,y:v.y})),LR?{x:b.x-b.w/2,y:b.y}:{x:b.x,y:b.y-b.h/2}];
+    port(a).out.push(e);port(b).in.push(e)});
+  const cross=p=>LR?p.y:p.x;
+  ports.forEach(({v,out,in:inn})=>{for(const[list,end]of[[out,0],[inn,1]]){if(list.length<2)continue;
+    const other=e=>end?e.pts[e.pts.length-2]:e.pts[1];list.sort((x,y)=>cross(other(x))-cross(other(y)));
+    const spread=Math.min((LR?v.h:v.w)*.72,(list.length-1)*(LR?16:26));
+    list.forEach((e,i)=>{const p=end?e.pts[e.pts.length-1]:e.pts[0],off=-spread/2+i*spread/(list.length-1);if(LR)p.y+=off;else p.x+=off})}});
+  let bi=0;
+  edges.forEach(e=>{const a=V.get(e.a),b=V.get(e.b);
+    if(!e.back){
+      const pts=e.pts;
+      e.segs=[];for(let i=0;i<pts.length-1;i++)e.segs.push(curve(pts[i],pts[i+1],LR));
+      e.lp=bez(e.segs[Math.min(e.k||0,e.segs.length-1)],.5);
+    }else{
+      const lo=Math.min(a.r,b.r),hi=Math.max(a.r,b.r),span=all.filter(v=>v.r>=lo&&v.r<=hi),off=34+bi++*18;
+      if(!LR){const cx=Math.max(...span.map(v=>v.x+v.w/2))+off,p={x:a.x+a.w/2,y:a.y-(a===b?8:0)},q={x:b.x+b.w/2,y:b.y+(a===b?8:0)};e.segs=[[p,{x:cx,y:p.y},{x:cx,y:q.y},q]]}
+      else{const cy=Math.max(...span.map(v=>v.y+v.h/2))+off,p={x:a.x-(a===b?8:0),y:a.y+a.h/2},q={x:b.x+(a===b?8:0),y:b.y+b.h/2};e.segs=[[p,{x:p.x,y:cy},{x:q.x,y:cy},q]]}
+      e.lp=bez(e.segs[0],.5);
+    }});
+  const labs=edges.filter(e=>e.ll.length);
+  for(let it=0;it<40;it++){let moved=false;
+    for(let i=0;i<labs.length;i++)for(let j=i+1;j<labs.length;j++){const A=labs[i],B=labs[j],
+      ox=(A.lw+B.lw)/2+4-Math.abs(A.lp.x-B.lp.x),oy=(A.lh+B.lh)/2+3-Math.abs(A.lp.y-B.lp.y);
+      if(ox>0&&oy>0){moved=true;if(LR){const s=A.lp.y<=B.lp.y?-1:1;A.lp.y+=s*oy/2;B.lp.y-=s*oy/2}else{const s=A.lp.x<=B.lp.x?-1:1;A.lp.x+=s*ox/2;B.lp.x-=s*ox/2}}}
+    if(!moved)break}
+  const bx={x0:1e9,y0:1e9,x1:-1e9,y1:-1e9},grow=(x0,y0,x1,y1)=>{bx.x0=Math.min(bx.x0,x0);bx.y0=Math.min(bx.y0,y0);bx.x1=Math.max(bx.x1,x1);bx.y1=Math.max(bx.y1,y1)};
+  all.forEach(v=>grow(v.x-v.w/2,v.y-v.h/2,v.x+v.w/2,v.y+v.h/2));
+  edges.forEach(e=>{e.segs.forEach(s=>{const m=bez(s,.5);grow(m.x,m.y,m.x,m.y);[s[0],s[3]].forEach(q=>grow(q.x,q.y,q.x,q.y))});if(e.ll.length)grow(e.lp.x-e.lw/2,e.lp.y-e.lh/2,e.lp.x+e.lw/2,e.lp.y+e.lh/2)});
+  return bx;
+}
+function shift(nodes,edges,dx,dy){nodes.forEach(n=>{n.x+=dx;n.y+=dy});edges.forEach(e=>{e.segs.forEach(s=>s.forEach(q=>{q.x+=dx;q.y+=dy}));e.lp={x:e.lp.x+dx,y:e.lp.y+dy}})}
+
+function layoutFlow(d){
+  if(d.W)return d;
+  const LR=d.dir==='LR'||d.dir==='RL',M=26;
+  sizeFlow(d,LR);
+  if(!d.groups.length){const b=layered(d.nodes,d.edges,LR);shift(d.nodes,d.edges,M-b.x0,M-b.y0);d.W=Math.ceil(b.x1-b.x0+2*M);d.H=Math.ceil(b.y1-b.y0+2*M);return d}
+  const inner=new Set();let x=M,y=M,rowH=0,W=0;d.gbox=[];
+  d.groups.forEach(g=>{const ns=d.nodes.filter(n=>n.group===g.id),ids=new Set(ns.map(n=>n.id));if(!ns.length)return;
+    const es=d.edges.filter(e=>ids.has(e.a)&&ids.has(e.b));es.forEach(e=>inner.add(e));
+    const b=layered(ns,es,LR),pad=20,top=38,w=b.x1-b.x0+2*pad,h=b.y1-b.y0+top+pad;
+    if(x>M&&x+w>1180){x=M;y+=rowH+50;rowH=0}
+    shift(ns,es,x+pad-b.x0,y+top-b.y0);d.gbox.push({label:g.label,x,y,w,h});x+=w+50;rowH=Math.max(rowH,h);W=Math.max(W,x-50)});
+  const byId=Object.fromEntries(d.nodes.map(n=>[n.id,n]));
+  d.edges.filter(e=>!inner.has(e)).forEach(e=>{e.back=false;e.segs=link(byId[e.a],byId[e.b]);e.lp=bez(e.segs[0],.5)});
+  d.W=Math.ceil(W+M);d.H=Math.ceil(y+rowH+M);return d;
+}
+
+function layoutSeq(d){
+  if(d.W)return d;
+  const P=d.parts.length,cw=P<=2?270:P<=3?226:P<=4?200:P<=5?182:164,M=22;
+  d.cw=cw;d.parts.forEach((p,i)=>{p.lines=wrap(p.label,Math.floor((cw-34)/7.2));p.x=M+cw/2+i*cw});
+  d.ph=Math.max(...d.parts.map(p=>p.lines.length))*LH+18;
+  let y=M+d.ph+24,selfR=0;const stack=[];d.frames=[];d.msgs=[];
+  for(const it of d.items){
+    if(it.t==='open'){const fr={kind:it.kind,text:it.text,y0:y,depth:stack.length,lo:1e9,hi:-1e9,els:[],cur:it.text};stack.push(fr);d.frames.push(fr);y+=32}
+    else if(it.t==='else'){const fr=stack[stack.length-1];fr.els.push({y:y+2,text:it.text});fr.cur=it.text;y+=32}
+    else if(it.t==='end'){const fr=stack.pop();fr.y1=y+2;y+=16;if(stack.length){const pa=stack[stack.length-1];pa.lo=Math.min(pa.lo,fr.lo);pa.hi=Math.max(pa.hi,fr.hi)}}
+    else{const a=d.parts[it.a],b=d.parts[it.b],self=it.a===it.b;
+      const room=self?190:Math.abs(b.x-a.x)-18,ll=wrap(it.text,Math.max(14,Math.floor(room/6.4)));
+      const ctx=stack.map(fr=>`${fr.kind}${fr.cur?': '+fr.cur:''}`).join(' › ');
+      stack.forEach(fr=>{fr.lo=Math.min(fr.lo,it.a,it.b);fr.hi=Math.max(fr.hi,it.a,it.b)});
+      const m={a:it.a,b:it.b,self,ll,reply:it.reply,text:it.text,ctx};
+      if(self){m.ay=y+8;m.lx=a.x+54;m.ly=m.ay+12;m.path=`M${f(a.x)} ${f(m.ay)}C${f(a.x+48)} ${f(m.ay)} ${f(a.x+48)} ${f(m.ay+26)} ${f(a.x+3)} ${f(m.ay+26)}`;selfR=Math.max(selfR,m.lx+Math.max(...ll.map(s=>s.length))*6.4);y+=Math.max(34,ll.length*14+8)+14}
+      else{const s=Math.sign(b.x-a.x);m.ay=y+ll.length*14+6;m.lx=(a.x+b.x)/2;m.ly=y+ll.length*14/2;m.path=`M${f(a.x)} ${f(m.ay)}L${f(b.x-s*3)} ${f(m.ay)}`;y=m.ay+18}
+      d.msgs.push(m)}
+  }
+  d.H=Math.ceil(y+M);d.W=Math.ceil(Math.max(M*2+P*cw,selfR+M));d.M=M;return d;
+}
+
+// ---------------------------------------------------------------- diagram rendering
+function nodeShape(n){const x=n.x-n.w/2,y=n.y-n.h/2;
+  if(n.shape==='d'){const k=14;return `<path d="M${f(x)} ${f(n.y)}L${f(x+k)} ${f(y)}H${f(x+n.w-k)}L${f(x+n.w)} ${f(n.y)}L${f(x+n.w-k)} ${f(y+n.h)}H${f(x+k)}Z"/>`}
+  return `<rect x="${f(x)}" y="${f(y)}" width="${n.w}" height="${n.h}" rx="${n.shape==='e'?4:9}"/>`}
+function svgFlow(d){
+  const g=(d.gbox||[]).map(b=>`<g class="grp"><rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" rx="14"/><text x="${f(b.x+16)}" y="${f(b.y+22)}">${esc(b.label)}</text></g>`).join('');
+  const e=d.edges.map((e,i)=>`<g class="e${e.back?' back':''}${e.bi?' bi':''}" data-i="${i}"><path d="${segPath(e.segs)}"/>${e.ll.length?`<g class="el"><rect x="${f(e.lp.x-e.lw/2)}" y="${f(e.lp.y-e.lh/2)}" width="${f(e.lw)}" height="${f(e.lh)}" rx="5"/>${tx(e.ll,e.lp.x,e.lp.y,ELH)}</g>`:''}</g>`).join('');
+  const n=d.nodes.map(n=>`<g class="n ${n.shape}" data-id="${esc(n.id)}">${nodeShape(n)}${tx(n.lines,n.x,n.y,LH)}</g>`).join('');
+  return `<svg viewBox="0 0 ${d.W} ${d.H}" width="${d.W}" role="img" aria-label="${esc(d.title)}">${g}${e}${n}<circle class="pk" r="6" opacity="0"/></svg>`;
+}
+function svgSeq(d){
+  const M=d.M,cw=d.cw,P=d.parts.length;
+  const fr=d.frames.map(fr=>{const lo=fr.lo>P?0:fr.lo,hi=fr.hi<0?P-1:fr.hi,inset=10+fr.depth*9;
+    const x0=d.parts[lo].x-cw/2+inset,x1=d.parts[hi].x+cw/2-inset,w=x1-x0,kw=fr.kind.length*7.4+16;
+    const head=wrap(fr.text,Math.max(12,Math.floor((w-kw-14)/6.2)))[0]+(fr.text.length>Math.floor((w-kw-14)/6.2)?'…':'');
+    return `<g class="fr"><rect class="box" x="${f(x0)}" y="${f(fr.y0)}" width="${f(w)}" height="${f(fr.y1-fr.y0)}" rx="6"/><rect class="tab" x="${f(x0)}" y="${f(fr.y0)}" width="${f(kw)}" height="20" rx="5"/><text class="k" x="${f(x0+8)}" y="${f(fr.y0+14)}">${esc(fr.kind)}</text><text x="${f(x0+kw+8)}" y="${f(fr.y0+14)}">${esc(head)}</text>${fr.els.map(el=>`<line x1="${f(x0)}" x2="${f(x1)}" y1="${f(el.y)}" y2="${f(el.y)}"/><text x="${f(x0+8)}" y="${f(el.y+16)}">else: ${esc(el.text)}</text>`).join('')}</g>`}).join('');
+  const ll=d.parts.map(p=>`<line class="ll" x1="${f(p.x)}" x2="${f(p.x)}" y1="${f(M+d.ph)}" y2="${f(d.H-M+6)}"/>`).join('');
+  const ms=d.msgs.map((m,i)=>`<g class="msg${m.reply?' r':''}" data-i="${i}"><path d="${m.path}"/>${m.self?`<text x="${f(m.lx)}" y="${f(m.ly-(m.ll.length-1)*7)}" dominant-baseline="central">${m.ll.map((l,j)=>`<tspan x="${f(m.lx)}"${j?' dy="14"':''}>${esc(l)}</tspan>`).join('')}</text>`:tx(m.ll,m.lx,m.ly,14)}</g>`).join('');
+  const pt=d.parts.map((p,i)=>`<g class="pt" data-p="${i}"><rect x="${f(p.x-(cw-26)/2)}" y="${M}" width="${f(cw-26)}" height="${f(d.ph)}" rx="9"/>${tx(p.lines,p.x,M+d.ph/2,LH)}</g>`).join('');
+  return `<svg viewBox="0 0 ${d.W} ${d.H}" width="${d.W}" role="img" aria-label="${esc(d.title)}">${fr}${ll}${ms}${pt}<circle class="pk" r="6" opacity="0"/></svg>`;
+}
+
+function flowOrder(d){const order=[],seen=new Set(),indeg=new Map(d.nodes.map(n=>[n.id,0]));
+  d.edges.forEach(e=>{if(!e.back)indeg.set(e.b,indeg.get(e.b)+1)});
+  const q=d.nodes.filter(n=>!indeg.get(n.id)).map(n=>n.id);if(!q.length&&d.nodes.length)q.push(d.nodes[0].id);
+  const vis=new Set(q);
+  while(q.length){const u=q.shift();d.edges.forEach((e,i)=>{if(e.a===u&&!seen.has(i)){seen.add(i);order.push([i,0]);if(e.bi)order.push([i,1]);if(!vis.has(e.b)){vis.add(e.b);q.push(e.b)}}})}
+  d.edges.forEach((e,i)=>{if(!seen.has(i)){order.push([i,0]);if(e.bi)order.push([i,1])}});
+  return order}
+
+// ---------------------------------------------------------------- animation
+let players=[],raf=0,last=0;
+function loop(ts){const dt=last?Math.min(64,ts-last):16;last=ts;players=players.filter(p=>p.root.isConnected);let any=false;for(const p of players)if(p.vis&&p.run){p.tick(dt);any=true}if(any)raf=requestAnimationFrame(loop);else{raf=0;last=0}}
+const kick=()=>{if(!raf){last=0;raf=requestAnimationFrame(loop)}};
+const io=new IntersectionObserver(es=>{es.forEach(en=>{const p=en.target._p;if(p){p.vis=en.isIntersecting;if(p.vis)kick()}})},{threshold:.25});
+const ease=t=>t<.5?2*t*t:1-((-2*t+2)**2)/2;
+
+class Player{
+  constructor(o){Object.assign(this,o);this.i=-1;this.t=0;this.arr=false;this.hold=0;this.vis=false;this.run=!RM&&o.auto!==false;players.push(this);this.root._p=this;io.observe(this.root)}
+  clear(){this.steps.forEach(s=>{s.el?.classList.remove('on','done');s.from?.classList.remove('hit');s.to?.classList.remove('hit')});this.pk?.setAttribute('opacity',0)}
+  show(i,travel){this.clear();this.i=i;this.t=0;this.arr=false;
+    this.steps.forEach((s,j)=>{if(j<i){s.el?.classList.add('done');s.from?.classList.add('hit');s.to?.classList.add('hit')}});
+    const s=this.steps[i];if(!s)return;s.el?.classList.add('on');s.from?.classList.add('hit');
+    if(!travel||RM){s.to?.classList.add('hit');this.arr=true;this.place(1)}
+    this.onStep?.(i)}
+  place(p){const s=this.steps[this.i];if(!s||!this.pk||!s.path)return;s.L??=s.path.getTotalLength();const pt=s.path.getPointAtLength((s.rev?1-p:p)*s.L);this.pk.setAttribute('cx',f(pt.x));this.pk.setAttribute('cy',f(pt.y));this.pk.setAttribute('opacity',1)}
+  tick(dt){const n=this.steps.length;if(!n)return;
+    if(this.i<0){this.show(0,true);return}
+    if(this.i>=n){this.hold+=dt;if(this.hold>1800){this.hold=0;this.show(0,true)}return}
+    const s=this.steps[this.i];this.t+=dt;
+    if(RM){if(this.t>2200){this.i+1<n?this.show(this.i+1,false):(this.i=n)}return}
+    s.L??=s.path.getTotalLength();const dur=Math.min(1700,640+s.L*1.7),p=Math.min(1,this.t/dur);this.place(ease(p));
+    if(p>=1&&!this.arr){this.arr=true;s.to?.classList.add('hit')}
+    if(this.t>dur+420){if(this.i+1<n)this.show(this.i+1,true);else{this.i=n;this.pk?.setAttribute('opacity',0);this.onEnd?.()}}}
+  toggle(){this.run=!this.run;if(this.run){if(this.i>=this.steps.length)this.show(0,true);kick()}this.onState?.()}
+  step(d){this.run=false;const n=this.steps.length;this.show(Math.max(0,Math.min(n-1,(this.i<0||this.i>=n?(d>0?-1:n):this.i)+d)),false);this.onState?.()}
+}
+
+// ---------------------------------------------------------------- figures
+const pending=[];
+function kindOf(d){return d.kind==='seq'?['Sequence','seq']:d.nodes.some(n=>n.shape==='e')?['Records','er']:/subcomponent/i.test(d.title)?['Structure','st']:['Flow','']}
+function figure(d,lvl=5){
+  if((d.groups||[]).some(g=>g.id==='Entrypoints'))return `<div class="hero-ref"><p>This logical component view is the live map at the top of the page: select a component there to open its code flow, or play a runtime flow through it.</p><a class="chip" style="color:#fff;border-color:#fff" href="#map">Open the live map</a></div>`;
+  const id='fg'+(++UID),[kl,kc]=kindOf(d);
+  pending.push([id,d]);
+  return `<figure class="dg" id="${id}"><div class="fh"><div><span class="kind ${kc}">${kl}</span><h${lvl}>${esc(d.title)}</h${lvl}></div><div class="fc"><button class="btn" type="button" data-a="play"></button><button class="btn" type="button" data-a="prev" aria-label="Previous step">${ICON.prev}</button><button class="btn" type="button" data-a="next" aria-label="Next step">${ICON.next}</button></div></div><div class="cv"></div><figcaption>Select a box for its connections, or step through the flow.</figcaption></figure>`;
+}
+function fit(fig){const svg=$('.cv svg',fig),cv=$('.cv',fig);if(!svg||!cv)return;const W=+svg.getAttribute('width'),cw=cv.clientWidth||W;svg.style.width=(W<=cw*1.3?Math.min(W,cw):W)+'px'}
+const ro=new ResizeObserver(es=>es.forEach(en=>fit(en.target.closest('figure'))));
+function wire(){
+  while(pending.length){const [id,d]=pending.shift(),fig=document.getElementById(id);if(!fig)continue;
+    const seq=d.kind==='seq';seq?layoutSeq(d):layoutFlow(d);
+    $('.cv',fig).innerHTML=seq?svgSeq(d):svgFlow(d);
+    const svg=$('.cv svg',fig),cap=$('figcaption',fig),pk=$('.pk',svg);
+    let steps;
+    if(seq)steps=d.msgs.map((m,i)=>{const el=$(`.msg[data-i="${i}"]`,svg);return{el,path:$('path',el),from:$(`.pt[data-p="${m.a}"]`,svg),to:$(`.pt[data-p="${m.b}"]`,svg),html:`<b>${esc(d.parts[m.a].label)} → ${esc(d.parts[m.b].label)}</b> ${esc(m.text)}${m.ctx?` <span>(${esc(m.ctx)})</span>`:''}`}});
+    else steps=flowOrder(d).map(([i,rev])=>{const e=d.edges[i],el=$(`.e[data-i="${i}"]`,svg),A=rev?e.b:e.a,B=rev?e.a:e.b,la=d.nodes.find(n=>n.id===A).label,lb=d.nodes.find(n=>n.id===B).label;return{el,path:$('path',el),rev:!!rev,from:$(`.n[data-id="${CSS.escape(A)}"]`,svg),to:$(`.n[data-id="${CSS.escape(B)}"]`,svg),html:`<b>${esc(la)} → ${esc(lb)}</b>${e.label?' '+esc(e.label):''}${e.back?' <span>(loops back)</span>':''}`}});
+    const play=$('[data-a=play]',fig);
+    const p=new Player({root:fig,steps,pk,onStep:i=>{unsel();cap.innerHTML=`Step ${i+1} of ${steps.length}: ${steps[i].html}`},onState:()=>{play.innerHTML=p.run?ICON.pause+'Pause':ICON.play+'Play'}});
+    p.onState();
+    const unsel=()=>$$('.sel,.rel',svg).forEach(x=>x.classList.remove('sel','rel'));
+    fig.addEventListener('click',ev=>{const a=ev.target.closest('[data-a]');
+      if(a){unsel();a.dataset.a==='play'?p.toggle():p.step(a.dataset.a==='next'?1:-1);return}
+      const n=ev.target.closest('.n,.pt');unsel();if(!n)return;
+      p.run=false;p.onState();p.clear();n.classList.add('sel');
+      if(seq){const pi=+n.dataset.p,ms=d.msgs.map((m,i)=>[m,i]).filter(([m])=>m.a===pi||m.b===pi);ms.forEach(([,i])=>$(`.msg[data-i="${i}"]`,svg).classList.add('rel'));
+        cap.innerHTML=`<b>${esc(d.parts[pi].label)}</b> takes part in ${ms.length} message${ms.length===1?'':'s'}: ${ms.map(([m])=>esc(m.text)).join('; ')}.`}
+      else{const nid=n.dataset.id,lab=id=>esc(d.nodes.find(x=>x.id===id).label),ins=[],outs=[];
+        d.edges.forEach((e,i)=>{if(e.b===nid||(e.bi&&e.a===nid)){ins.push(`${lab(e.b===nid?e.a:e.b)}${e.label?' ('+esc(e.label)+')':''}`)}if(e.a===nid||(e.bi&&e.b===nid)){outs.push(`${lab(e.a===nid?e.b:e.a)}${e.label?' ('+esc(e.label)+')':''}`)}if(e.a===nid||e.b===nid)$(`.e[data-i="${i}"]`,svg).classList.add('rel')});
+        cap.innerHTML=`<b>${lab(nid)}</b>${ins.length?` · from: ${ins.join(', ')}`:''}${outs.length?` · to: ${outs.join(', ')}`:''}`}});
+    fit(fig);ro.observe($('.cv',fig));
+  }
+}
+
+// ---------------------------------------------------------------- document blocks
+function codeBlock(t){const h=esc(t).replace(/\b(if|else|return|for|in|while|match|until|and|or|not|yield|is)\b/g,'<span class="kw">$1</span>').replace(/\b([a-z_][a-z0-9_]*)\(/g,'<span class="fn">$1</span>(');return `<div class="code"><button class="copy" type="button">Copy</button><pre><code>${h}</code></pre></div>`}
+function table(b){const cls=b.head.length>2?' class="stack"':'';return `<div class="scroll"><table${cls}><thead><tr>${b.head.map((h,i)=>`<th${b.align[i]?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${b.rows.map(r=>`<tr>${r.map((c,i)=>`<td${b.align[i]?' class="r"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+const srcBlock=items=>`<div class="src"><span>Source</span>${items.map(s=>`<a href="${esc(s.href)}"${s.href.startsWith('http')?' target="_blank" rel="noopener"':''}>${esc(s.label)}</a>`).join('')}</div>`;
+function blocks(bs,base=4){let out='';for(let i=0;i<bs.length;i++){const b=bs[i];
+  if(b.t==='h'){const nx=bs[i+1];if(nx&&nx.t==='diagram'){out+=figure(nx.d,base+b.level-3);i++;continue}out+=`<h${base+b.level-3}>${b.text}</h${base+b.level-3}>`}
+  else if(b.t==='p')out+=`<p>${b.html}</p>`;
+  else if(b.t==='table')out+=table(b);
+  else if(b.t==='code')out+=codeBlock(b.text);
+  else if(b.t==='src')out+=srcBlock(b.items);
+  else if(b.t==='diagram')out+=figure(b.d,base+1)}
+  return out}
+
+// ---------------------------------------------------------------- component map
+const SEC={};D.chapters.forEach(c=>c.sections.forEach(s=>SEC[s.id]=s));
+const COMP={CLI:['s2-1'],MCP:['s2-2'],SDK:['s8-3'],Host:['s6-1'],Client:['s6-4','s6-5'],Ops:['s8-4','s8-3'],Api:['s2-2'],Daemon:['s2-3'],Pipeline:['s6-1','s6-3'],Fleet:['s6-4','s6-5'],Auth:['s6-2'],Run:['s7-1','s7-6'],Read:['s5-1'],Intake:['s3-1','s3-2'],Parse:['s3-3'],Graph:['s4-1','s4-2','s4-3','s4-4'],Search:['s5-2'],Pack:['s5-4'],Models:['s5-3'],Policy:['s7-2'],Write:['s7-2','s7-3'],Build:['s7-4'],Verify:['s7-5'],Catalog:['s3-4','s3-5'],CAS:['s3-4'],Records:['s8-2','s8-1']};
+const CRATES={CLI:['cerag-cli'],MCP:['cerag-mcp'],SDK:[],Host:['cerag-connectors'],Client:[],Ops:['cerag-testkit'],Api:['cerag-api'],Daemon:['cerag-daemon'],Pipeline:['cerag-server','cerag-connectors'],Fleet:['cerag-server'],Auth:['cerag-authz'],Run:['cerag-agent'],Read:['cerag-tools'],Intake:['cerag-git','cerag-classify'],Parse:['cerag-parse','cerag-facts','cerag-chunk'],Graph:['cerag-projects','cerag-history','cerag-link','cerag-derived'],Search:['cerag-lexical','cerag-retrieve'],Pack:['cerag-context'],Models:['cerag-models','cerag-vector'],Policy:['cerag-policy'],Write:['cerag-write','cerag-sandbox'],Build:['cerag-buildenv'],Verify:['cerag-verify'],Catalog:['cerag-catalog'],CAS:['cerag-cas'],Records:['cerag-telemetry','cerag-core']};
+const POS={Host:[100,90],CLI:[100,190],MCP:[100,290],SDK:[100,390],Client:[100,490],Ops:[100,590],
+  Pipeline:[330,90],Daemon:[330,190],Api:[330,290],Auth:[330,390],Fleet:[330,490],Run:[330,590],
+  Intake:[565,90],Read:[565,245],Pack:[565,350],Parse:[785,90],Graph:[785,185],Search:[785,280],Models:[785,375],
+  Policy:[565,505],Verify:[565,595],Write:[785,505],Build:[785,595],
+  Catalog:[1020,150],CAS:[1020,300],Records:[1020,555]};
+const GBOX={Entrypoints:[10,30,180,610],Runtime:[240,30,180,610],Compute:[468,30,414,392],Change:[468,446,414,194],State:[930,30,180,610]};
+const GFILL={Entrypoints:'#e9fae3',Runtime:'#dee8d5',Compute:'#d5c7bc',Change:'#ac92a6',State:'#bd8b9c'};
+const FLOWS=[
+ {name:'Index a repository',steps:[
+  ['CLI','Daemon','The CLI starts or reuses the per-user daemon (`cerag daemon start`) and registers the repository to watch.'],
+  ['Daemon','Intake','The lower-priority index child resolves the target commit and lists eligible paths through the hardened Git reader.'],
+  ['Intake','Parse','Each file is classified and scanned, then parsed in an isolated worker into positional facts and chunks.'],
+  ['Parse','Search','Facts and masked text become lexical shards: fielded terms, symbols and trigram postings.'],
+  ['Parse','Graph','The linker resolves uses against a symbol table and annotates projects, tests and owners.'],
+  ['Graph','CAS','Graph tables and every new object flush to the immutable segment store.'],
+  ['Search','CAS','Lexical shards are reused where the manifest allows, otherwise rebuilt, then flushed with the rest.'],
+  ['Intake','Catalog','The generation publishes and the ref moves only if its version still matches. Otherwise the current ref stays and a conflict is reported.'],
+  ['Daemon','Intake','On later file events the child resamples the worktree and publishes an overlay against the base generation.']]},
+ {name:'Hosted webhook ingest',steps:[
+  ['Host','Pipeline','The webhook gateway verifies and normalizes the delivery, then publishes it to the bus once.'],
+  ['Pipeline','Intake','The router turns it into prioritized work (interactive, pull request, default branch, branch or backfill). Workers refresh the tenant mirror first.'],
+  ['Intake','Parse','A push indexes the new commit. A pull request builds an overlay against its base.'],
+  ['Parse','Search','Lexical-first publication makes search available before the graph, which is marked pending.'],
+  ['Search','CAS','Segments are sealed for the tenant and written to S3-compatible storage.'],
+  ['Intake','Catalog','The Postgres catalogue publishes the generation and moves the ref in one transaction.'],
+  ['Pipeline','Records','The work is acknowledged, or retried with backoff and recorded as poison if it keeps failing.']]},
+ {name:'Answer an agent request',steps:[
+  ['MCP','Auth','Over HTTP the bearer token is validated and the caller mapped to repository and path scope.'],
+  ['Auth','Catalog','Repository access comes from the mirrored, versioned ACL plus any required live host check.'],
+  ['MCP','Api','The call reaches the operation API with a scoped call context and trace parent.'],
+  ['Api','Read','Dispatch checks the tool is in the active profile (core, full or progressive) and validates its input schema.'],
+  ['Read','Catalog','The engine pins a view: the requested ref or commit, else the worktree overlay, else HEAD.'],
+  ['Read','Search','Search picks lanes by query shape and fuses them by reciprocal rank (k = 60).'],
+  ['Search','CAS','Lexical shards, overlay deltas and tombstones load from immutable segments.'],
+  ['Search','Models','An optional dense lane embeds the query through the model gateway, or degrades with a note.'],
+  ['Read','Graph','Navigation tools walk the graph with tier, depth and visibility limits.'],
+  ['Read','Pack','Context packing selects evidence and fits it under a hard token budget.'],
+  ['Pack','Read','The fitted pack returns with its citations, snapshot and omissions.'],
+  ['Api','Read','The envelope carries results, citations, freshness and budgets back.',1],
+  ['MCP','Api','The client receives structured content, text and citation resource links.',1]]},
+ {name:'Manage a change',steps:[
+  ['CLI','Run','`cerag run` pins the task, base commit, permissions and blueprint in the run journal.'],
+  ['Run','Read','Planning reads evidence from the run’s pinned repository generation.'],
+  ['Run','Policy','Every action is bound to the run’s capabilities and checked against the built-in Cedar policy subset.'],
+  ['Run','Write','Admitted edits apply in a private workspace. A conflicting or invalid edit rolls back.'],
+  ['Write','Build','Checks run the repository’s named recipe actions inside the sandbox.'],
+  ['Run','Verify','The verifier applies the exact patch to fresh trees and replays base and new tests.'],
+  ['Verify','Build','Gates G0 to G14 decide. The attestation binds the report to the base and patch.'],
+  ['Run','Records','Transitions, checkpoints and budget use are journaled for resume, replay and human review.']]},
+ {name:'Federated fleet search',steps:[
+  ['Client','Fleet','A federated search arrives with an explicit scope and an optional path prefix.'],
+  ['Fleet','Auth','The requested scope is intersected with the repositories the caller can read.'],
+  ['Fleet','Catalog','Published HEAD generations give the shard units to search.'],
+  ['Fleet','Search','Units fan out to their owning nodes under one deadline. A failed owner is retried on a replica.'],
+  ['Fleet','CAS','Nodes read decoded shards from memory, a sealed disk cache or object storage.'],
+  ['Fleet','Records','Outcomes are recorded, and the caller gets a global top k with partial and cold counts.']]}];
+
+const HERO=D.chapters[0].sections.flatMap(s=>s.blocks).find(b=>b.t==='diagram'&&b.d.groups.some(g=>g.id==='Entrypoints')).d;
+const HN=Object.fromEntries(HERO.nodes.map(n=>{const[x,y]=POS[n.id];const lines=wrap(n.label,22);return[n.id,{...n,x,y,w:168,h:lines.length*15.5+18,lines}]}));
+function drawMap(){
+  const svg=$('#msvg');
+  const g=HERO.groups.map(gr=>{const[x,y,w,h]=GBOX[gr.id];return `<g class="grp"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="16"/><text x="${x+14}" y="${y+21}">${esc(gr.label)}</text></g>`}).join('');
+  const e=HERO.edges.map(e=>{const segs=link(HN[e.a],HN[e.b]);return `<g class="e" data-k="${e.a}>${e.b}"><path d="${segPath(segs)}"/></g>`}).join('');
+  const n=Object.values(HN).map(n=>`<g class="n" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.label)}: open details"><rect x="${f(n.x-n.w/2)}" y="${f(n.y-n.h/2)}" width="${n.w}" height="${f(n.h)}" rx="10" fill="${GFILL[n.group]}"/>${tx(n.lines,n.x,n.y,15.5)}</g>`).join('');
+  svg.innerHTML=g+e+n+'<circle class="pk" r="7" opacity="0"/>';
+  svg.addEventListener('click',ev=>{const n=ev.target.closest('.n');if(n)openComp(n.dataset.id,n)});
+  svg.addEventListener('keydown',ev=>{const n=ev.target.closest('.n');if(n&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openComp(n.dataset.id,n)}});
+  const rel=(id,on)=>$$('.e',svg).forEach(x=>{const[a,b]=x.dataset.k.split('>');x.classList.toggle('rel',on&&(a===id||b===id))});
+  svg.addEventListener('pointerover',ev=>{const n=ev.target.closest('.n');rel(n?.dataset.id,!!n)});
+  svg.addEventListener('focusin',ev=>{const n=ev.target.closest('.n');rel(n?.dataset.id,!!n)});
+  svg.addEventListener('pointerleave',()=>rel(null,false));
+  let hp=null,cur=0;
+  const fl=$('#flows'),ol=$('#hsteps'),play=$('#hplay');
+  fl.innerHTML=FLOWS.map((x,i)=>`<button type="button" aria-pressed="${i===0}" data-f="${i}">${esc(x.name)}</button>`).join('');
+  const state=()=>{play.innerHTML=hp.run?ICON.pause+'Pause':ICON.play+'Play'};
+  const pick=i=>{cur=i;$$('button',fl).forEach(b=>b.setAttribute('aria-pressed',b.dataset.f==i));
+    if(hp){hp.clear();players=players.filter(p=>p!==hp)}
+    const F=FLOWS[i];ol.innerHTML=F.steps.map(s=>`<li>${fmt(s[2])}</li>`).join('');
+    const steps=F.steps.map(([a,b,,rev])=>{const el=$(`.e[data-k="${a}>${b}"]`,svg);return{el,path:$('path',el),rev:!!rev,from:$(`.n[data-id="${rev?b:a}"]`,svg),to:$(`.n[data-id="${rev?a:b}"]`,svg)}});
+    const run=hp?hp.run:!RM;
+    hp=new Player({root:svg,steps,pk:$('.pk',svg),onStep:k=>{svg.classList.add('busy');$$('li',ol).forEach((li,j)=>{li.classList.toggle('cur',j===k);li.classList.toggle('past',j<k)})},onEnd:()=>$$('li',ol).forEach(li=>{li.classList.remove('cur');li.classList.add('past')}),onState:state});
+    hp.run=run;hp.vis=true;io.observe(svg);state();if(run)kick();else hp.show(0,false)};
+  fl.addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)pick(+b.dataset.f)});
+  ol.addEventListener('click',ev=>{const li=ev.target.closest('li');if(li){hp.run=false;hp.show([...ol.children].indexOf(li),false);state()}});
+  play.addEventListener('click',()=>hp.toggle());
+  $('#hprev').addEventListener('click',()=>hp.step(-1));
+  $('#hnext').addEventListener('click',()=>hp.step(1));
+  pick(0);
+}
+
+// ---------------------------------------------------------------- component drawer
+const dw=$('#dw');let opener=null;
+const SEC2COMP={};Object.entries(COMP).forEach(([c,ss])=>ss.forEach(s=>(SEC2COMP[s]??=[]).push(c)));
+const short=id=>HN[id].label;
+const diagramsOf=s=>{const out=[];let h=null;s.blocks.forEach(b=>{if(b.t==='h')h=b.plain;if(b.t==='diagram')out.push(b.d)});return out};
+function openComp(id,from){
+  const n=HN[id];opener=from||document.activeElement;
+  $('#dwg').textContent=HERO.groups.find(g=>g.id===n.group).label;$('#dwt').textContent=n.label;
+  const ins=HERO.edges.filter(e=>e.b===id).map(e=>e.a),outs=HERO.edges.filter(e=>e.a===id).map(e=>e.b);
+  const cr=CRATES[id].filter(c=>D.crates[c]),maxL=Math.max(...Object.values(D.crates).map(c=>c.lines));
+  const lead=SEC[COMP[id][0]].blocks.find(b=>b.t==='p');
+  let h=`${lead?`<p class="lead">${lead.html}</p>`:''}
+  <div class="conn"><div><span>Called by</span>${ins.map(x=>`<button class="chip" data-comp="${x}">${esc(short(x))}</button>`).join('')||'<em>an entry point</em>'}</div><div><span>Calls</span>${outs.map(x=>`<button class="chip" data-comp="${x}">${esc(short(x))}</button>`).join('')||'<em>nothing further</em>'}</div></div>`;
+  if(cr.length)h+=`<h3>Crates</h3><div class="bars">${cr.map(c=>`<div class="bar"><b>${esc(c)}</b><div><i style="width:${Math.max(2,D.crates[c].lines/maxL*100)}%"></i><span>${D.crates[c].files} files · ${num(D.crates[c].lines)} lines</span></div></div>`).join('')}</div>`;
+  COMP[id].forEach(sid=>{const s=SEC[sid],ds=diagramsOf(s),files=D.files.filter(x=>x.sec===sid);
+    h+=`<h3>${s.num} ${esc(s.title)}</h3>`;
+    if(lead!==s.blocks.find(b=>b.t==='p')){const p=s.blocks.find(b=>b.t==='p');if(p)h+=`<p>${p.html}</p>`}
+    if(ds.length)h+=`<div class="tabs" role="tablist" data-s="${sid}">${ds.map((d,i)=>`<button type="button" role="tab" aria-selected="${i===0}" data-i="${i}">${esc(kindOf(d)[0])}: ${esc(d.title)}</button>`).join('')}</div><div class="slot" data-s="${sid}">${figure(ds[0],4)}</div>`;
+    s.blocks.filter(b=>b.t==='code').forEach(b=>h+=codeBlock(b.text));
+    s.blocks.filter(b=>b.t==='src').forEach(b=>h+=srcBlock(b.items));
+    if(files.length)h+=`<h4>Implementation files</h4><div class="scroll"><table class="flist stack"><thead><tr><th>File</th><th>Responsibility</th></tr></thead><tbody>${files.map((x,i)=>`<tr${i>=10?' hidden':''}><td><a href="${esc(x.href)}" target="_blank" rel="noopener"><code>${esc(x.crate.replace('cerag-',''))}/${esc(x.path)}</code></a></td><td>${x.html}</td></tr>`).join('')}</tbody></table></div>${files.length>10?`<button class="chip more" type="button" data-more>Show all ${files.length} files</button>`:''}`;
+    h+=`<p><a href="#${sid}" data-jump>Read ${s.num} in the full document</a></p>`});
+  $('#dwb').innerHTML=h;dw.classList.add('open');document.body.style.overflow='hidden';
+  $('#panel').scrollTop=0;wire();$('[data-close].btn',dw).focus();
+}
+function closeComp(){dw.classList.remove('open');document.body.style.overflow='';$('#dwb').innerHTML='';opener?.focus?.()}
+dw.addEventListener('click',ev=>{
+  if(ev.target.closest('[data-close]'))return closeComp();
+  const c=ev.target.closest('[data-comp]');if(c)return openComp(c.dataset.comp,opener);
+  if(ev.target.closest('[data-jump]')){closeComp();return}
+  const m=ev.target.closest('[data-more]');if(m){$$('tr[hidden]',m.previousElementSibling).forEach(r=>r.hidden=false);m.remove();return}
+  const t=ev.target.closest('.tabs button');if(t){const tabs=t.parentElement,sid=tabs.dataset.s;$$('button',tabs).forEach(b=>b.setAttribute('aria-selected',b===t));
+    $(`.slot[data-s="${sid}"]`,dw).innerHTML=figure(diagramsOf(SEC[sid])[+t.dataset.i],4);wire()}});
+addEventListener('keydown',ev=>{if(ev.key==='Escape'&&dw.classList.contains('open'))closeComp()});
+
+// ---------------------------------------------------------------- crates explorer
+function crates(){
+  const C=D.crates,maxL=Math.max(...Object.values(C).map(c=>c.lines));
+  $('#crg').innerHTML=D.groups.map(g=>`<div class="cr-row"><h4>${esc(g.label)}</h4><div>${g.crates.filter(c=>C[c]).map(c=>`<button class="cr" type="button" data-c="${c}"><b>${esc(c)}</b><span>${C[c].files} files · ${num(C[c].lines)} lines</span><i style="width:${Math.max(2,C[c].lines/maxL*100)}%"></i></button>`).join('')}</div></div>`).join('');
+  const sel=name=>{const c=C[name],users=Object.keys(C).filter(k=>C[k].deps.includes(name)),files=D.files.filter(x=>x.crate===name),s=SEC[c.sec];
+    $$('.cr').forEach(b=>{const k=b.dataset.c;b.classList.toggle('sel',k===name);b.classList.toggle('dep',c.deps.includes(k));b.classList.toggle('rdep',users.includes(k));b.setAttribute('aria-pressed',k===name)});
+    const chips=l=>l.length?l.map(k=>`<button type="button" data-c="${k}">${esc(k)}</button>`).join(''):'<em>none</em>';
+    $('#crp').innerHTML=`<h3>${esc(name)}</h3><p>${c.files} implementation files, ${num(c.lines)} lines.${s?` Primary design: <a href="#${c.sec}">${s.num} ${esc(s.title)}</a>.`:''}</p><div class="depl"><span>Depends on</span>${chips(c.deps)}</div><div class="depl"><span>Used by</span>${chips(users)}</div><div class="scroll"><table class="stack" id="files"><thead><tr><th>File</th><th>Design</th><th>Responsibility</th></tr></thead><tbody>${files.map(x=>`<tr><td><a href="${esc(x.href)}" target="_blank" rel="noopener"><code>${esc(x.path)}</code></a></td><td><a href="#${x.sec}">${esc(SEC[x.sec]?.num||'')}</a></td><td>${x.html}</td></tr>`).join('')}</tbody></table></div>`};
+  $('#c9').addEventListener('click',ev=>{const b=ev.target.closest('[data-c]');if(b){sel(b.dataset.c);if(b.closest('.depl'))$('#crp').scrollIntoView({block:'nearest'})}});
+  sel('cerag-tools');
+  $('#cov').innerHTML=D.coverage.map(x=>`<section class="sec" id="s${x.num.replace('.','-')}"><h3>${x.num} ${esc(x.title)}</h3>${blocks(x.blocks)}</section>`).join('');
+  addEventListener('claude:export',e=>e.detail.setRows('#files',D.files.map(x=>({Crate:x.crate,File:x.path,Design:SEC[x.sec]?.num||'',Responsibility:x.html.replace(/<[^>]+>/g,''),Link:x.href}))));
+}
+
+// ---------------------------------------------------------------- checks
+function checks(){
+  const K=D.checks,F=D.files.length;
+  $('#ckl').innerHTML=`Each build of this page re-reads the chapters and checks them against commit <code>${D.sha.slice(0,7)}</code>. The notes below come from reading the code by hand on 19 December 2026.`;
+  $('#kfig').innerHTML=[[num(K.links),'document links resolve to a file in the repository'],[`${K.anchorsOk} of ${K.anchors}`,'line anchors land on the function or type they name'],[`${K.depOk} of ${K.depRows}`,'crate dependency rows match Cargo.toml'],[num(F),'implementation files, each mapped to a design section']].map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('');
+  const L=(p,l,t)=>`<a href="${esc(gh(p,l))}" target="_blank" rel="noopener"><code>${esc(t||p.split('/').pop())}</code></a>`;
+  $('#fixes').innerHTML=[
+   `<a href="#s5-1">5.1</a> listed <code>state_pack</code> and <code>explain</code> as read tools. <code>state_pack</code> is the <code>state</code> mode of <code>context_pack</code> (${L('crates/cerag-tools/src/tools/context_pack.rs',465)}), and <code>explain</code> is a library module behind <code>cerag explain</code>, not an agent tool. The section now gives the 18 tools and what each profile loads (${L('crates/cerag-tools/src/tools/mod.rs',147,'mod.rs loaded')}).`,
+   `<a href="#s7-2">7.2</a> said Cedar policy decisions. It now says the policy crate evaluates a strict built-in Cedar subset (${L('crates/cerag-policy/src/cedar.rs')}) and does not use the Cedar library.`,
+   `<a href="#s6-1">6.1</a>'s routing pseudocode left out branch deletion: a push whose new SHA is all zeros becomes <code>DropRef</code> work (${L('crates/cerag-server/src/pipeline.rs',679,'pipeline.rs route')}). It now shows that case and the five priorities: interactive, pull request, default branch, branch and backfill.`,
+   `<a href="#s2-1">2.1</a>'s command table left out <code>ci_cmd</code>, <code>issues_cmd</code>, <code>registry_live</code>, <code>verify_attest</code>, <code>verify_judges</code> and <code>policy_gate</code>; it now names them. Chapter 9 also mapped <code>registry_live</code> to 5.3, the model gateway; it now maps to <a href="#s7-5">7.5</a>, whose dependency gate uses it.`].map(x=>`<li>${x}</li>`).join('');
+  $('#oks').innerHTML=[
+   `The 14 run states in ${L('crates/cerag-agent/src/run.rs',18)} match the <a href="#s7-1">7.1</a> state diagram.`,
+   `Gates G0 to G14 in ${L('crates/cerag-verify/src/lib.rs',56)} match <a href="#s7-5">7.5</a>, and the verifier builds base, patched, replay and new-tests-on-base trees.`,
+   `Daemon frames are Hello, Call, Watch, Status, Shutdown and DebugBundle, as in <a href="#s2-3">2.3</a>.`,
+   `Search fuses lanes by reciprocal rank with k = 60, and <code>cerag-retrieve</code> is a four-line placeholder, as <a href="#s5-2">5.2</a> says.`,
+   `Hybrid challenges expire after 60 seconds, and the daemon updates overlays at most every 10 seconds on battery.`,
+   `Sandbox drivers cover Seatbelt, bubblewrap, containers and Firecracker; vector stores cover flat, HNSW and SQLite.`].map(x=>`<li>${x}</li>`).join('');
+  $('#foot').innerHTML=`Built from <code>docs/architecture</code> at <code>${D.sha.slice(0,7)}</code>. Rebuild after editing a chapter: <code>python3 docs/architecture/explorer/build.py</code>`;
+}
+
+// ---------------------------------------------------------------- page
+const NAV=[['map','Map'],['c1','Overview'],['c2','Interfaces'],['c3','Ingestion'],['c4','Code intelligence'],['c5','Retrieval'],['c6','Hosted'],['c7','Changes'],['c8','Operations'],['c9','Crates'],['checked','Checked']];
+$('#nav').innerHTML=NAV.map(([h,t])=>`<a href="#${h}">${t}</a>`).join('');
+const tot=Object.values(D.crates).reduce((s,c)=>s+c.lines,0);
+$('#facts').innerHTML=[[Object.keys(D.crates).length,'Rust crates'],[num(D.files.length),'source files'],[`${Math.round(tot/1000)}k`,'lines of code'],[D.diagrams,'design diagrams, all live']].map(([b,s])=>`<li><b>${b}</b>${s}</li>`).join('');
+$('#doc').innerHTML=D.chapters.map((c,i)=>`<section class="band ch${i%2?' alt':''}" id="${c.id}"><div class="in"><h2>${c.num}. ${esc(c.title)}</h2>${blocks(c.intro)}${c.sections.map(s=>{const cs=SEC2COMP[s.id]||[];return `<section class="sec" id="${s.id}"><div class="sh"><h3>${s.num} ${esc(s.title)}</h3>${cs.length?`<div>${cs.map(x=>`<button class="chip" type="button" data-comp="${x}">Explore ${esc(short(x))}</button>`).join(' ')}</div>`:''}</div>${blocks(s.blocks)}</section>`}).join('')}</div></section>`).join('');
+$('#c9').classList.toggle('alt',D.chapters.length%2===1);
+$('#doc').addEventListener('click',ev=>{const c=ev.target.closest('[data-comp]');if(c)openComp(c.dataset.comp,c)});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('.copy');if(!b)return;try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='Copied'}catch{b.textContent='Copy failed'}setTimeout(()=>b.textContent='Copy',1600)});
+drawMap();crates();checks();wire();
+if(location.hash){const t=document.getElementById(location.hash.slice(1));t&&t.scrollIntoView()}
+}
+</script>
+</body>
+</html>

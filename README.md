@@ -6,6 +6,7 @@
 [![Rust 1.99](https://img.shields.io/badge/rust-1.99-orange.svg)](rust-toolchain.toml)
 [![MCP](https://img.shields.io/badge/protocol-MCP-6f42c1.svg)](docs/tools.md)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-yellow.svg)](#project-status)
+[![Architecture: interactive explorer](https://img.shields.io/badge/architecture-interactive%20explorer-684551.svg)](https://ksypinro.github.io/CeRAG/architecture/explorer.html)
 
 CeRAG indexes a Git repository and serves it to coding agents through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP) and a command-line interface. Agents get fast, cited answers about code (search, symbols, references, call graphs, history, tests, impact) instead of reading files one by one with a shell. A sandboxed change pipeline can also propose edits, verify them and open them for review.
 
@@ -133,6 +134,15 @@ Repository settings live in an optional `.cerag.yaml`. Check it with `cerag conf
 
 The Rust workspace has one crate per boundary, including `cerag-core` (shared types, trust labels, flags), `cerag-parse`, `cerag-facts`, `cerag-link`, `cerag-lexical`, `cerag-vector`, `cerag-retrieve`, `cerag-context`, `cerag-tools`, `cerag-mcp`, `cerag-daemon`, `cerag-server`, `cerag-agent`, `cerag-sandbox`, `cerag-verify` and `cerag-cli` (the `cerag` binary). Architecture decisions are recorded in [docs/adr/](docs/adr/).
 
+To see the whole system at once, open the **[interactive architecture explorer](https://ksypinro.github.io/CeRAG/architecture/explorer.html)**. It shows:
+
+- a live map of the components, with five runtime flows you can play step by step
+- every design diagram, animated
+- a details panel for each component, with its callers, crates, diagrams, pseudocode and source files
+- a crate explorer that shows what each crate depends on
+
+The written chapters it is built from are in [docs/architecture/](docs/architecture/README.md).
+
 ## Repository layout
 
 | Path | Contents |
@@ -157,7 +167,7 @@ The Rust workspace has one crate per boundary, including `cerag-core` (shared ty
 | Security | [Threat model](docs/security/threat-model.md), [controls](docs/security/controls.yaml), [red team](docs/security/red-team.md), [sandbox](docs/sandbox.md), [access control](docs/access-control.md) |
 | Changes | [Change agent](docs/change-agent.md), [proposer policy](docs/proposer-policy.md), [verification](docs/verification.md) |
 | Evaluation | [Accuracy](docs/accuracy.md), [evaluation reports](docs/eval/), [evaluation harness](eval/README.md) |
-| Design | [Architecture decisions](docs/adr/), [GA readiness](docs/ga-readiness.md) |
+| Design | [Interactive architecture explorer](https://ksypinro.github.io/CeRAG/architecture/explorer.html), [architecture chapters](docs/architecture/README.md), [architecture decisions](docs/adr/), [GA readiness](docs/ga-readiness.md) |
 
 ## Development
 
