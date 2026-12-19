@@ -1,21 +1,28 @@
-## Phase
+## Summary
 
-BP-NN · title (link to the phase card in `implementation-plan.md`)
+<!-- What does this change do, and why? -->
 
-## What changed
+Closes #
 
--
+## Type of change
 
-## Exit criteria
+- [ ] Bug fix
+- [ ] New feature or tool
+- [ ] Language pack
+- [ ] Documentation
+- [ ] Refactor, performance or tests only
+- [ ] Breaking change (tool contract, storage format, configuration)
 
-- [ ] Each exit criterion from the phase card, with the evidence that it is met
+## How it was tested
+
+<!-- Commands you ran, tests you added, and anything you checked by hand. -->
 
 ## Checklist
 
 - [ ] `make check` passes locally
-- [ ] Tests added for new behaviour (unit, golden, contract, determinism as relevant)
-- [ ] Interfaces other phases depend on are documented and versioned
-- [ ] Security checklist run (`docs/security/phase-exit-checklist.md`); threat model and `docs/security/controls.yaml` updated if needed
-- [ ] `docs/phase-status.yaml` updated
-- [ ] Architecture decision records added for any technology choice
-- [ ] Actual effort recorded against the estimate
+- [ ] Tests added or updated for the new behaviour (unit, golden, contract, determinism as relevant)
+- [ ] Documentation in `docs/` updated for new tools, configuration keys or procedures
+- [ ] No content (source, prompts, secrets) in telemetry fields; content paths use redaction and trust labels
+- [ ] For security-sensitive changes: threat model and `docs/security/controls.yaml` updated if needed
+- [ ] For technology or design choices: an ADR added under `docs/adr/`
+- [ ] I agree that this contribution is licensed under the project's [MIT License](https://github.com/ksypinro/CeRAG/blob/main/LICENSE)

@@ -1,10 +1,9 @@
 # 0009. Licence of CERAG
 
-- **Status:** Proposed
-- **Date:** 2026-11-13
+- **Status:** Accepted
+- **Date:** 2026-11-13 (proposed), 2026-12-19 (accepted)
 - **Decision:** D14 in `requirement.md` Section 22
 - **Owners:** Project owner
-- **Review date:** Before any public release
 
 ## Context
 
@@ -20,8 +19,11 @@ The licence decides dependency choices (CON-043), whether the repository can be 
 
 ## Decision
 
-Not decided. Until it is: the workspace licence is `LicenseRef-CERAG-Unreleased`, the repository stays private, dependencies must have permissive licences (`deny.toml`), and the release workflow is not run with keyless public signing.
+Open source under the MIT License (`LICENSE` at the repository root). The workspace licence in `Cargo.toml` is `MIT`.
 
 ## Consequences
 
-Revisit before any external user receives a build.
+- Outside contributions are accepted under the same licence (inbound equals outbound), as `CONTRIBUTING.md` states; no contributor licence agreement is required.
+- Dependencies must stay compatible with MIT distribution: `deny.toml` keeps allowing permissive licences only, with copyleft licences banned.
+- The repository can be made public, and release artefacts can be signed through public transparency logs.
+- Crates are still not published to crates.io (`publish = false`); that is a separate decision.
