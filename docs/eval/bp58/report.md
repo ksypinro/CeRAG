@@ -92,8 +92,25 @@ The full list of misses: [toolsel.md](toolsel.md).
 
 ## Retrieval by layer (replay, no model calls)
 
-Pending: the replay of seed 1's recorded searches under each search mode (`auto`, `literal`, `ranked`,
-`symbol`) writes to `runs/bp58/layers/`; its table is added here before the PR.
+Seed 1's full-profile runs made 401 searches: 207 left the mode to the router (`auto`), and the model
+chose one for the rest (`literal` 101, `regex` 83, a few others). `cerag_eval replay --mode retrieval`
+sent the same retrieval calls again with the mode forced to each layer, at no cost, and graded the results against the gold files: recall is the share of a run's gold files found in
+the top 10 of any of its calls, and MRR is the mean reciprocal rank of the first gold file per call.
+These figures are for the 45 runs and the queries the model actually wrote ([layers/](layers/)).
+
+| Search mode | Gold recall at 10 | MRR | Result tokens, all runs |
+|---|---|---|---|
+| As recorded (the model's own modes) | 0.978 | 0.456 | 599,000 |
+| `auto` | 0.972 | 0.444 | 668,000 |
+| `literal` | 0.978 | 0.414 | 415,000 |
+| `ranked` | **0.994** | **0.466** | 1,030,000 |
+| `symbol` | 0.656 | 0.249 | 187,000 |
+
+Ranked search finds the most gold files with the best first rank, but returns 1.7 times the tokens.
+Literal search keeps the same recall for 31% fewer tokens, at a lower MRR. Routing every call through
+`auto` would lose a little against the model's own choices (recall 0.972 against 0.978) and cost 12% more
+tokens; symbol search alone misses a third of the gold files, as expected for free-text queries. Semantic and hybrid modes need an embedding model, which the full
+profile does not attach (BP-31), so they were not replayed.
 
 ## Issues
 
