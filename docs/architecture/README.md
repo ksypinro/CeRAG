@@ -42,6 +42,7 @@ The build checks every repository link, every `#L` line anchor and every crate d
 The GIFs in [`gifs/`](gifs/) are rendered from the explorer by [`explorer/render_gifs.mjs`](explorer/render_gifs.mjs):
 
 - `architecture.gif` is a tall poster of the component map that plays the five runtime flows. The project README opens with it.
+- `how-it-works.gif` plays the README's pipeline (index, store, serve and change) as one flow, lighting each component as the flow reaches it.
 - Each `<diagram>-light.gif` and `<diagram>-dark.gif` pair steps through one chapter diagram. The README's key flows show the one that matches the reader's GitHub theme.
 
 Rebuild the explorer first, then render. The script needs Node.js, Google Chrome (set `CHROME` to use another Chromium binary) and `ffmpeg`:
