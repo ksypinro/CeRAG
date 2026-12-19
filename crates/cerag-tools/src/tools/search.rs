@@ -870,7 +870,7 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
         for g in &a.paths {
             let projects = graph.as_ref().map(|t| t.projects.find(g)).unwrap_or_default();
             if projects.is_empty() || g.contains(['*', '?', '[']) {
-                globs.push(g.clone());
+                globs.extend(path_globs(g));
             } else {
                 for p in projects {
                     let root = &graph.as_ref().expect("found in it").projects.projects[p as usize].root;
@@ -1181,6 +1181,28 @@ pub(super) fn run(engine: &Engine, ctx: &CallContext, raw: &Value) -> Result<Env
     Ok(finish(engine, ctx, r, page, f))
 }
 
+/// A path argument with `./`, a trailing `/` and surrounding space removed; `.` is the root (``).
+pub(crate) fn normalise_path_arg(p: &str) -> String {
+    let p = p.trim();
+    let p = p.strip_prefix("./").unwrap_or(p);
+    let p = p.trim_matches('/');
+    if p == "." { String::new() } else { p.to_string() }
+}
+
+/// The globs a `paths` entry stands for. A pattern with wildcards is used as written; a plain path
+/// matches itself and everything under it, so `tests` and `tests/` filter to the `tests` directory as an
+/// agent expects (BP-58: plain directory names matched nothing, in 72 live searches).
+pub(crate) fn path_globs(p: &str) -> Vec<String> {
+    if p.contains(['*', '?', '[', '{']) {
+        return vec![p.trim().to_string()];
+    }
+    let p = normalise_path_arg(p);
+    if p.is_empty() {
+        return vec!["**".into()];
+    }
+    vec![format!("{p}/**"), p]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1221,6 +1243,17 @@ mod tests {
             ("symbol", vec![]),
         ]);
         assert_eq!(one[0].path, "z.rs");
+    }
+
+    #[test]
+    fn plain_paths_filter_to_the_directory_and_globs_stay_as_written() {
+        assert_eq!(path_globs("tests"), vec!["tests/**", "tests"]);
+        assert_eq!(path_globs("./testing/"), vec!["testing/**", "testing"]);
+        assert_eq!(path_globs("src/a.py"), vec!["src/a.py/**", "src/a.py"]);
+        assert_eq!(path_globs("."), vec!["**"]);
+        assert_eq!(path_globs("tests/**/*.py"), vec!["tests/**/*.py"]);
+        assert_eq!(normalise_path_arg("./src/"), "src");
+        assert_eq!(normalise_path_arg("."), "");
     }
 
     #[test]

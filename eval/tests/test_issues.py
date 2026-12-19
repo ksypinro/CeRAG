@@ -95,6 +95,39 @@ class SeededFaults(unittest.TestCase):
         self.assertEqual(i.trace_ids, [TRACE])
         self.assertIn("--mode retrieval", i.replay)
 
+    def test_answer_cut_off_is_the_cause_and_the_retrieval_chain_is_not_blamed(self):
+        # The first live failure (BP-58): the gold file was opened, then the last turn spent its whole output
+        # cap on hidden reasoning and left no answer.
+        s = Seeded().tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)])
+        s._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "tool_use",
+                                 "output_tokens": 80})
+        s._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "max_tokens",
+                                 "output_tokens": 4096})
+        b = s.done()
+        i = self.one(b, "answer cut off")
+        self.assertIn("4096", i.detail)
+        self.assertEqual(i.evidence["cut_turns"], 1)
+        self.assertNotIn("unused evidence", classes(b))
+        # With an answer, a cut turn earlier in the run is not the cause.
+        s2 = Seeded(answer="src/other.py:1-2").tool("search", {"query": "x"}, results=[item("src/other.py")])
+        s2._line("events.jsonl", {"component": "model", "event": "model_called", "stop_reason": "max_tokens",
+                                  "output_tokens": 4096})
+        self.assertNotIn("answer cut off", classes(s2.done()))
+
+    def test_a_run_that_never_answered_is_blamed_on_its_budget_not_on_unused_evidence(self):
+        b = Seeded(error="budget exhausted").tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)]).done()
+        self.assertIn("budget exhausted", classes(b))
+        self.assertNotIn("unused evidence", classes(b))
+
+    def test_format_miss_when_an_answer_lacks_its_json(self):
+        s = Seeded(answer=f"The bug is in {GOLD}:1-9, where the loop copies the original request.")
+        s.bundle.write_manifest(task={"id": "t1", "class": "T1"}, gold_files=[GOLD], profile="B1", harness="shell",
+                                seed=0, trace_id=TRACE, cerag={"version": "0"}, expected={})
+        b = s.tool("open", {"target": f"{GOLD}:1-9"}, results=[item(GOLD)]).done()
+        i = self.one(b, "format miss")
+        self.assertEqual(i.evidence["expected_key"], "locations")
+        self.assertNotIn("wrong answer with evidence", classes(b))
+
     def test_ranking_miss(self):
         b = (Seeded().tool("search", {"query": "refund", "limit": 1}, results=[item("src/other.py")], omitted=1)
              .decision("fused", count=2, top=[place("src/other.py"), place(GOLD, 2)])

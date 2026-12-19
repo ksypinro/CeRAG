@@ -113,6 +113,11 @@ class Bundle:
             path.write_text(text)
         return h
 
+    def blob_text(self, h: str | None) -> str | None:
+        """A blob's text, or None when it is not in the bundle."""
+        path = self.dir / "blobs" / f"{h}.txt" if h else None
+        return path.read_text(errors="replace") if path is not None and path.exists() else None
+
     def harness_tool(self, name: str, args: dict[str, Any], result: str, ok: bool, duration_s: float,
                      trace_id: str | None = None) -> None:
         """A tool call as the model made it and the text it got back."""

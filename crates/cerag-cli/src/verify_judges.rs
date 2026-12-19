@@ -21,11 +21,12 @@ use std::sync::Arc;
 /// The default judge model: cheap, read from OpenRouter's public list on 2026-11-21.
 pub(crate) const MODEL: &str = "anthropic/claude-haiku-5.5";
 
-/// Known prices (USD per million tokens in, out), as listed on 2026-11-21.
+/// Known prices (USD per million tokens in, out), as listed on 2026-11-21; DeepSeek's re-read on 2026-12-18,
+/// when BP-58's smoke run found the provider charging $0.48 for output, not $0.199.
 pub(crate) fn price(id: &str) -> Option<(f64, f64)> {
     match id {
         "anthropic/claude-haiku-5.5" => Some((0.10, 0.50)),
-        "deepseek/deepseek-v4.1-flash" => Some((0.05, 0.199)),
+        "deepseek/deepseek-v4.1-flash" => Some((0.05, 0.48)),
         "openai/gpt-6-luna" => Some((0.10, 0.50)),
         _ => None,
     }

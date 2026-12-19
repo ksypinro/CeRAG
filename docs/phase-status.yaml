@@ -719,7 +719,7 @@ pending:
         The compliance framework references are an indicative mapping, not reviewed by an auditor.
         No schedule runs `compliance run` yet; the Helm chart has no CronJob for it.
   - phase: BP-56
-    merged: pending
+    merged: 2026-12-18
     local_evidence:
       - >-
         A decision record for each technique (docs/eval/bp56/). Enabled: G14 property, fuzz and formal
@@ -780,3 +780,48 @@ pending:
         `cerag queue` is run by hand; the server does not poll the host for queue changes, and only
         GitHub's queue branch names are read. Commit overlays label citations `@worktree` and report lag
         against HEAD, as pull-request overlays already do.
+  - phase: BP-58
+    merged: pending
+    local_evidence:
+      - >-
+        The live evaluation ran once inside its $3 approval: $1.67 billed by OpenRouter
+        (deepseek/deepseek-v4.1-flash), $3.52 for all development against the $20 cap. Rehearsal on the
+        scripted model, smoke, main run (two seeds), tool selection and a confirmation run, on 45 public
+        tasks (29 SWE-bench Lite T1, 16 mined T3) from pytest, pylint and requests (docs/eval/bp58/).
+      - >-
+        The go-or-stop record states a verdict for each deferred live check. M0 passed (B0 measured).
+        M1 failed: context precision +0.165 [+0.086, +0.240] passed, success +0.027 directional, tokens
+        per task +29,500 [+9,100, +51,600] worse, tool selection 76.9% of 39 against 0.90. M2 T3 and M4
+        directional. M6 and M7 not measured.
+      - >-
+        The issue sweep found four CERAG defects, fixed and verified by replaying all 45 full-profile runs
+        (659 of 733 calls identical, every difference one of the fixes): plain directory paths in `search`
+        and `symbol` matched nothing, `tree` refused `.`, `ref` refused the commit that citations show,
+        and `cerag replay` compared against the current directory. Harness fixes (a last turn when the
+        budget is spent, one reminder for a missing answer JSON, a retry when hidden reasoning fills the
+        output cap) raised the full profile from 0.749 to 0.885 on the 27 affected tasks.
+      - >-
+        Every failed run has an attributed cause (23, 1 and 9 in the three live passes). The issue finder
+        gained the classes `answer cut off` and `format miss`; budget refusals are no longer tool errors.
+        The DeepSeek price was corrected to $0.48 per million output tokens, and the ledger adjusted
+        to the billed figures, BP-56 included.
+    open_items:
+      - >-
+        M1 stop rule: no post-development release until tokens per task and tool selection pass. The
+        core profile sends about 2,830 tokens of tool definitions per request (B0 about 250), which is
+        about 24,000 of the 29,500 extra tokens per task. Tool selection misses `history` (3 of 6) and
+        follow-up reads that belong to `open` (3 of 5).
+      - >-
+        One model, one harness, 45 Python tasks; most intervals are directional. Seed 0 ran before the
+        fixes and is not averaged with seed 1; seed 2 did not fit under the main ceiling.
+      - >-
+        Not measured: T2 (needs human rubrics), M6 judge precision (the labelled set quotes this private
+        repository), M7 change tasks (no T6 container environments without new downloads).
+      - >-
+        Not fixed: agents leave cut result pages unread (loop); `references` refuses a bare name; the
+        model sometimes spends two turns in a row on hidden reasoning with no output. The latency
+        figures come from a debug build.
+      - >-
+        CERAG's tool descriptions (from this private repository) were sent to OpenRouter with the public
+        tasks, as the owner approved. The OpenRouter key was visible in terminal scrollback earlier and
+        should be rotated.

@@ -448,3 +448,35 @@ fn validation_errors_are_actionable() {
         "namespaced names are accepted"
     );
 }
+
+/// Calls as agents made them in the BP-58 live run, which failed before: a plain directory in `paths`,
+/// `.` as the tree root, and the commit a citation shows as `ref`.
+#[test]
+fn agent_shaped_paths_roots_and_refs_are_understood() {
+    let f = indexed();
+    let e = &f.engine;
+    for dir in ["tests", "tests/", "./tests"] {
+        let r = ok(e, "search", json!({"query": "handle_request", "paths": [dir]}));
+        assert!(!r.results.is_empty(), "{dir}: {:?}", r.notes);
+        assert!(
+            paths(&r).iter().all(|p| p.starts_with("tests/")),
+            "{dir}: {:?}",
+            paths(&r)
+        );
+    }
+    let r = ok(e, "symbol", json!({"name": "handle_request", "path": "src"}));
+    assert!(!r.results.is_empty());
+
+    let root = ok(e, "tree", json!({"path": "."}));
+    assert_eq!(paths(&root), paths(&ok(e, "tree", json!({}))));
+    assert!(!ok(e, "tree", json!({"path": "./src/"})).results.is_empty());
+
+    let head = ok(e, "search", json!({"query": "handle_request"}));
+    let commit = head.scope.commit.clone().unwrap();
+    for r in [&commit[..7], commit.as_str(), "main"] {
+        let got = ok(e, "search", json!({"query": "handle_request", "ref": r}));
+        assert_eq!(got.scope.commit.as_deref(), Some(commit.as_str()), "{r}");
+    }
+    let err = call(e, "search", json!({"query": "x", "ref": "0000000"})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidParams);
+}

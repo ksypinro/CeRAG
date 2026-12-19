@@ -31,7 +31,7 @@ from . import env as envmod
 from . import miner
 from .adapters import ClaudeCodeAdapter, CodexAdapter, ShellHarnessAdapter
 from .ledger import BudgetExceeded, BudgetGuard, GuardedClient, Ledger, PriceUnknown, estimate_run_usd
-from .model import AnthropicClient, Prices
+from .model import REHEARSAL, Prices, client_for
 from .recorder import Bundle
 from .profiles import PROFILES
 from .report import write_report
@@ -118,7 +118,9 @@ def cmd_run(a: argparse.Namespace) -> int:
             print(f"unknown profile {p}; known: {', '.join(PROFILES)}", file=sys.stderr)
             return 2
     harnesses = a.harnesses.split(",")
-    paid = bool(a.judge_model) or "shell" in harnesses
+    # The rehearsal model is free: its prices only price the estimate, and nothing reaches the ledger.
+    rehearsal = a.model == REHEARSAL and not a.judge_model
+    paid = not rehearsal and (bool(a.judge_model) or "shell" in harnesses)
     guard = None
     if paid:
         # Every paid call goes through the guard (implementation plan Section 1.5).
@@ -129,7 +131,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         ledger = Ledger(a.ledger)
         guard = BudgetGuard(ledger, prices, step=a.step, step_ceiling_usd=a.step_ceiling, run=str(a.out))
         if a.tokens_per_run:
-            runs = len(tasks) * len(profiles) * a.seeds
+            runs = len(tasks) * len(profiles) * a.seeds * len(harnesses)
             try:
                 estimate = estimate_run_usd(prices, runs, a.tokens_per_run)
                 guard.preflight(estimate)
@@ -143,12 +145,15 @@ def cmd_run(a: argparse.Namespace) -> int:
               "Pass --subscription to confirm it runs under a subscription with no per-call charge.", file=sys.stderr)
         return 2
     adapters = {}
+    clients = []
     for h in harnesses:
         if h == "shell":
             if not a.model:
                 print("--model is required for the shell harness", file=sys.stderr)
                 return 2
-            adapters[h] = ShellHarnessAdapter(GuardedClient(AnthropicClient(a.model), guard), prices=prices,
+            client = client_for(a.model)
+            clients.append(client)
+            adapters[h] = ShellHarnessAdapter(client if rehearsal else GuardedClient(client, guard), prices=prices,
                                               long_context_tokens=a.long_context_tokens, docker_image=a.t6_image,
                                               descriptions=_descriptions(a.descriptions))
         elif h == "claude-code":
@@ -158,20 +163,34 @@ def cmd_run(a: argparse.Namespace) -> int:
         else:
             print(f"unknown harness {h}", file=sys.stderr)
             return 2
-    judge = GuardedClient(AnthropicClient(a.judge_model), guard) if a.judge_model else None
-    manifest = {"prices": {"input_per_mtok": a.price_in, "output_per_mtok": a.price_out}, "step": a.step,
+    judge = GuardedClient(client_for(a.judge_model), guard) if a.judge_model else None
+    manifest = {"prices": {"input_per_mtok": a.price_in, "output_per_mtok": a.price_out},
+                "step": "rehearsal" if rehearsal else a.step,
                 "subscription_harnesses": external}
     try:
-        out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, out_dir=Path(a.out),
+        out = run(RunSpec(tasks=tasks, profiles=profiles, adapters=adapters, seeds=a.seeds, first_seed=a.first_seed,
+                          out_dir=Path(a.out),
                           judge=judge, workers=a.workers, record=not a.no_record, manifest=manifest))
     except BudgetExceeded as e:
         print(f"stopped: {e}\nresults so far: {Path(a.out) / 'results.jsonl'}", file=sys.stderr)
         return 3
     print(f"results: {out}")
+    _report_provider_cost(clients, Path(a.out))
     if guard:
         s = guard.ledger.state()
         print(f"spent: ${s['spent_usd']:.4f} of ${s['cap_usd']:.2f} ({guard.ledger.path})")
     return 0
+
+
+def _report_provider_cost(clients: list, out: Path) -> None:
+    """The cost the provider reported, beside the ledger's own pricing (the BP-58 smoke price check)."""
+    reported = [c for c in clients if getattr(c, "reported_calls", 0)]
+    if not reported:
+        return
+    usd = sum(c.reported_usd for c in reported)
+    calls = sum(c.reported_calls for c in reported)
+    (out / "provider_cost.json").write_text(json.dumps({"usd": usd, "calls": calls}, indent=2) + "\n")
+    print(f"provider-reported cost: ${usd:.4f} over {calls} call(s)")
 
 
 def cmd_issues(a: argparse.Namespace) -> int:
@@ -254,7 +273,7 @@ def cmd_toolsel(a: argparse.Namespace) -> int:
                 return 2
             guard = BudgetGuard(Ledger(a.ledger), Prices(a.price_in, a.price_out), step=a.step,
                                 step_ceiling_usd=a.step_ceiling, run=str(a.out))
-            selectors[h] = toolsel.shell_selector(GuardedClient(AnthropicClient(a.model), guard), Path(a.manifest),
+            selectors[h] = toolsel.shell_selector(GuardedClient(client_for(a.model), guard), Path(a.manifest),
                                                   _descriptions(a.descriptions), a.profile)
         elif h in ("claude-code", "codex"):
             if not a.repo:
@@ -282,7 +301,7 @@ def cmd_support(a: argparse.Namespace) -> int:
             return 2
         guard = BudgetGuard(Ledger(a.ledger), Prices(a.price_in, a.price_out), step=a.step,
                             step_ceiling_usd=a.step_ceiling, run=str(a.out))
-        client = GuardedClient(AnthropicClient(a.model), guard)
+        client = GuardedClient(client_for(a.model), guard)
     r = support.evaluate(items, client)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -344,12 +363,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--tasks", nargs="+", required=True)
     s.add_argument("--profiles", default="B0")
     s.add_argument("--harnesses", default="shell")
-    s.add_argument("--model", help="model for the shell harness (Anthropic Messages API)")
+    s.add_argument("--model", help="model for the shell harness: provider/model through OpenRouter, else Anthropic's API")
     s.add_argument("--cli-model", help="model passed to external CLIs; their default when omitted")
     s.add_argument("--judge-model", help="model for the T2 rubric judge")
     s.add_argument("--price-in", type=float, help="USD per million input tokens")
     s.add_argument("--price-out", type=float, help="USD per million output tokens")
     s.add_argument("--seeds", type=int, default=1)
+    s.add_argument("--first-seed", type=int, default=0, help="the first seed of this pass; later passes add seeds")
     s.add_argument("--workers", type=int, default=1)
     s.add_argument("--classes", help="comma-separated task classes to run")
     s.add_argument("--limit", type=int)
@@ -399,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("toolsel", help="tool-selection accuracy for CERAG's core tools (TOOL-002)")
     s.add_argument("--set", default="eval/sets/tool-selection.jsonl")
     s.add_argument("--harnesses", default="shell")
-    s.add_argument("--model", help="model for the shell harness (Anthropic Messages API)")
+    s.add_argument("--model", help="model for the shell harness: provider/model through OpenRouter, else Anthropic's API")
     s.add_argument("--cli-model", help="model passed to external CLIs; their default when omitted")
     s.add_argument("--repo", help="repository the external CLIs reach CERAG over (indexed first)")
     s.add_argument("--price-in", type=float, help="USD per million input tokens (shell harness)")
@@ -418,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("support", help="agreement of the citation support judge with labelled claims (CTX-064)")
     s.add_argument("--set", default="eval/sets/support-calibration.jsonl")
-    s.add_argument("--model", help="judge model (Anthropic Messages API); without it, the lexical baseline only")
+    s.add_argument("--model", help="judge model (provider/model through OpenRouter, else Anthropic); without it, the lexical baseline only")
     s.add_argument("--price-in", type=float, help="USD per million input tokens")
     s.add_argument("--price-out", type=float, help="USD per million output tokens")
     s.add_argument("--ledger", help="spend ledger (default $CERAG_LEDGER or ~/.cerag/ledger.json)")

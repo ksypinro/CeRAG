@@ -24,7 +24,8 @@ class GitError(RuntimeError):
 
 
 def git(*args: str, cwd: str | Path | None = None, input: bytes | None = None) -> bytes:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
+    # GIT_NO_LAZY_FETCH: a partial clone never fetches missing objects behind the harness's back.
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1"}
     # Never run hooks, filters or fsmonitor from task repositories.
     hardened = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                 "-c", "protocol.file.allow=user", "-c", "submodule.recurse=false"]
@@ -41,8 +42,23 @@ def repo_url(repo: str) -> str:
     return f"https://{repo}.git"
 
 
+def local_clone(repo: str) -> Path | None:
+    """A local clone that stands in for `repo`, from CERAG_EVAL_LOCAL_REPOS (a directory of clones named
+    after the repository, as `eval/data/swebench/repos/`). Snapshots are then read from it with lazy
+    fetching off, so a run downloads nothing (BP-58)."""
+    root = os.environ.get("CERAG_EVAL_LOCAL_REPOS")
+    if not root:
+        return None
+    path = Path(root) / repo.rstrip("/").removesuffix(".git").split("/")[-1]
+    return path if (path / ".git").exists() or (path / "HEAD").exists() else None
+
+
 def mirror(repo: str, cache: Path = CACHE) -> Path:
-    """A bare mirror of the repository in the cache, fetched if it already exists."""
+    """A bare mirror of the repository in the cache, fetched if it already exists; or the local clone
+    named by CERAG_EVAL_LOCAL_REPOS, used as it is."""
+    local = local_clone(repo)
+    if local is not None:
+        return local
     dest = cache / "repos" / (_SAFE.sub("_", repo).strip("_") + ".git")
     if dest.exists():
         git("fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*", cwd=dest)

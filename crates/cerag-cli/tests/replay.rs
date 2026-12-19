@@ -103,6 +103,24 @@ fn a_recorded_run_replays_identically_and_a_changed_index_is_reported() {
         (&4.into(), &4.into(), &0.into())
     );
     assert_eq!(report["same_generations"], true);
+
+    // Without `--repo`, the workspace the bundle's manifest records (BP-58): the test runs from another
+    // directory, so replaying against the current directory would differ on every call.
+    let manifest = bundle.join("manifest.json");
+    let before = std::fs::read_to_string(&manifest).ok();
+    std::fs::write(
+        &manifest,
+        serde_json::json!({"v": 1, "workspace": repo}).to_string(),
+    )
+    .unwrap();
+    let (code, out, err) = cerag(&home, None, &["replay", bundle.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["identical"], 4, "{out}");
+    match before {
+        Some(text) => std::fs::write(&manifest, text).unwrap(),
+        None => std::fs::remove_file(&manifest).unwrap(),
+    }
     assert_eq!(
         std::fs::read_to_string(bundle.join("events.jsonl"))
             .unwrap()

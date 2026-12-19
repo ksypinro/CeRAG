@@ -1,0 +1,20 @@
+{
+ "mode": "retrieval",
+ "k": 10,
+ "overrides": {
+  "mode": "literal"
+ },
+ "runs": 45,
+ "summary": {
+  "recorded": {
+   "gold_recall": 0.9777777777777777,
+   "mrr": 0.45615681112758566,
+   "tokens": 598977
+  },
+  "replayed": {
+   "gold_recall": 0.9777777777777777,
+   "mrr": 0.4142994526930429,
+   "tokens": 415356
+  }
+ }
+}
