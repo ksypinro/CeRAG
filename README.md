@@ -8,6 +8,17 @@
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-yellow.svg)](#project-status)
 [![Architecture: interactive explorer](https://img.shields.io/badge/architecture-interactive%20explorer-684551.svg)](https://ksypinro.github.io/CeRAG/architecture/explorer.html)
 
+<p align="center">
+  <a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html">
+    <img src="docs/architecture/gifs/architecture.gif" alt="Animated CeRAG architecture map. Five layers, from entry points through coordination, index and query, and changes and verification, down to state. Five runtime flows play through them step by step: indexing a repository, hosted webhook ingest, answering an agent request, managing a change and federated fleet search.">
+  </a>
+</p>
+
+<p align="center">
+  <b><a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html">Open the interactive architecture explorer</a></b><br>
+  <sub>Select any component to see its code flow, diagrams, crates and source files. All 119 design diagrams are animated.</sub>
+</p>
+
 CeRAG indexes a Git repository and serves it to coding agents through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP) and a command-line interface. Agents get fast, cited answers about code (search, symbols, references, call graphs, history, tests, impact) instead of reading files one by one with a shell. A sandboxed change pipeline can also propose edits, verify them and open them for review.
 
 It ships as a single binary, `cerag`, runs fully offline in local mode, and scales to a multi-tenant server mode.
@@ -142,6 +153,49 @@ To see the whole system at once, open the **[interactive architecture explorer](
 - a crate explorer that shows what each crate depends on
 
 The written chapters it is built from are in [docs/architecture/](docs/architecture/README.md).
+
+### Four key flows
+
+Each animation follows one flow from the design chapters, step by step. Select a title to open that section in the explorer.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html#s3-3"><b>Parse and chunk a file</b></a><br>
+      <sub>A bounded worker, or pattern extraction, turns each eligible file into positional facts. The facts are then split into chunks with IDs, scope context and headers.</sub><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/gifs/parse-and-chunk-dark.gif">
+        <img src="docs/architecture/gifs/parse-and-chunk-light.gif" width="380" alt="Animated flow: parse and chunk an eligible file">
+      </picture>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html#s5-2"><b>Search</b></a><br>
+      <sub>A query is routed by its shape to deterministic or ranked lanes. The lanes are fused by rank, optionally reranked, and rendered as cited excerpts within the budget.</sub><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/gifs/search-dark.gif">
+        <img src="docs/architecture/gifs/search-light.gif" width="380" alt="Animated flow: route, retrieve, fuse and render search results">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html#s5-4"><b>Fit a cited context pack</b></a><br>
+      <sub>Seeds from explicit paths, a diff or a search are expanded through the graph. Variants are then fitted and re-rendered until the pack is under its token budget.</sub><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/gifs/context-pack-dark.gif">
+        <img src="docs/architecture/gifs/context-pack-light.gif" width="380" alt="Animated flow: assemble a cited context pack under a hard budget">
+      </picture>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://ksypinro.github.io/CeRAG/architecture/explorer.html#s7-5"><b>Verify a change</b></a><br>
+      <sub>A candidate patch is rebuilt on independent trees, tested four ways and run through the gates. The result is a report with an attestation, or a blocked or draft-only outcome.</sub><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/gifs/verification-dark.gif">
+        <img src="docs/architecture/gifs/verification-light.gif" width="380" alt="Animated flow: verify a candidate under independent policy">
+      </picture>
+    </td>
+  </tr>
+</table>
 
 ## Repository layout
 
