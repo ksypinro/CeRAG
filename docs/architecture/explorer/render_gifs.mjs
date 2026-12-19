@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Renders the README GIFs from the architecture explorer:
 //   - architecture.gif: a tall poster of the component map that plays the five runtime flows
+//   - how-it-works.gif: the README's index, store, serve and change pipeline, played as one flow
 //   - a light and a dark GIF per chapter diagram listed in DIAGRAMS, stepped through the explorer's own player
 //
 // Needs Google Chrome (set CHROME to use another Chromium binary) and ffmpeg on PATH.
 // Rebuild explorer.html first, then run:
-//   node docs/architecture/explorer/render_gifs.mjs [--only=poster|diagrams] [--probe] [--frames=N]
+//   node docs/architecture/explorer/render_gifs.mjs [--only=poster|how|diagrams] [--probe] [--frames=N] [--keep=DIR]
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -151,33 +152,122 @@ async function record(page, file, width, height, next) {
   }
 }
 
-// ---------------------------------------------------------------- the tall architecture poster
-const POSTER_W = 900;
-const INTRO = {
-  'Index a repository': 'How a local repository becomes a published, searchable generation.',
-  'Hosted webhook ingest': 'How a Git host event becomes indexed evidence in server mode.',
-  'Answer an agent request': 'How a tool call from an agent is authorized, answered and cited.',
-  'Manage a change': 'How a managed run plans, edits, checks and verifies a change.',
-  'Federated fleet search': 'How one search fans out across a fleet of repositories.',
-};
+// ---------------------------------------------------------------- animated maps (plum, theme-neutral)
+// A map is a set of bands (rows or boxes), placed nodes and edges, and one or more flows whose steps
+// walk existing edges. mapPage() turns it into a page; mapScript() lays it out and exposes frame(t).
+const MAP_W = 900;
+const W = MAP_W - 44;
+const c6 = k => W * (k + 0.5) / 6;
+const SITE_FOOT = 'ksypinro.github.io/CeRAG';
 
-function posterHtml() {
-  const data = { hero: HERO, flows: FLOWS, gfill: GFILL, facts: FACTS, intro: INTRO };
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>CeRAG architecture poster</title>
+// The component map from chapter 1, laid out top to bottom, playing the explorer's five runtime flows.
+function heroMap() {
+  const POS = {
+    Host: [c6(0), 92], CLI: [c6(1), 92], MCP: [c6(2), 92], SDK: [c6(3), 92], Client: [c6(4), 92], Ops: [c6(5), 92],
+    Pipeline: [c6(0), 298], Daemon: [c6(1), 298], Api: [c6(2), 298], Auth: [c6(3), 298], Fleet: [c6(4), 298], Run: [c6(5), 298],
+    Intake: [87.5, 500], Read: [313, 500], Pack: [466, 500],
+    Parse: [87.5, 596], Graph: [226, 596], Search: [365, 596], Models: [503.5, 596],
+    Policy: [656, 500], Verify: [788, 500], Write: [656, 596], Build: [788, 596],
+    Catalog: [175, 798], CAS: [394, 798], Records: [766, 798],
+  };
+  const NW = { Entrypoints: 128, Runtime: 128, Compute: 128, Change: 122, State: 178 };
+  const label = Object.fromEntries(HERO.groups.map(g => [g.id, g.label]));
+  const band = (g, x, y, w, h, desc) => ({ title: label[g], desc, x, y, w, h });
+  return {
+    head: {
+      eyebrow: 'CeRAG · Codebase Engineering RAG',
+      title: 'How CeRAG turns a repository into cited evidence',
+      size: 31,
+      lead: 'CeRAG indexes Git repositories into commit-pinned, searchable evidence, serves it to coding agents through one tool contract, and carries bounded source changes from plan through independent verification to a human review decision.',
+      facts: FACTS,
+    },
+    foot: `Live, clickable version with every component, code flow and all ${D.diagrams} diagrams: <b>${SITE_FOOT}</b>`,
+    bands: [
+      band('Entrypoints', 0, 0, W, 136, 'where requests and events arrive'),
+      band('Runtime', 0, 206, W, 136, 'processes that admit, authorize and route work'),
+      band('Compute', 0, 412, 572, 236, 'turn commits into evidence and answer reads'),
+      band('Change', 588, 412, 268, 236, 'sandboxed edits and independent gates'),
+      band('State', 0, 718, W, 128, 'versioned metadata, immutable objects and audit'),
+    ],
+    nodes: HERO.nodes.map(n => ({ id: n.id, label: n.label, fill: GFILL[n.group], x: POS[n.id][0], y: POS[n.id][1], w: NW[n.group] })),
+    edges: HERO.edges.map(e => ({ a: e.a, b: e.b })),
+    flows: FLOWS,
+    intro: {
+      'Index a repository': 'How a local repository becomes a published, searchable generation.',
+      'Hosted webhook ingest': 'How a Git host event becomes indexed evidence in server mode.',
+      'Answer an agent request': 'How a tool call from an agent is authorized, answered and cited.',
+      'Manage a change': 'How a managed run plans, edits, checks and verifies a change.',
+      'Federated fleet search': 'How one search fans out across a fleet of repositories.',
+    },
+    dim: 'outside-flow',
+  };
+}
+
+// The README's "How it works" pipeline in four rows: index, store, serve and change.
+function howMap() {
+  const [mint, sage, sand, mauve, rose] = ['#e9fae3', '#dee8d5', '#d5c7bc', '#ac92a6', '#bd8b9c'];
+  const row = [84, 244, 404, 564];
+  const n = (id, label, fill, x, r, w = 124) => ({ id, label, fill, x, y: row[r], w });
+  const steps = [
+    ['repo', 'classify', 'Files are read at a pinned commit. Path rules, repository settings, attributes and content heuristics decide each file’s class and whether it is indexed.'],
+    ['classify', 'parse', 'Each eligible file is parsed by a bundled language extractor, in an isolated worker when configured.'],
+    ['parse', 'facts', 'The extractor emits positional facts: byte ranges, outline, occurrences, roles, scopes and imports.'],
+    ['facts', 'link', 'The linker groups facts by module and language and resolves each use against a symbol table.'],
+    ['link', 'graph', 'Resolved references become the code graph, annotated with owners, tests, documentation and importance.'],
+    ['parse', 'idx', 'Facts and masked text become lexical shards: fielded terms, symbols and trigram postings. Optional embeddings fill the vector index.'],
+    ['graph', 'cas', 'Graph tables and every new object are written to the immutable, content-addressed segment store.'],
+    ['cas', 'idx', 'Index shards are read back from immutable segments, and shards for unchanged content are reused.'],
+    ['idx', 'retrieve', 'A query picks lanes by its shape, and the lanes are fused by reciprocal rank.'],
+    ['retrieve', 'mcp', 'Results are ranked, cited as `path:start-end@commit` and fitted to a token budget.'],
+    ['mcp', 'agents', 'Coding agents get structured, cited answers through MCP tools or the `cerag` command.'],
+    ['retrieve', 'change', 'A managed change plans from the same pinned, cited evidence.'],
+    ['change', 'sandbox', 'Edits apply in a private workspace, and checks run inside the sandbox.'],
+    ['sandbox', 'verify', 'An independent verifier replays the patch on fresh trees and runs the gates: build, tests, policy, secrets, property and fuzz checks.'],
+    ['verify', 'proposal', 'Only a candidate that passes every gate becomes a proposal for human review, with its report and attestation.'],
+  ];
+  const name = 'From a Git commit to cited answers and reviewed changes';
+  return {
+    head: { eyebrow: 'How it works', title: name, size: 26 },
+    foot: `Every component, code flow and design diagram, live: <b>${SITE_FOOT}</b>`,
+    bands: [
+      { title: 'Index', desc: 'read, classify and parse a commit into facts and a code graph', x: 0, y: 0, w: W, h: 122 },
+      { title: 'Store', desc: 'searchable indexes over immutable segments', x: 0, y: 160, w: W, h: 122 },
+      { title: 'Serve', desc: 'ranked, cited and budgeted answers for coding agents', x: 0, y: 320, w: W, h: 122 },
+      { title: 'Change', desc: 'sandboxed edits, independent gates, human review', x: 0, y: 480, w: W, h: 122 },
+    ],
+    nodes: [
+      n('repo', 'Git repository', rose, c6(0), 0), n('classify', 'Classify', mint, c6(1), 0), n('parse', 'Parse (sandboxed)', mint, c6(2), 0),
+      n('facts', 'Facts', mint, c6(3), 0), n('link', 'Link', mint, c6(4), 0), n('graph', 'Graph', mint, c6(5), 0),
+      n('idx', 'Lexical, symbol and vector indexes', sage, c6(2), 1, 210), n('cas', 'Content-addressed store', sage, 772, 1, 152),
+      n('agents', 'Coding agents', rose, c6(0), 2), n('mcp', 'MCP and CLI', sand, c6(1), 2), n('retrieve', 'Retrieve, rank, cite and budget', sand, 400, 2, 190),
+      n('change', 'Change agent', mauve, c6(2), 3), n('sandbox', 'Sandbox', mauve, c6(3), 3), n('verify', 'Verification gates', mauve, c6(4), 3),
+      n('proposal', 'Proposal for review', rose, c6(5), 3),
+    ],
+    edges: steps.map(([a, b]) => ({ a, b })),
+    flows: [{ name, steps }],
+    intro: { [name]: 'One pass through the whole system, from indexing to a reviewed change.' },
+    dim: 'until-visited',
+  };
+}
+
+function mapPage(map) {
+  const { head } = map;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${head.title}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
 :root{--sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
 *{box-sizing:border-box}html,body{margin:0;background:#684551}
-body{width:${POSTER_W}px;font-family:var(--sans);color:#fff;-webkit-font-smoothing:antialiased}
-#p{width:${POSTER_W}px;padding:32px 22px 24px}
+body{width:${MAP_W}px;font-family:var(--sans);color:#fff;-webkit-font-smoothing:antialiased}
+#p{width:${MAP_W}px;padding:32px 22px 24px}
 .eb{font:700 12.5px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#e9fae3}
-h1{margin:12px 0 10px;font:700 31px/1.12 var(--sans);letter-spacing:-.012em}
+h1{margin:12px 0 10px;font:700 ${head.size}px/1.12 var(--sans);letter-spacing:-.012em}
 .lead{margin:0;font:400 15.5px/1.5 var(--sans);color:#f2e7eb}
 .facts{display:flex;gap:8px;margin-top:16px}
 .facts span{font:500 13px/1 var(--sans);padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.1);color:#f2e7eb}
 .facts b{color:#e9fae3;font-weight:700;margin-right:4px}
 .flows{display:flex;gap:7px;margin:22px 0 12px}
+.flows:empty{display:none}.flows:empty+.cap{margin-top:18px}
 .flows span{flex:1;text-align:center;font:600 12.5px/1.15 var(--sans);padding:9px 4px;border-radius:999px;border:1.5px solid rgba(255,255,255,.26);color:#f2e7eb;white-space:nowrap}
 .flows span.on{background:#e9fae3;border-color:#e9fae3;color:#3d2730}
 .cap{height:104px;border-radius:14px;background:rgba(40,20,28,.28);border:1px solid rgba(255,255,255,.12);padding:14px 18px;display:flex;gap:16px}
@@ -201,47 +291,27 @@ svg{display:block;margin-top:18px;overflow:visible}
 .foot{margin-top:16px;text-align:center;font:500 14px/1.4 var(--sans);color:#f2e7eb}
 .foot b{color:#e9fae3}
 </style></head><body><div id="p">
-<div class="eb">CeRAG · Codebase Engineering RAG</div>
-<h1>How CeRAG turns a repository into cited evidence</h1>
-<p class="lead">CeRAG indexes Git repositories into commit-pinned, searchable evidence, serves it to coding agents through one tool contract, and carries bounded source changes from plan through independent verification to a human review decision.</p>
-<div class="facts" id="facts"></div>
+<div class="eb">${head.eyebrow}</div>
+<h1>${head.title}</h1>
+${head.lead ? `<p class="lead">${head.lead}</p>` : ''}
+${head.facts ? '<div class="facts" id="facts"></div>' : ''}
 <div class="flows" id="flows"></div>
 <div class="cap"><div class="k" id="ck"></div><div class="t" id="ct"></div></div>
 <svg id="m"></svg>
-<div class="foot">Live, clickable version with every component, code flow and all ${D.diagrams} diagrams: <b>ksypinro.github.io/CeRAG</b></div>
+<div class="foot">${map.foot}</div>
 </div><script>
-const DATA=${JSON.stringify(data)};
-${posterScript.toString()}
-posterScript(DATA);
+${mapScript.toString()}
+mapScript(${JSON.stringify({ ...map, W })});
 </script></body></html>`;
 }
 
-// Runs inside the poster page. Lays the map out top to bottom and exposes frame(t) and TOTAL.
-function posterScript({ hero, flows, gfill, facts, intro }) {
+// Runs inside the map page. Lays the map out and exposes frame(t) and TOTAL.
+function mapScript({ head, bands, nodes, edges: edgeList, flows, intro, dim, W }) {
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const fmt = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
-  $('facts').innerHTML = facts.map(([b, s]) => `<span><b>${b}</b>${s}</span>`).join('');
-  $('flows').innerHTML = flows.map((f, i) => `<span>${i + 1} · ${esc(f.name)}</span>`).join('');
-
-  const W = 856, c6 = k => W * (k + 0.5) / 6;
-  const BANDS = [
-    ['Entrypoints', 0, 0, W, 136, 'where requests and events arrive'],
-    ['Runtime', 0, 206, W, 136, 'processes that admit, authorize and route work'],
-    ['Compute', 0, 412, 572, 236, 'turn commits into evidence and answer reads'],
-    ['Change', 588, 412, 268, 236, 'sandboxed edits and independent gates'],
-    ['State', 0, 718, W, 128, 'versioned metadata, immutable objects and audit'],
-  ];
-  const POS = {
-    Host: [c6(0), 92], CLI: [c6(1), 92], MCP: [c6(2), 92], SDK: [c6(3), 92], Client: [c6(4), 92], Ops: [c6(5), 92],
-    Pipeline: [c6(0), 298], Daemon: [c6(1), 298], Api: [c6(2), 298], Auth: [c6(3), 298], Fleet: [c6(4), 298], Run: [c6(5), 298],
-    Intake: [87.5, 500], Read: [313, 500], Pack: [466, 500],
-    Parse: [87.5, 596], Graph: [226, 596], Search: [365, 596], Models: [503.5, 596],
-    Policy: [656, 500], Verify: [788, 500], Write: [656, 596], Build: [788, 596],
-    Catalog: [175, 798], CAS: [394, 798], Records: [766, 798],
-  };
-  const NW = { Entrypoints: 128, Runtime: 128, Compute: 128, Change: 122, State: 178 };
-  const label = Object.fromEntries(hero.groups.map(g => [g.id, g.label]));
+  if (head.facts) $('facts').innerHTML = head.facts.map(([b, s]) => `<span><b>${b}</b>${s}</span>`).join('');
+  if (flows.length > 1) $('flows').innerHTML = flows.map((f, i) => `<span>${i + 1} · ${esc(f.name)}</span>`).join('');
 
   const ctx = document.createElement('canvas').getContext('2d');
   ctx.font = '600 12.5px "Hanken Grotesk"';
@@ -251,13 +321,13 @@ function posterScript({ hero, flows, gfill, facts, intro }) {
     return [...out, cur];
   };
   const N = {};
-  hero.nodes.forEach(n => { const [x, y] = POS[n.id], w = NW[n.group]; N[n.id] = { ...n, x, y, w, lines: wrap(n.label, w - 16) }; });
+  nodes.forEach(n => { N[n.id] = { ...n, lines: wrap(n.label, n.w - 16) }; });
   const rows = {};
   Object.values(N).forEach(n => { rows[n.y] = Math.max(rows[n.y] || 0, n.lines.length); });
   Object.values(N).forEach(n => { n.h = rows[n.y] * 15.5 + 16; });
 
   // Edge sides and spread ports, then cubic paths.
-  const edges = hero.edges.map((e, i) => {
+  const edges = edgeList.map((e, i) => {
     const A = N[e.a], B = N[e.b];
     let sa, sb;
     if (Math.abs(A.y - B.y) < 4) {
@@ -287,15 +357,15 @@ function posterScript({ hero, flows, gfill, facts, intro }) {
     e.r = `M${pt(q)} C${pt(c2)} ${pt(c1)} ${pt(p)}`;
   });
 
-  const H = Math.max(...BANDS.map(b => b[2] + b[4])) + 4;
+  const H = Math.max(...bands.map(b => b.y + b.h)) + 4;
   const svg = $('m');
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const marker = (id, fill) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="${id === 'm3' ? 7.5 : 6.5}" markerHeight="${id === 'm3' ? 7.5 : 6.5}" orient="auto"><path d="M0,0.6 L10,5 L0,9.4 z" fill="${fill}"/></marker>`;
   svg.innerHTML = `<defs>${marker('m0', 'rgba(255,255,255,.32)')}${marker('m1', 'rgba(255,255,255,.55)')}${marker('m2', 'rgba(233,250,227,.85)')}${marker('m3', '#e9fae3')}</defs>`
-    + BANDS.map(([, x, y, w, h]) => `<g class="band"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18"/></g>`).join('')
+    + bands.map(b => `<g class="band"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="18"/></g>`).join('')
     + edges.map(e => `<path class="e" id="e${e.i}" d="${e.d}" marker-end="url(#m0)"/>`).join('')
-    + BANDS.map(([g, x, y, , , d]) => `<g class="bl"><text class="t" x="${x + 16}" y="${y + 24}">${esc(label[g].toUpperCase())}</text><text class="d" x="${x + 16}" y="${y + 41}">${esc(d)}</text></g>`).join('')
-    + Object.values(N).map(n => `<g class="n" id="n-${n.id}"><rect x="${f1(n.x - n.w / 2)}" y="${f1(n.y - n.h / 2)}" width="${n.w}" height="${f1(n.h)}" rx="10" fill="${gfill[n.group]}"/>${n.lines.map((l, j) => `<text x="${f1(n.x)}" y="${f1(n.y + (j - (n.lines.length - 1) / 2) * 15.5 + 4.3)}" text-anchor="middle">${esc(l)}</text>`).join('')}</g>`).join('')
+    + bands.map(b => `<g class="bl"><text class="t" x="${b.x + 16}" y="${b.y + 24}">${esc(b.title.toUpperCase())}</text><text class="d" x="${b.x + 16}" y="${b.y + 41}">${esc(b.desc)}</text></g>`).join('')
+    + Object.values(N).map(n => `<g class="n" id="n-${n.id}"><rect x="${f1(n.x - n.w / 2)}" y="${f1(n.y - n.h / 2)}" width="${n.w}" height="${f1(n.h)}" rx="10" fill="${n.fill}"/>${n.lines.map((l, j) => `<text x="${f1(n.x)}" y="${f1(n.y + (j - (n.lines.length - 1) / 2) * 15.5 + 4.3)}" text-anchor="middle">${esc(l)}</text>`).join('')}</g>`).join('')
     + '<path id="act" d="M0 0" marker-end="url(#m3)" opacity="0"/><g id="pk" opacity="0"><circle r="13" fill="#e9fae3" opacity=".24"/><circle r="6.6" fill="#e9fae3" stroke="#684551" stroke-width="2.2"/></g>';
 
   // Timeline: a short intro per flow, then each step travels and dwells.
@@ -305,7 +375,9 @@ function posterScript({ hero, flows, gfill, facts, intro }) {
     segs.push({ f, k: -1, start: t0, travel: 0, end: t0 += 1600 });
     fl.steps.forEach(([a, b], k) => {
       const e = byKey[`${a}>${b}`];
-      const L = (() => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', e.d); svg.append(p); const l = p.getTotalLength(); p.remove(); return l; })();
+      if (!e) throw new Error(`no edge ${a} -> ${b}`);
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', e.d); svg.append(p); const L = p.getTotalLength(); p.remove();
       const travel = Math.max(800, Math.min(1500, 600 + L * 1.15));
       segs.push({ f, k, start: t0, travel, end: t0 += travel + 1300 });
     });
@@ -323,7 +395,7 @@ function posterScript({ hero, flows, gfill, facts, intro }) {
     steps.forEach(([a, b], k) => { if (k < s.k) { done.add(byKey[`${a}>${b}`].i); hit.add(a); hit.add(b); } });
     const act = $('act'), pk = $('pk');
     if (s.k < 0) {
-      $('ck').textContent = `Flow ${s.f + 1} / ${flows.length}`;
+      $('ck').textContent = flows.length > 1 ? `Flow ${s.f + 1} / ${flows.length}` : 'Overview';
       $('ct').innerHTML = `<b>${esc(fl.name)}</b>${esc(intro[fl.name] || '')} ${steps.length} steps.`;
       act.setAttribute('opacity', 0); pk.setAttribute('opacity', 0);
     } else {
@@ -341,24 +413,26 @@ function posterScript({ hero, flows, gfill, facts, intro }) {
       const el = $(`e${e.i}`), cls = done.has(e.i) ? 'd' : flowEdges.has(e.i) ? 'f' : '';
       el.setAttribute('class', `e ${cls}`); el.setAttribute('marker-end', `url(#${cls === 'd' ? 'm2' : cls === 'f' ? 'm1' : 'm0'})`);
     });
+    // 'outside-flow' dims components the current flow does not touch; 'until-visited' lights each one as the flow reaches it.
+    const dimmed = id => (dim === 'until-visited' ? s.k >= 0 && !hit.has(id) && !cur.has(id) : !inFlow.has(id));
     Object.values(N).forEach(n => {
-      $(`n-${n.id}`).setAttribute('class', `n${inFlow.has(n.id) ? '' : ' dim'}${hit.has(n.id) ? ' hit' : ''}${cur.has(n.id) ? ' cur' : ''}`);
+      $(`n-${n.id}`).setAttribute('class', `n${dimmed(n.id) ? ' dim' : ''}${hit.has(n.id) ? ' hit' : ''}${cur.has(n.id) ? ' cur' : ''}`);
     });
     return true;
   };
   window.frame(0);
 }
 
-async function poster(page) {
-  const dir = mkdtempSync(join(tmpdir(), 'cerag-poster-'));
-  const file = join(dir, 'poster.html');
-  writeFileSync(file, posterHtml());
+async function mapGif(page, map, file) {
+  const dir = mkdtempSync(join(tmpdir(), 'cerag-map-'));
+  const pageFile = join(dir, 'map.html');
+  writeFileSync(pageFile, mapPage(map));
   try {
-    await page.open(pathToFileURL(file).href, POSTER_W, 1400);
+    await page.open(pathToFileURL(pageFile).href, MAP_W, 1400);
     const h = await page.eval('Math.ceil(document.getElementById("p").getBoundingClientRect().height)');
-    await page.size(POSTER_W, h);
+    await page.size(MAP_W, h);
     const total = await page.eval('TOTAL');
-    await record(page, 'architecture.gif', POSTER_W, h, async n => page.eval(`frame(${n * DT}) && ${(n + 1) * DT < total}`));
+    await record(page, file, MAP_W, h, async n => page.eval(`frame(${n * DT}) && ${(n + 1) * DT < total}`));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -426,8 +500,10 @@ mkdirSync(OUT, { recursive: true });
 const chrome = await Chrome.launch();
 try {
   const page = await chrome.page();
-  if (!args.only || args.only === 'poster') { if (!args.probe) { console.log('poster'); await poster(page); } }
-  if (!args.only || args.only === 'diagrams') { console.log('diagrams'); await diagrams(page); }
+  const want = part => !args.only || args.only === part;
+  if (want('poster') && !args.probe) { console.log('poster'); await mapGif(page, heroMap(), 'architecture.gif'); }
+  if (want('how') && !args.probe) { console.log('how it works'); await mapGif(page, howMap(), 'how-it-works.gif'); }
+  if (want('diagrams')) { console.log('diagrams'); await diagrams(page); }
 } finally {
   await chrome.close();
 }

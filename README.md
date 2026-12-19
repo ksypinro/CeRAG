@@ -132,16 +132,9 @@ Repository settings live in an optional `.cerag.yaml`. Check it with `cerag conf
 
 ## How it works
 
-```text
- Git repository ──► classify ──► parse (sandboxed) ──► facts ──► link ──► graph
-                                    │                                       │
-                                    ▼                                       ▼
-                         lexical / symbol / vector indexes ◄── content-addressed store
-                                    │
-             agents ◄── MCP / CLI ◄─┴─ retrieve, rank, cite, budget
-                                    │
-               change agent ──► sandbox ──► verify gates ──► proposal for review
-```
+<p align="center">
+  <img src="docs/architecture/gifs/how-it-works.gif" alt="Animated pipeline in four rows. Index: a Git repository is classified, parsed in a sandbox into facts, linked and built into a code graph. Store: the graph goes to a content-addressed store, which feeds the lexical, symbol and vector indexes that parsing also fills. Serve: retrieval ranks, cites and budgets results, which reach coding agents through MCP and the CLI. Change: a change agent works from the same evidence, edits in a sandbox, passes verification gates and produces a proposal for review.">
+</p>
 
 The Rust workspace has one crate per boundary, including `cerag-core` (shared types, trust labels, flags), `cerag-parse`, `cerag-facts`, `cerag-link`, `cerag-lexical`, `cerag-vector`, `cerag-retrieve`, `cerag-context`, `cerag-tools`, `cerag-mcp`, `cerag-daemon`, `cerag-server`, `cerag-agent`, `cerag-sandbox`, `cerag-verify` and `cerag-cli` (the `cerag` binary). Architecture decisions are recorded in [docs/adr/](docs/adr/).
 
