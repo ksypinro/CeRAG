@@ -39,7 +39,7 @@ allow = [
 ]
 
 [licenses.private]
-# Workspace crates are unpublished; their licence is decided in D14.
+# Workspace crates are MIT (D14) and unpublished on crates.io.
 ignore = true
 
 [bans]

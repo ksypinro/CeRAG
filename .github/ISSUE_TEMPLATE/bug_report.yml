@@ -1,0 +1,71 @@
+name: Bug report
+description: Something does not work, or a tool gives a wrong answer
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search existing issues first.
+        **Do not report security vulnerabilities here**; see SECURITY.md.
+        Remove secrets and private code from anything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or MCP tool calls, and a minimal repository or file if you can share one.
+      placeholder: |
+        1. cerag index
+        2. cerag search "..." --mode literal
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `cerag --version` (or the commit you built from)
+      placeholder: cerag 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Local (CLI or MCP over stdio)
+        - Local (MCP over HTTP)
+        - Server mode
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and architecture
+      placeholder: macOS 15 arm64, Ubuntu 24.04 x86-64, WSL 2 ...
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent or MCP client (if relevant)
+      placeholder: Claude Code, Codex, Cursor ...
+  - type: textarea
+    id: doctor
+    attributes:
+      label: cerag doctor output
+      description: Output of `cerag doctor --json` in the affected repository
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output with `CERAG_LOG=text`
+      render: text

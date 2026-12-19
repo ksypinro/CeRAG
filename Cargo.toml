@@ -7,8 +7,8 @@ exclude = ["fuzz"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-# The licence of CERAG is open decision D14. Until it is decided the code is unpublished.
-license = "LicenseRef-CERAG-Unreleased"
+# Decision D14 (docs/adr/0009-licence.md): MIT. Crates are not published to crates.io.
+license = "MIT"
 publish = false
 repository = "https://github.com/ksypinro/CeRAG"
 
