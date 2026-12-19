@@ -781,7 +781,7 @@ pending:
         GitHub's queue branch names are read. Commit overlays label citations `@worktree` and report lag
         against HEAD, as pull-request overlays already do.
   - phase: BP-58
-    merged: pending
+    merged: 2026-12-19
     local_evidence:
       - >-
         The live evaluation ran once inside its $3 approval: $1.67 billed by OpenRouter
